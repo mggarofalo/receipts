@@ -1,3 +1,4 @@
+using API.Authentication;
 using API.Services;
 using Application.Commands.Trash.Purge;
 using Application.Interfaces.Services;
@@ -18,7 +19,7 @@ public class TrashController(IMediator mediator, ILogger<TrashController> logger
 {
 	[HttpPost("purge")]
 	[EndpointSummary("Permanently delete eligible soft-deleted items")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	public async Task<Results<Ok<PurgeTrashResult>, NoContent>> PurgeTrash(CancellationToken cancellationToken = default)
 	{
 		logger.LogWarning("PurgeTrash called — permanently deleting eligible soft-deleted items");

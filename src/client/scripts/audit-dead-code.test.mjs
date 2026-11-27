@@ -3,9 +3,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { auditProject } from "./audit-dead-code.mjs";
+import { auditProject, retainedExports } from "./audit-dead-code.mjs";
 
-function fixture(files, run) {
+function fixture(files, run, retained) {
   const root = mkdtempSync(path.join(tmpdir(), "receipts-reachability-"));
   try {
     const contents = {
@@ -26,7 +26,7 @@ function fixture(files, run) {
       mkdirSync(path.dirname(target), { recursive: true });
       writeFileSync(target, content);
     }
-    run(auditProject({ root, entryPoints: ["src/main.ts"] }));
+    run(auditProject({ root, entryPoints: ["src/main.ts"], retained }));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -149,4 +149,39 @@ test("unanalysed local JavaScript modules block the closed graph", () => {
     (result) =>
       assert.match(result.unknownEdges.join("\n"), /unanalysed source/),
   );
+});
+
+test("retained exports are excused only while they remain unused", () => {
+  fixture(
+    {
+      "src/main.ts": 'import { live } from "./lib"; live();',
+      "src/lib.ts":
+        "export function live() {} export function seam() {} export function dead() {}",
+    },
+    (result) => {
+      assert.deepEqual(result.unusedExports, [
+        { file: "src/lib.ts", name: "dead" },
+      ]);
+      assert.deepEqual(result.staleRetainedExports, [
+        { file: "src/lib.ts", name: "live" },
+        { file: "src/gone.ts", name: "removed" },
+      ]);
+    },
+    [
+      { file: "src/lib.ts", name: "seam", reason: "test seam" },
+      { file: "src/lib.ts", name: "live", reason: "now has a consumer" },
+      { file: "src/gone.ts", name: "removed", reason: "file deleted" },
+    ],
+  );
+});
+
+test("every retained export records why it is kept", () => {
+  for (const entry of retainedExports) {
+    assert.match(entry.file, /^src\//);
+    assert.ok(entry.name);
+    assert.ok(
+      entry.reason?.trim(),
+      `${entry.file}:${entry.name} needs a reason`,
+    );
+  }
 });

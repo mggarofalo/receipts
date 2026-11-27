@@ -57,25 +57,6 @@ public class CardServiceTests
 	}
 
 	[Fact]
-	public async Task GetAllAsync_ReturnsAllAccounts()
-	{
-		// Arrange
-		List<CardEntity> entities = CardEntityGenerator.GenerateList(3);
-
-		_mockRepository.Setup(r => r.GetCountAsync(It.IsAny<CancellationToken>())).ReturnsAsync(entities.Count);
-		_mockRepository.Setup(r => r.GetAllAsync(0, 50, It.IsAny<SortParams>(), It.IsAny<CancellationToken>())).ReturnsAsync(entities);
-
-		// Act
-		PagedResult<Card> actual = await _service.GetAllAsync(0, 50, SortParams.Default, CancellationToken.None);
-
-		// Assert
-		Assert.Equal(entities.Count, actual.Data.Count);
-		Assert.Equal(entities.Count, actual.Total);
-		Assert.Equal(0, actual.Offset);
-		Assert.Equal(50, actual.Limit);
-	}
-
-	[Fact]
 	public async Task GetAllAsync_WithIsActive_FiltersAndReturnsCorrectCount()
 	{
 		// Arrange
@@ -123,51 +104,6 @@ public class CardServiceTests
 
 		// Assert
 		Assert.Null(actual);
-	}
-
-	[Fact]
-	public async Task GetByTransactionIdAsync_ExistingTransactionId_ReturnsAccount()
-	{
-		// Arrange
-		Guid transactionId = Guid.NewGuid();
-		CardEntity entity = CardEntityGenerator.Generate();
-
-		_mockRepository.Setup(r => r.GetByTransactionIdAsync(transactionId, It.IsAny<CancellationToken>())).ReturnsAsync(entity);
-
-		// Act
-		Card? actual = await _service.GetByTransactionIdAsync(transactionId, CancellationToken.None);
-
-		// Assert
-		Assert.NotNull(actual);
-		actual.Id.Should().Be(entity.Id);
-	}
-
-	[Fact]
-	public async Task GetByTransactionIdAsync_NonExistingTransactionId_ReturnsNull()
-	{
-		// Arrange
-		Guid transactionId = Guid.NewGuid();
-		_mockRepository.Setup(r => r.GetByTransactionIdAsync(transactionId, It.IsAny<CancellationToken>())).ReturnsAsync((CardEntity?)null);
-
-		// Act
-		Card? actual = await _service.GetByTransactionIdAsync(transactionId, CancellationToken.None);
-
-		// Assert
-		Assert.Null(actual);
-	}
-
-	[Fact]
-	public async Task GetCountAsync_ReturnsCorrectCount()
-	{
-		// Arrange
-		int expected = 5;
-		_mockRepository.Setup(r => r.GetCountAsync(It.IsAny<CancellationToken>())).ReturnsAsync(expected);
-
-		// Act
-		int actual = await _service.GetCountAsync(CancellationToken.None);
-
-		// Assert
-		Assert.Equal(expected, actual);
 	}
 
 	[Fact]

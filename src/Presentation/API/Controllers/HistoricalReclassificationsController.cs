@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using API.Authentication;
 using API.Http;
 using Application.Taxonomy;
 using Asp.Versioning;
@@ -29,7 +30,7 @@ public sealed class HistoricalReclassificationsController(IHistoricalOperationSe
 
 	[HttpGet("groups")]
 	[EndpointSummary("Browse live exact-source historical purchase groups")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[ProducesResponseType(StatusCodes.Status403Forbidden)]
 	public async Task<Results<Ok<HistoricalGroupPage>, BadRequestProblem>> Groups(
 		[FromQuery] int offset = 0, [FromQuery] int limit = 25, [FromQuery(Name = "q")] string? search = null,
@@ -50,7 +51,7 @@ public sealed class HistoricalReclassificationsController(IHistoricalOperationSe
 
 	[HttpGet]
 	[EndpointSummary("List own recent historical operations for resumption")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[ProducesResponseType(StatusCodes.Status403Forbidden)]
 	public Task<Results<Ok<HistoricalOperationPage>, BadRequestProblem>> List(
 			[FromQuery] int offset = 0, [FromQuery] int limit = 25, CancellationToken ct = default) =>
@@ -65,7 +66,7 @@ public sealed class HistoricalReclassificationsController(IHistoricalOperationSe
 
 	[HttpPut("groups/disposition")]
 	[EndpointSummary("Set own exact-source review disposition with compare-and-set version")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[ProducesResponseType(StatusCodes.Status403Forbidden)]
 	public async Task<Results<Ok<HistoricalDispositionRecord>, BadRequestProblem, ConflictProblem>> SetDisposition(
 			[FromBody] HistoricalDispositionRequest body, CancellationToken ct)
@@ -79,7 +80,7 @@ public sealed class HistoricalReclassificationsController(IHistoricalOperationSe
 
 	[HttpPost]
 	[EndpointSummary("Capture an exact historical classification preview")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[ProducesResponseType(StatusCodes.Status403Forbidden)]
 	public Task<Results<Ok<HistoricalProgress>, BadRequestProblem, NotFoundProblem, ConflictProblem>> Preview(
 			[FromBody] HistoricalPreviewBody body, CancellationToken ct) => Run(async () =>
@@ -100,7 +101,7 @@ public sealed class HistoricalReclassificationsController(IHistoricalOperationSe
 
 	[HttpGet("{id:guid}")]
 	[EndpointSummary("Read historical classification progress")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[ProducesResponseType(StatusCodes.Status403Forbidden)]
 	public Task<Results<Ok<HistoricalProgress>, BadRequestProblem, NotFoundProblem, ConflictProblem>> Read(
 			Guid id, CancellationToken ct) => Run(async () =>
@@ -109,7 +110,7 @@ public sealed class HistoricalReclassificationsController(IHistoricalOperationSe
 
 	[HttpGet("{id:guid}/summary")]
 	[EndpointSummary("Read own captured historical operation choices and progress")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[ProducesResponseType(StatusCodes.Status403Forbidden)]
 	public async Task<Results<Ok<HistoricalOperationSummary>, BadRequestProblem, NotFoundProblem>> Summary(
 			Guid id, CancellationToken ct)
@@ -122,7 +123,7 @@ public sealed class HistoricalReclassificationsController(IHistoricalOperationSe
 
 	[HttpGet("{id:guid}/items")]
 	[EndpointSummary("Read paged frozen item evidence and outcomes")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[ProducesResponseType(StatusCodes.Status403Forbidden)]
 	public Task<Results<Ok<HistoricalItemPage>, BadRequestProblem, NotFoundProblem, ConflictProblem>> Items(
 			Guid id, [FromQuery] int offset = 0, [FromQuery] int limit = 100, CancellationToken ct = default) => RunItems(async () =>
@@ -132,7 +133,7 @@ public sealed class HistoricalReclassificationsController(IHistoricalOperationSe
 
 	[HttpPost("{id:guid}/apply")]
 	[EndpointSummary("Apply the next bounded preview chunk")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[ProducesResponseType(StatusCodes.Status403Forbidden)]
 	public Task<Results<Ok<HistoricalProgress>, BadRequestProblem, NotFoundProblem, ConflictProblem>> Apply(
 			Guid id, [FromBody] HistoricalChunkBody body, CancellationToken ct) => Run(async () =>
@@ -142,7 +143,7 @@ public sealed class HistoricalReclassificationsController(IHistoricalOperationSe
 
 	[HttpPost("{id:guid}/cancel")]
 	[EndpointSummary("Cancel pending historical classification work")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[ProducesResponseType(StatusCodes.Status403Forbidden)]
 	public Task<Results<Ok<HistoricalProgress>, BadRequestProblem, NotFoundProblem, ConflictProblem>> Cancel(
 			Guid id, CancellationToken ct) => Run(async () =>

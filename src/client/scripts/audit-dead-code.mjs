@@ -5,8 +5,22 @@ import ts from "typescript";
 
 const normalize = (file) => path.resolve(file).replaceAll("\\", "/");
 
+/**
+ * Exports deliberately kept without a production consumer. Every entry names
+ * its reason; an entry that no longer matches an unused export is reported as
+ * stale so the list cannot silently outlive the code it excuses.
+ */
+export const retainedExports = [
+  {
+    file: "src/lib/signalr-toast-buffer.ts",
+    name: "_flushForTesting",
+    reason:
+      "Test seam: flushes the debounce timer synchronously for buffer and session-isolation tests.",
+  },
+];
+
 /** A conservative source graph, not proof about arbitrary runtime reflection. */
-export function auditProject({ root, entryPoints }) {
+export function auditProject({ root, entryPoints, retained = [] }) {
   root = normalize(root);
   const config = ts.readConfigFile(
     path.join(root, "tsconfig.app.json"),
@@ -192,15 +206,24 @@ export function auditProject({ root, entryPoints }) {
         });
     }
   }
+  const matches = (left) => (right) =>
+    left.file === right.file && left.name === right.name;
   return {
     entryPoints,
     unreachableFiles: files
       .filter((file) => !reachable.has(normalize(file.fileName)))
       .map((file) => relative(file.fileName))
       .sort(),
-    unusedExports: unusedExports.sort((left, right) =>
-      `${left.file}:${left.name}`.localeCompare(`${right.file}:${right.name}`),
-    ),
+    unusedExports: unusedExports
+      .filter((candidate) => !retained.some(matches(candidate)))
+      .sort((left, right) =>
+        `${left.file}:${left.name}`.localeCompare(
+          `${right.file}:${right.name}`,
+        ),
+      ),
+    staleRetainedExports: retained
+      .filter((entry) => !unusedExports.some(matches(entry)))
+      .map(({ file, name }) => ({ file, name })),
     unknownEdges: unknownEdges.sort(),
   };
 }
@@ -224,13 +247,20 @@ if (
   ].map((match) => match[1]);
   if (entryPoints.length === 0)
     throw new Error("No application entry points found in index.html");
-  const report = auditProject({ root, entryPoints });
+  const report = auditProject({
+    root,
+    entryPoints,
+    retained: retainedExports,
+  });
   console.log(JSON.stringify(report, null, 2));
-  // Symbol candidates need human review (e.g. explicit testing infrastructure).
-  // File reachability and unknown edges are a deterministic, enforceable gate.
+  // Every finding fails the check. An export kept on purpose is listed in
+  // retainedExports with its reason, which records the human review.
   if (
     process.argv.includes("--check") &&
-    (report.unreachableFiles.length || report.unknownEdges.length)
+    (report.unreachableFiles.length ||
+      report.unusedExports.length ||
+      report.staleRetainedExports.length ||
+      report.unknownEdges.length)
   )
     process.exitCode = 1;
 }

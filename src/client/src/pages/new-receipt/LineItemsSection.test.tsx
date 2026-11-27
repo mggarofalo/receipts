@@ -17,7 +17,7 @@ vi.mock("@/hooks/useCategoryTaxonomy", () => ({
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
-import { mockQueryResult, mockMutationResult } from "@/test/mock-hooks";
+import { mockQueryResult } from "@/test/mock-hooks";
 import "@/test/setup-combobox-polyfills";
 import { useSimilarItems } from "@/hooks/useSimilarItems";
 import { useReceiptItemSuggestions } from "@/hooks/useReceiptItemSuggestions";
@@ -58,30 +58,6 @@ vi.mock("@/hooks/useReceiptNormalizationCandidates", () => ({
         },
       ],
     }),
-}));
-
-vi.mock("@/hooks/useCategories", () => ({
-  useAllCategories: vi.fn(() =>
-    mockQueryResult({
-      data: [
-        { id: "cat-1", name: "Food" },
-        { id: "cat-2", name: "Household" },
-      ],
-      isLoading: false,
-      isSuccess: true,
-    }),
-  ),
-}));
-
-vi.mock("@/hooks/useSubcategories", () => ({
-  useAllSubcategoriesByCategoryId: vi.fn(() =>
-    mockQueryResult({
-      data: [],
-      isLoading: false,
-      isSuccess: true,
-    }),
-  ),
-  useCreateSubcategory: vi.fn(() => mockMutationResult()),
 }));
 
 vi.mock("@/hooks/useSimilarItems", () => ({

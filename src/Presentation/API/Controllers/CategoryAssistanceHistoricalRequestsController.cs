@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using API.Authentication;
 using API.Http;
 using Application.Classification;
 using Application.Taxonomy;
@@ -11,7 +12,7 @@ namespace API.Controllers;
 
 [ApiVersion("1.0")]
 [ApiController]
-[Authorize(Policy = "RequireAdmin")]
+[Authorize(Policy = AuthPolicies.RequireAdmin)]
 [Route("api/category-assistance/historical-requests")]
 [ProducesResponseType(StatusCodes.Status401Unauthorized)]
 public sealed class CategoryAssistanceHistoricalRequestsController(

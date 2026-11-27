@@ -13,7 +13,7 @@ namespace Infrastructure.Repositories;
 
 public class ItemTemplateRepository(IDbContextFactory<ApplicationDbContext> contextFactory) : IItemTemplateRepository
 {
-	private static readonly Dictionary<string, Expression<Func<ItemTemplateEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
+	internal static readonly Dictionary<string, Expression<Func<ItemTemplateEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
 	{
 		["name"] = e => e.Name,
 	};
@@ -24,9 +24,6 @@ public class ItemTemplateRepository(IDbContextFactory<ApplicationDbContext> cont
 		return await context.ItemTemplates.FindAsync([id], cancellationToken);
 	}
 
-	public async Task<List<ItemTemplateEntity>> GetAllAsync(int offset, int limit, SortParams sort, CancellationToken cancellationToken) =>
-		await SearchAsync(null, offset, limit, sort, cancellationToken);
-
 	/// <summary>
 	/// One page of templates whose name contains <paramref name="q"/> (RECEIPTS-930).
 	/// </summary>
@@ -35,8 +32,7 @@ public class ItemTemplateRepository(IDbContextFactory<ApplicationDbContext> cont
 	/// to load — the failure RECEIPTS-878 removed from the merge dialog, where a name past the cap
 	/// reads as "no such thing exists".
 	///
-	/// A null or blank term is the unfiltered list, which is why <see cref="GetAllAsync"/> is just
-	/// this with no term rather than a second query to keep in step.
+	/// A null or blank term is the unfiltered list.
 	/// </remarks>
 	public async Task<List<ItemTemplateEntity>> SearchAsync(string? q, int offset, int limit, SortParams sort, CancellationToken cancellationToken)
 	{
@@ -187,12 +183,6 @@ public class ItemTemplateRepository(IDbContextFactory<ApplicationDbContext> cont
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
 		return await context.ItemTemplates.AnyAsync(e => e.Id == id, cancellationToken);
-	}
-
-	public async Task<int> GetCountAsync(CancellationToken cancellationToken)
-	{
-		using ApplicationDbContext context = contextFactory.CreateDbContext();
-		return await context.ItemTemplates.CountAsync(cancellationToken);
 	}
 
 	public async Task<bool> RestoreAsync(Guid id, CancellationToken cancellationToken)

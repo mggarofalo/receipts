@@ -13,7 +13,7 @@ public class ApplicationServiceTests
 	{
 		ServiceCollection serviceCollection = new();
 		IConfiguration configuration = new ConfigurationBuilder().Build();
-		serviceCollection.RegisterApplicationServices(configuration);
+		serviceCollection.RegisterApplicationServices();
 
 		serviceCollection.Should().Contain(sd => sd.ServiceType == typeof(IMediator));
 	}

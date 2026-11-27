@@ -1,3 +1,4 @@
+using Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Npgsql;
@@ -14,9 +15,9 @@ public class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<Applicatio
 {
 	public ApplicationDbContext CreateDbContext(string[] args)
 	{
-		string connectionString = Environment.GetEnvironmentVariable("POSTGRES_CONNECTION_STRING")
+		string connectionString = Environment.GetEnvironmentVariable(ConfigurationVariables.PostgresConnectionString)
 			?? throw new InvalidOperationException(
-				"POSTGRES_CONNECTION_STRING environment variable is not set. "
+				$"{ConfigurationVariables.PostgresConnectionString} environment variable is not set. "
 				+ "Set it before running EF Core design-time commands.");
 
 		NpgsqlDataSourceBuilder dataSourceBuilder = new(connectionString);

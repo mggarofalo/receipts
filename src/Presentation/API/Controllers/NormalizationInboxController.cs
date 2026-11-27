@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using API.Authentication;
 using API.Generated.Dtos;
 using API.Http;
 using Application.Normalization;
@@ -16,7 +17,7 @@ namespace API.Controllers;
 [ProducesResponseType(typeof(ProblemDetails), 403, "application/problem+json")]
 [ProducesResponseType(typeof(ProblemDetails), 404, "application/problem+json")]
 [ProducesResponseType(typeof(ProblemDetails), 409, "application/problem+json")]
-[Authorize(Policy = "RequireAdmin")]
+[Authorize(Policy = AuthPolicies.RequireAdmin)]
 public class NormalizationInboxController(INormalizationReviewInboxService service) : ControllerBase
 {
 	private string Actor => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
@@ -71,7 +72,6 @@ public class NormalizationInboxController(INormalizationReviewInboxService servi
 		try { return TypedResults.Ok(await action()); }
 		catch (NormalizationCatalogException exception)
 		{
-			Response.OnStarting(() => { Response.ContentType = "application/problem+json"; return Task.CompletedTask; });
 			return exception.StatusCode switch
 			{
 				400 => ApiProblem.BadRequest(exception.Message),

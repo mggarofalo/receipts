@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using API.Authentication;
 using API.Generated.Dtos;
 using API.Http;
 using Application.Normalization;
@@ -17,7 +18,7 @@ namespace API.Controllers;
 [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
 [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
 [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
-[Authorize(Policy = "RequireAdmin")]
+[Authorize(Policy = AuthPolicies.RequireAdmin)]
 public class NormalizationCatalogController(INormalizationCatalogService service) : ControllerBase
 {
 	private string Actor => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
@@ -182,7 +183,6 @@ public class NormalizationCatalogController(INormalizationCatalogService service
 		try { return TypedResults.Ok(await action()); }
 		catch (NormalizationCatalogException exception)
 		{
-			Response.OnStarting(() => { Response.ContentType = "application/problem+json"; return Task.CompletedTask; });
 			return exception.StatusCode switch
 			{
 				400 => ApiProblem.BadRequest(exception.Message),

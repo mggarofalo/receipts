@@ -12,7 +12,7 @@ namespace Infrastructure.Services;
 
 public class UserService(ApplicationDbContext dbContext) : IUserService
 {
-	private static readonly Dictionary<string, Expression<Func<ApplicationUser, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
+	internal static readonly Dictionary<string, Expression<Func<ApplicationUser, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
 	{
 		["email"] = u => u.Email!,
 		["firstName"] = u => u.FirstName!,

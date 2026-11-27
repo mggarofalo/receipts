@@ -66,16 +66,12 @@ public class ItemTemplateService(
 		return await repository.ExistsAsync(id, cancellationToken);
 	}
 
-	public async Task<PagedResult<ItemTemplate>> GetAllAsync(int offset, int limit, SortParams sort, CancellationToken cancellationToken) =>
-		await SearchAsync(null, offset, limit, sort, cancellationToken);
-
 	/// <summary>
 	/// One page of templates whose name contains <paramref name="q"/> (RECEIPTS-930).
 	/// </summary>
 	/// <remarks>
 	/// The total counts matching templates, not all of them, so a caller can page through a filtered
-	/// set. <see cref="GetAllAsync"/> is this with no term rather than a separate query, so the two
-	/// cannot drift.
+	/// set. A null or blank term pages through every template.
 	/// </remarks>
 	public async Task<PagedResult<ItemTemplate>> SearchAsync(string? q, int offset, int limit, SortParams sort, CancellationToken cancellationToken)
 	{
@@ -97,11 +93,6 @@ public class ItemTemplateService(
 	{
 		ItemTemplateEntity? entity = await repository.GetByIdAsync(id, cancellationToken);
 		return entity == null ? null : mapper.ToDomain(entity);
-	}
-
-	public async Task<int> GetCountAsync(CancellationToken cancellationToken)
-	{
-		return await repository.GetCountAsync(cancellationToken);
 	}
 
 	public async Task UpdateAsync(List<ItemTemplate> models, CancellationToken cancellationToken)

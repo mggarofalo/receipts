@@ -31,14 +31,6 @@ public class SubcategoryService(ISubcategoryRepository repository, SubcategoryMa
 		return await repository.ExistsAsync(id, cancellationToken);
 	}
 
-	public async Task<PagedResult<Subcategory>> GetAllAsync(int offset, int limit, SortParams sort, CancellationToken cancellationToken)
-	{
-		int total = await repository.GetCountAsync(cancellationToken);
-		List<SubcategoryEntity> entities = await repository.GetAllAsync(offset, limit, sort, cancellationToken);
-		List<Subcategory> data = [.. entities.Select(mapper.ToDomain)];
-		return new PagedResult<Subcategory>(data, total, offset, limit);
-	}
-
 	public async Task<PagedResult<Subcategory>> GetAllAsync(int offset, int limit, SortParams sort, bool? isActive, string? q, CancellationToken cancellationToken)
 	{
 		int total = await repository.GetCountAsync(cancellationToken, isActive, q);
@@ -75,11 +67,6 @@ public class SubcategoryService(ISubcategoryRepository repository, SubcategoryMa
 		List<SubcategoryEntity> entities = await repository.GetByCategoryIdAsync(categoryId, offset, limit, sort, cancellationToken, isActive, q);
 		List<Subcategory> data = entities.Select(mapper.ToDomain).ToList();
 		return new PagedResult<Subcategory>(data, total, offset, limit);
-	}
-
-	public async Task<int> GetCountAsync(CancellationToken cancellationToken)
-	{
-		return await repository.GetCountAsync(cancellationToken);
 	}
 
 	public async Task UpdateAsync(List<Subcategory> models, CancellationToken cancellationToken)

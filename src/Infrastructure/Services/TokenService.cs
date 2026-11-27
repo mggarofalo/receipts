@@ -38,7 +38,7 @@ public class TokenService(IConfiguration configuration) : ITokenService
 
 		if (mustResetPassword)
 		{
-			claims.Add(new Claim("must_reset_password", "true"));
+			claims.Add(new Claim(AuthClaimTypes.MustResetPassword, "true"));
 		}
 
 		SecurityTokenDescriptor descriptor = new()

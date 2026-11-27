@@ -63,7 +63,6 @@ const projectionKeys = {
   occasions: ["occasions", "all"],
   defaults: ["item-type-envelope-defaults"],
   envelopeMappings: ["ynab", "envelope-mappings", "budget-1"],
-  unmappedEnvelopes: ["ynab", "envelope-mappings", "unmapped", "budget-1"],
   unrelated: ["receipts"],
 } as const;
 
@@ -174,7 +173,6 @@ describe("envelope mutations", () => {
       "defaults",
       "envelopeMappings",
       "envelopes",
-      "unmappedEnvelopes",
     ]);
   });
 

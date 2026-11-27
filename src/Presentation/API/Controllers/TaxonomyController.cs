@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using API.Authentication;
 using API.Generated.Dtos;
 using API.Http;
 using Application.Taxonomy;
@@ -33,7 +34,7 @@ public sealed class TaxonomyController(ITaxonomyService service) : ControllerBas
 	}
 
 	[HttpPost("changes")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[EndpointSummary("Apply an atomic taxonomy change batch")]
 	public async Task<Results<Ok<TaxonomyRevisionResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> Change(
 		[FromBody] TaxonomyChangeRequest request, CancellationToken cancellationToken)

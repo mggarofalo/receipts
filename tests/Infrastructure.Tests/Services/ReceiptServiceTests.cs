@@ -123,25 +123,6 @@ public class ReceiptServiceTests
 	}
 
 	[Fact]
-	public async Task GetAllAsync_ReturnsAllReceipts()
-	{
-		// Arrange
-		List<ReceiptEntity> entities = ReceiptEntityGenerator.GenerateList(3);
-
-		_mockRepository.Setup(r => r.GetCountAsync(It.IsAny<CancellationToken>())).ReturnsAsync(entities.Count);
-		_mockRepository.Setup(r => r.GetAllAsync(0, 50, It.IsAny<SortParams>(), It.IsAny<CancellationToken>())).ReturnsAsync(entities);
-
-		// Act
-		PagedResult<Receipt> actual = await _service.GetAllAsync(0, 50, SortParams.Default, CancellationToken.None);
-
-		// Assert
-		Assert.Equal(entities.Count, actual.Data.Count);
-		Assert.Equal(entities.Count, actual.Total);
-		Assert.Equal(0, actual.Offset);
-		Assert.Equal(50, actual.Limit);
-	}
-
-	[Fact]
 	public async Task GetByIdAsync_ExistingId_ReturnsReceipt()
 	{
 		// Arrange
@@ -170,20 +151,6 @@ public class ReceiptServiceTests
 
 		// Assert
 		Assert.Null(actual);
-	}
-
-	[Fact]
-	public async Task GetCountAsync_ReturnsCorrectCount()
-	{
-		// Arrange
-		int expected = 5;
-		_mockRepository.Setup(r => r.GetCountAsync(It.IsAny<CancellationToken>())).ReturnsAsync(expected);
-
-		// Act
-		int actual = await _service.GetCountAsync(CancellationToken.None);
-
-		// Assert
-		Assert.Equal(expected, actual);
 	}
 
 	[Fact]

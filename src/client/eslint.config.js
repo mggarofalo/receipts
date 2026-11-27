@@ -37,6 +37,45 @@ export default defineConfig([
     },
   },
   {
+    // Canonical transport and mutation paths (docs/request-errors.md,
+    // docs/query-invalidation.md). Tests may still stub or call these directly.
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.{ts,tsx}", "src/test/**"],
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        {
+          name: "fetch",
+          message:
+            "Use the generated client from @/lib/api-client so auth refresh, session cancellation and error normalisation apply.",
+        },
+      ],
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@tanstack/react-query",
+              importNames: ["useMutation"],
+              message:
+                "Use useSessionMutation from @/hooks/useSessionMutation so mutations end with the session.",
+            },
+            { name: "axios", message: "Use the generated client from @/lib/api-client." },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // The transport itself and the session-scoped mutation wrapper.
+    files: ["src/lib/api-client.ts", "src/lib/token-refresh.ts"],
+    rules: { "no-restricted-globals": "off" },
+  },
+  {
+    files: ["src/hooks/useSessionMutation.ts"],
+    rules: { "no-restricted-imports": "off" },
+  },
+  {
     files: ["src/components/ui/**/*.{ts,tsx}"],
     rules: {
       "react-refresh/only-export-components": "off",

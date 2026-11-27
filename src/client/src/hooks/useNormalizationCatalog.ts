@@ -10,10 +10,6 @@ import type { components } from "@/generated/api";
 import { useEffect } from "react";
 
 export type CatalogSource = components["schemas"]["NormalizationSourceKey"];
-export type CatalogGroup =
-  components["schemas"]["NormalizationSourceGroupResponse"];
-export type CatalogCandidate =
-  components["schemas"]["NormalizationCatalogCandidateResponse"];
 export type CatalogOperation =
   components["schemas"]["NormalizationCatalogOperationResponse"];
 export type CatalogMapping =

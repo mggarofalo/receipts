@@ -186,12 +186,11 @@ public static class InfrastructureService
 			.AddScoped<IYnabResponseContext, YnabResponseContext>()
 			.AddSingleton<IYnabSplitCalculator, YnabSplitCalculator>();
 
-		// Append-only YNAB sync-event log (RECEIPTS-737). TimeProvider is optional in DI, so fall
-		// back to the system clock like YnabRateLimitTracker does.
+		// Append-only YNAB sync-event log (RECEIPTS-737).
 		services.AddScoped<IYnabSyncEventService>(sp => new YnabSyncEventService(
 			sp.GetRequiredService<IDbContextFactory<ApplicationDbContext>>(),
 			sp.GetRequiredService<ICurrentUserAccessor>(),
-			sp.GetService<TimeProvider>() ?? TimeProvider.System,
+			sp.GetRequiredService<TimeProvider>(),
 			sp.GetRequiredService<ICommittedChangePublisher>()));
 
 		services.AddMemoryCache();
@@ -201,7 +200,7 @@ public static class InfrastructureService
 		services.AddSingleton<IYnabRateLimitTracker>(sp =>
 			new YnabRateLimitTracker(
 				sp.GetRequiredService<YnabClientOptions>(),
-				sp.GetService<TimeProvider>() ?? TimeProvider.System));
+				sp.GetRequiredService<TimeProvider>()));
 		services.AddHttpClient<IYnabApiClient, YnabApiClient>(client =>
 		{
 			client.BaseAddress = new Uri(ynabOptions.BaseUrl.TrimEnd('/') + "/");
@@ -250,6 +249,7 @@ public static class InfrastructureService
 		services.AddSingleton<IEmbeddingModelRuntime>(provider => provider.GetRequiredService<OnnxEmbeddingService>());
 
 		// TryAdd so callers (tests, specific deployments) can override with a FakeTimeProvider.
+		// Registered here as well as in Application because the CLI tools compose Infrastructure alone.
 		services.TryAddSingleton(TimeProvider.System);
 		services.AddScoped<Application.Classification.ICategoryAssistanceSettingsStore, CategoryAssistanceSettingsStore>();
 		services.AddScoped<OrganizationDiscoveryStore>();
@@ -292,11 +292,15 @@ public static class InfrastructureService
 	public static IServiceCollection AddInfrastructureBackgroundServices(this IServiceCollection services)
 	{
 		// Long download with no natural retry semantics of its own; the service handles its
-		// own backoff, so keep the handler out of the way and let it manage the deadline.
+		// own backoff, so remove the inherited standard handler (its timeouts and circuit
+		// breaker) and let the service manage the deadline.
+#pragma warning disable EXTEXP0001 // RemoveAllResilienceHandlers is the framework's opt-out.
 		services.AddHttpClient(EmbeddingModelProvisioningService.HttpClientName, client =>
 		{
 			client.Timeout = Timeout.InfiniteTimeSpan;
-		});
+		})
+		.RemoveAllResilienceHandlers();
+#pragma warning restore EXTEXP0001
 
 		services.AddHostedService<EmbeddingModelProvisioningService>();
 		services.AddHostedService<EmbeddingModelWarmupService>();

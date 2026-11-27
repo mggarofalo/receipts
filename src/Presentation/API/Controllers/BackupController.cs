@@ -1,3 +1,4 @@
+using API.Authentication;
 using API.Generated.Dtos;
 using API.Services;
 using Application.Exceptions;
@@ -13,7 +14,7 @@ namespace API.Controllers;
 [ApiVersion("1.0")]
 [ApiController]
 [Route("api/backup")]
-[Authorize(Policy = "RequireAdmin")]
+[Authorize(Policy = AuthPolicies.RequireAdmin)]
 public class BackupController(
 	IBackupService backupService,
 	IBackupImportService importService,

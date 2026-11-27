@@ -35,7 +35,7 @@ public partial class TemplateNormalizationOwnershipTests
 		WebApplicationBuilder builder = WebApplication.CreateBuilder();
 		builder.WebHost.UseTestServer();
 		builder.Logging.SetMinimumLevel(LogLevel.Warning);
-		builder.Services.AddVersioningServices().AddApplicationServices(builder.Configuration).RegisterProgramServices().RegisterApplicationServices(builder.Configuration);
+		builder.Services.AddVersioningServices().AddApplicationServices(builder.Configuration).RegisterProgramServices().RegisterApplicationServices();
 		builder.Services.AddAuthorization();
 		builder.Services.AddControllers().AddApplicationPart(typeof(ItemTemplatesController).Assembly);
 		RegisterServices(builder.Services, canonical.Object);

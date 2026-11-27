@@ -19,7 +19,7 @@ public class MediatorRegistrationTests
 		IConfiguration configuration = new ConfigurationBuilder().Build();
 		services.AddSingleton(configuration);
 		services.AddSingleton(accountService);
-		services.RegisterApplicationServices(configuration);
+		services.RegisterApplicationServices();
 		return services.BuildServiceProvider();
 	}
 

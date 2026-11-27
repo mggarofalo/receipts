@@ -218,11 +218,6 @@ public class ReceiptsController(
 	[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
 	public async Task<Results<Ok<CompleteReceiptResponse>, BadRequestProblem, ForbiddenProblem, ConflictProblem>> CreateCompleteReceipt([FromBody] CreateCompleteReceiptRequest model, CancellationToken cancellationToken = default)
 	{
-		HttpContext?.Response.OnStarting(() =>
-		{
-			if (Response.StatusCode is 400 or 403 or 409) { Response.ContentType = "application/problem+json"; }
-			return Task.CompletedTask;
-		});
 		Receipt receipt = mapper.ToDomain(model.Receipt);
 
 		List<Transaction> transactions = [.. model.Transactions.Select(m =>

@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using API.Authentication;
 using API.Generated.Dtos;
 using API.Http;
 using Application.NormalizationAi;
@@ -14,7 +15,7 @@ namespace API.Controllers;
 [ApiVersion("1.0")]
 [ApiController]
 [Route("api/normalization-ai/connection")]
-[Authorize(Policy = "RequireAdmin")]
+[Authorize(Policy = AuthPolicies.RequireAdmin)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class ChatGptConnectionController(IChatGptDeviceSignIn signIn, IOptions<NormalizationAiOptions> options) : ControllerBase
 {

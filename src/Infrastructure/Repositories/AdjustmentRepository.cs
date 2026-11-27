@@ -9,7 +9,7 @@ namespace Infrastructure.Repositories;
 
 public class AdjustmentRepository(IDbContextFactory<ApplicationDbContext> contextFactory) : IAdjustmentRepository
 {
-	private static readonly Dictionary<string, Expression<Func<AdjustmentEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
+	internal static readonly Dictionary<string, Expression<Func<AdjustmentEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
 	{
 		["type"] = e => e.Type,
 		["amount"] = e => e.Amount,

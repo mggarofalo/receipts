@@ -229,17 +229,9 @@ export function parseNormalizedDescriptionParam(
 }
 
 /**
- * Bucket label the Spending by Normalized Description report uses for receipt
- * items that have no normalized description. It is a synthetic grouping, not a
- * real canonical name, so it has no drill-down target.
- */
-export const NOT_NORMALIZED_LABEL = "(Not Normalized)";
-
-/**
  * Bucket label the Spending by Location report uses for receipts with an empty
- * location. Like {@link NOT_NORMALIZED_LABEL} it is synthetic — there is no
- * literal location string to filter the receipts list by — so it is excluded
- * from drill-down linking.
+ * location. It is synthetic — there is no literal location string to filter
+ * the receipts list by — so it is excluded from drill-down linking.
  */
 export const NO_LOCATION_LABEL = "(No Location)";
 
@@ -251,26 +243,4 @@ export const NO_LOCATION_LABEL = "(No Location)";
 export function buildLocationDrillDownHref(location: string): string | null {
   if (!location || location === NO_LOCATION_LABEL) return null;
   return `/receipts?location=${encodeURIComponent(location)}`;
-}
-
-/**
- * Builds the Item Cost Over Time URL for a Spending by Normalized Description
- * row, carrying the current date range over so the destination report opens on
- * the same window the user was looking at. Returns `null` for the synthetic
- * "(Not Normalized)" bucket, which is not a real normalized description.
- */
-export function buildItemCostDrillDownHref(
-  canonicalName: string,
-  range: DateRange,
-): string | null {
-  if (!canonicalName || canonicalName === NOT_NORMALIZED_LABEL) return null;
-
-  const params = new URLSearchParams({
-    report: "item-cost-over-time",
-    normalized: canonicalName,
-  });
-  for (const [key, value] of Object.entries(serializeDateRangeParam(range))) {
-    if (value !== undefined) params.set(key, value);
-  }
-  return `/reports?${params.toString()}`;
 }

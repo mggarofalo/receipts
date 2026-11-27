@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using API.Authentication;
 using API.Generated.Dtos;
 using API.Http;
 using Application.Normalization;
@@ -58,7 +59,7 @@ public sealed class CategoryMappingsController(ICategoryMappingService service) 
 	}
 
 	[HttpPost("changes")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[EndpointSummary("Explicitly approve or revoke future exact-source category reuse")]
 	public async Task<Results<Ok<CategoryMappingRevisionResponse>, BadRequestProblem, ForbiddenProblem, ConflictProblem>> Changes(
 		[FromBody] CategoryMappingChangeRequest request, CancellationToken ct)

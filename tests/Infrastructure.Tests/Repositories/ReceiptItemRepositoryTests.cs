@@ -97,7 +97,7 @@ public class ReceiptItemRepositoryTests
 		ReceiptItemRepository repository = new(_contextFactory);
 
 		// Act
-		List<ReceiptItemEntity> actual = await repository.GetAllAsync(0, 50, SortParams.Default, CancellationToken.None);
+		List<ReceiptItemEntity> actual = await repository.GetAllAsync(0, 50, SortParams.Default, q: null, normalizedDescriptionId: null, CancellationToken.None);
 
 		// Assert
 		actual.Should().BeEquivalentTo(entities, opt => opt.Excluding(member => member.Name == nameof(ReceiptItemEntity.Receipt)));
@@ -252,7 +252,7 @@ public class ReceiptItemRepositoryTests
 		ReceiptItemRepository repository = new(_contextFactory);
 
 		// Act
-		int count = await repository.GetCountAsync(CancellationToken.None);
+		int count = await repository.GetCountAsync(q: null, normalizedDescriptionId: null, CancellationToken.None);
 
 		// Assert
 		count.Should().Be(expectedCount);
@@ -291,7 +291,7 @@ public class ReceiptItemRepositoryTests
 
 		ReceiptItemRepository repository = new(_contextFactory);
 
-		List<ReceiptItemEntity> actual = await repository.GetAllAsync(0, 50, SortParams.Default, CancellationToken.None);
+		List<ReceiptItemEntity> actual = await repository.GetAllAsync(0, 50, SortParams.Default, q: null, normalizedDescriptionId: null, CancellationToken.None);
 
 		ReceiptItemEntity row = actual.Should().ContainSingle().Subject;
 		row.NormalizedDescriptionId.Should().Be(normalizedId);

@@ -21,14 +21,6 @@ public class AccountService(IAccountRepository repository, AccountMapper mapper)
 		return await repository.ExistsAsync(id, cancellationToken);
 	}
 
-	public async Task<PagedResult<Account>> GetAllAsync(int offset, int limit, SortParams sort, CancellationToken cancellationToken)
-	{
-		int total = await repository.GetCountAsync(cancellationToken);
-		List<AccountEntity> entities = await repository.GetAllAsync(offset, limit, sort, cancellationToken);
-		List<Account> data = [.. entities.Select(mapper.ToDomain)];
-		return new PagedResult<Account>(data, total, offset, limit);
-	}
-
 	public async Task<PagedResult<Account>> GetAllAsync(int offset, int limit, SortParams sort, bool? isActive, string? q, CancellationToken cancellationToken)
 	{
 		int total = await repository.GetCountAsync(cancellationToken, isActive, q);
@@ -47,11 +39,6 @@ public class AccountService(IAccountRepository repository, AccountMapper mapper)
 	{
 		AccountEntity? accountEntity = await repository.GetByTransactionIdAsync(transactionId, cancellationToken);
 		return accountEntity == null ? null : mapper.ToDomain(accountEntity);
-	}
-
-	public async Task<int> GetCountAsync(CancellationToken cancellationToken)
-	{
-		return await repository.GetCountAsync(cancellationToken);
 	}
 
 	public async Task UpdateAsync(List<Account> models, CancellationToken cancellationToken)

@@ -5,14 +5,14 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { toast } from "sonner";
-import { usePromoteToTemplate } from "./usePromoteToTemplate";
+import { useCreateEnvelope } from "./useEnvelopes";
 import { useDeleteReceipts } from "./useReceipts";
 import { createAppQueryClient } from "@/lib/query-client";
 import { clearTokens, setTokens } from "@/lib/auth";
 import { addServerErrorListener } from "@/lib/server-error-bus";
 
 vi.mock("sonner", () => ({
-  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
+  toast: { error: vi.fn(), success: vi.fn() },
 }));
 const server = setupServer();
 let queryClient: ReturnType<typeof createAppQueryClient>;
@@ -40,70 +40,29 @@ afterEach(() => {
 });
 afterAll(() => server.close());
 
-it.each(["lookup", "create"] as const)(
-  "gives promotion's %s request one toast owner without global navigation",
-  async (failure) => {
-    const requests: string[] = [];
-    server.use(
-      http.get("*/api/item-templates/similar", () => {
-        requests.push("lookup");
-        return failure === "lookup"
-          ? HttpResponse.json(
-              { status: 503, detail: "Similarity lookup unavailable" },
-              { status: 503 },
-            )
-          : HttpResponse.json([]);
-      }),
-      http.post("*/api/item-templates", () => {
-        requests.push("create");
-        return HttpResponse.json(
-          { status: 503, detail: "Template creation unavailable" },
-          { status: 503 },
-        );
-      }),
-    );
-    const { result } = renderHook(() => usePromoteToTemplate(), { wrapper });
-    await act(async () => {
-      await expect(
-        result.current.mutateAsync({ name: "Bread" }),
-      ).rejects.toMatchObject({ status: 503 });
-    });
-    expect(requests).toEqual(
-      failure === "lookup" ? ["lookup"] : ["lookup", "create"],
-    );
-    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
-      failure === "lookup"
-        ? "Similarity lookup unavailable"
-        : "Template creation unavailable",
-    );
-    expect(bridge).toEqual([]);
-    expect(toast.success).not.toHaveBeenCalled();
-  },
-);
-
-it("preserves promotion's duplicate control and skips the business write", async () => {
+it("gives a toast-policy create one toast owner without global navigation", async () => {
   let creates = 0;
   server.use(
-    http.get("*/api/item-templates/similar", () =>
-      HttpResponse.json([{ source: "template", name: "BREAD" }]),
-    ),
-    http.post("*/api/item-templates", () => {
+    http.post("*/api/envelopes", () => {
       creates++;
-      return HttpResponse.json({ id: "unexpected" });
+      return HttpResponse.json(
+        { status: 503, detail: "Envelope creation unavailable" },
+        { status: 503 },
+      );
     }),
   );
-  const { result } = renderHook(() => usePromoteToTemplate(), { wrapper });
+  const { result } = renderHook(() => useCreateEnvelope(), { wrapper });
   await act(async () => {
-    await expect(
-      result.current.mutateAsync({ name: "Bread" }),
-    ).resolves.toEqual({ created: false, name: "Bread" });
+    await expect(result.current.mutateAsync("Dining")).rejects.toMatchObject({
+      status: 503,
+    });
   });
-  expect(creates).toBe(0);
-  expect(toast.info).toHaveBeenCalledExactlyOnceWith(
-    'A template named "Bread" already exists',
+  expect(creates).toBe(1);
+  expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+    "Envelope creation unavailable",
   );
-  expect(toast.error).not.toHaveBeenCalled();
   expect(bridge).toEqual([]);
+  expect(toast.success).not.toHaveBeenCalled();
 });
 
 it("rolls an optimistic receipt deletion back while the cache presents its one503 error", async () => {

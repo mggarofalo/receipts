@@ -31,14 +31,6 @@ public class CategoryService(ICategoryRepository repository, CategoryMapper mapp
 		return await repository.ExistsAsync(id, cancellationToken);
 	}
 
-	public async Task<PagedResult<Category>> GetAllAsync(int offset, int limit, SortParams sort, CancellationToken cancellationToken)
-	{
-		int total = await repository.GetCountAsync(cancellationToken);
-		List<CategoryEntity> entities = await repository.GetAllAsync(offset, limit, sort, cancellationToken);
-		List<Category> data = [.. entities.Select(mapper.ToDomain)];
-		return new PagedResult<Category>(data, total, offset, limit);
-	}
-
 	public async Task<PagedResult<Category>> GetAllAsync(int offset, int limit, SortParams sort, bool? isActive, string? q, CancellationToken cancellationToken)
 	{
 		int total = await repository.GetCountAsync(cancellationToken, isActive, q);
@@ -59,11 +51,6 @@ public class CategoryService(ICategoryRepository repository, CategoryMapper mapp
 	{
 		CategoryEntity? categoryEntity = await repository.GetByIdAsync(id, cancellationToken);
 		return categoryEntity == null ? null : mapper.ToDomain(categoryEntity);
-	}
-
-	public async Task<int> GetCountAsync(CancellationToken cancellationToken)
-	{
-		return await repository.GetCountAsync(cancellationToken);
 	}
 
 	public async Task UpdateAsync(List<Category> models, CancellationToken cancellationToken)
@@ -101,11 +88,6 @@ public class CategoryService(ICategoryRepository repository, CategoryMapper mapp
 			// SaveChanges. Still map to 409 rather than letting a 500 escape.
 			throw new DuplicateEntityException("A category with this name already exists.", ex);
 		}
-	}
-
-	public async Task<int> GetSubcategoryCountAsync(Guid categoryId, CancellationToken cancellationToken)
-	{
-		return await repository.GetSubcategoryCountAsync(categoryId, cancellationToken);
 	}
 
 	public async Task<int> GetReceiptItemCountByCategoryNameAsync(string categoryName, CancellationToken cancellationToken)

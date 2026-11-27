@@ -36,7 +36,6 @@ import {
   useDeleteYnabAccountMapping,
   useYnabCategories,
   useYnabEnvelopeMappings,
-  useUnmappedEnvelopes,
   useSetYnabEnvelopeMapping,
   useDeleteYnabEnvelopeMapping,
   useSyncYnabMemos,
@@ -646,29 +645,6 @@ describe("useYnab", () => {
 
     expect(result.current.mappings).toEqual([]);
     expect(client.GET).not.toHaveBeenCalled();
-  });
-
-  it("useUnmappedEnvelopes returns the unlinked envelopes on success", async () => {
-    const envelopes = [
-      { id: "env-gifts", name: "Gifts", isActive: true },
-      { id: "env-travel", name: "Travel", isActive: false },
-    ];
-    (client.GET as Mock).mockResolvedValue({
-      data: { data: envelopes },
-      error: undefined,
-    });
-
-    const { result } = renderHook(() => useUnmappedEnvelopes(), {
-      wrapper: createWrapper(),
-    });
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.unmappedEnvelopes).toEqual(envelopes);
-    await expectRequestOwnership(
-      client.GET as Mock,
-      "/api/ynab/envelope-mappings/unmapped",
-      "local",
-    );
   });
 
   it("useSetYnabEnvelopeMapping PUTs the link for the envelope and shows toast on success", async () => {
@@ -1754,7 +1730,6 @@ describe("useYnab", () => {
     const keys = [
       ["ynab", "account-mappings"],
       ["ynab", "envelope-mappings"],
-      ["ynab", "envelope-mappings", "unmapped"],
       ["ynab", "stale-mappings"],
       ["ynab", "split-comparison"],
     ];

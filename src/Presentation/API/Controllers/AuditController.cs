@@ -1,3 +1,4 @@
+using API.Authentication;
 using Application.Interfaces.Services;
 using Application.Models;
 using Asp.Versioning;
@@ -11,7 +12,7 @@ namespace API.Controllers;
 [ApiVersion("1.0")]
 [ApiController]
 [Route("api/audit")]
-[Authorize(Policy = "RequireAdmin")]
+[Authorize(Policy = AuthPolicies.RequireAdmin)]
 public class AuditController(IAuditService auditService) : ControllerBase
 {
 	[HttpGet("")]

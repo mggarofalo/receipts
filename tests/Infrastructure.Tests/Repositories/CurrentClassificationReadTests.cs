@@ -45,7 +45,7 @@ public class CurrentClassificationReadTests
 		ReceiptItemEntity actual = route switch
 		{
 			"detail" => (await repository.GetByIdAsync(item.Id, default))!,
-			"list" => (await repository.GetAllAsync(0, 50, SortParams.Default, default)).Single(),
+			"list" => (await repository.GetAllAsync(0, 50, SortParams.Default, q: null, normalizedDescriptionId: null, default)).Single(),
 			"receipt" => (await repository.GetByReceiptIdAsync(receipt.Id, 0, 50, SortParams.Default, default)).Single(),
 			_ => (await repository.GetDeletedAsync(0, 50, SortParams.Default, default)).Single()
 		};

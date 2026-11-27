@@ -16,7 +16,7 @@ namespace API.Controllers;
 [ApiVersion("1.0")]
 [ApiController]
 [Route("api/users")]
-[Authorize(Policy = "RequireAdmin")]
+[Authorize(Policy = AuthPolicies.RequireAdmin)]
 public class UsersController(
 	IUserService userService,
 	UserManager<ApplicationUser> userManager,

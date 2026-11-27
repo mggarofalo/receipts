@@ -1,3 +1,4 @@
+using API.Authentication;
 using API.Generated.Dtos;
 using API.Mapping.Core;
 using API.Services;
@@ -160,7 +161,7 @@ public class AccountsController(IMediator mediator, AccountMapper mapper, CardMa
 	}
 
 	[HttpDelete(RouteDelete)]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[EndpointSummary("Hard-delete an account")]
 	[EndpointDescription("Permanently deletes an account. Requires the Admin role. Returns 409 Conflict if any card or transaction (including soft-deleted) references this account.")]
 	public async Task<Results<NoContent, NotFound, ConflictProblem>> DeleteAccount([FromRoute] Guid id)

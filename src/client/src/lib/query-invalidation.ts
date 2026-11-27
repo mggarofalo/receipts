@@ -47,7 +47,6 @@ export const queryKeys = {
   ynabReceiptSyncStatuses: ["ynab", "receipt-sync-statuses"],
   ynabSyncStatus: ["ynab", "sync-status"],
   ynabEnvelopeMappings: ["ynab", "envelope-mappings"],
-  ynabUnmappedEnvelopes: ["ynab", "envelope-mappings", "unmapped"],
   envelopes: ["envelopes"],
   occasions: ["occasions"],
   itemTypeEnvelopeDefaults: ["item-type-envelope-defaults"],
@@ -78,7 +77,6 @@ const LEDGER_CHANGE_QUERY_KEYS = [
   queryKeys.ynabSplitComparison,
   queryKeys.ynabReceiptSyncStatuses,
   queryKeys.ynabSyncStatus,
-  queryKeys.ynabUnmappedEnvelopes,
   queryKeys.ynabStaleMappings,
 ] as const;
 
@@ -169,7 +167,6 @@ const ENVELOPE_CHANGE_QUERY_KEYS = [
   queryKeys.envelopes,
   queryKeys.itemTypeEnvelopeDefaults,
   queryKeys.ynabEnvelopeMappings,
-  queryKeys.ynabUnmappedEnvelopes,
 ] as const;
 
 const DOMAIN_CHANGE_QUERY_KEYS = {

@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using API.Authentication;
 using API.Generated.Dtos;
 using API.Services;
 using Application.Commands.NormalizedDescription.LinkTemplate;
@@ -33,7 +34,7 @@ namespace API.Controllers;
 [ApiVersion("1.0")]
 [ApiController]
 [Route("api/normalized-descriptions")]
-[Authorize(Policy = "RequireAdmin")]
+[Authorize(Policy = AuthPolicies.RequireAdmin)]
 public class NormalizedDescriptionsController(IMediator mediator) : ControllerBase
 {
 	public const string RouteEmbeddingCoverage = "embedding-coverage";

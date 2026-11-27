@@ -28,7 +28,7 @@ import { toast } from "sonner";
 import {
   bufferToast,
   _flushForTesting,
-  _resetForTesting,
+  clearBufferedToasts,
 } from "@/lib/signalr-toast-buffer";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 
@@ -135,7 +135,7 @@ afterAll(() => {
 });
 beforeEach(() => {
   clearTokens();
-  _resetForTesting();
+  clearBufferedToasts();
   vi.clearAllMocks();
   renders = [];
   releasePendingResponses = [];

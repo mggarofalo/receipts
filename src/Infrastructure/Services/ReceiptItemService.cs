@@ -60,16 +60,6 @@ public class ReceiptItemService(IReceiptItemRepository repository, ReceiptItemMa
 		return await repository.ExistsAsync(id, cancellationToken);
 	}
 
-	public async Task<PagedResult<ReceiptItem>> GetAllAsync(int offset, int limit, SortParams sort, CancellationToken cancellationToken)
-	{
-		return await GetAllAsync(offset, limit, sort, q: null, normalizedDescriptionId: null, cancellationToken);
-	}
-
-	public async Task<PagedResult<ReceiptItem>> GetAllAsync(int offset, int limit, SortParams sort, string? q, CancellationToken cancellationToken)
-	{
-		return await GetAllAsync(offset, limit, sort, q, normalizedDescriptionId: null, cancellationToken);
-	}
-
 	public async Task<PagedResult<ReceiptItem>> GetAllAsync(
 		int offset,
 		int limit,
@@ -104,11 +94,6 @@ public class ReceiptItemService(IReceiptItemRepository repository, ReceiptItemMa
 		List<ReceiptItemEntity> entities = await repository.GetByReceiptIdAsync(receiptId, offset, limit, sort, cancellationToken);
 		List<ReceiptItem> data = entities.Select(mapper.ToDomain).ToList();
 		return new PagedResult<ReceiptItem>(data, total, offset, limit);
-	}
-
-	public async Task<int> GetCountAsync(CancellationToken cancellationToken)
-	{
-		return await repository.GetCountAsync(cancellationToken);
 	}
 
 	public async Task UpdateAsync(List<ReceiptItem> models, Guid receiptId, CancellationToken cancellationToken)

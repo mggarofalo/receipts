@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using API.Authentication;
 using API.Http;
 using Application.Taxonomy;
 using Application.Taxonomy.Restructure;
@@ -15,7 +16,7 @@ namespace API.Controllers;
 /// </summary>
 [ApiVersion("1.0")]
 [ApiController]
-[Authorize(Policy = "RequireAdmin")]
+[Authorize(Policy = AuthPolicies.RequireAdmin)]
 [Route("api/restructure-plans")]
 [ProducesResponseType(StatusCodes.Status401Unauthorized)]
 public sealed class RestructurePlansController(IRestructurePlanService service) : ControllerBase

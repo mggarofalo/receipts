@@ -88,9 +88,6 @@ export function clearBufferedToasts(): void {
   buffer.clear();
 }
 
-/** @deprecated Use clearBufferedToasts for lifecycle cleanup. */
-export const _resetForTesting = clearBufferedToasts;
-
 /** Exposed for testing — triggers an immediate flush. */
 export function _flushForTesting(): void {
   if (flushTimer !== null) {

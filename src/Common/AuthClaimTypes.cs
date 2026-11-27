@@ -15,4 +15,10 @@ public static class AuthClaimTypes
 
 	/// <summary>Identifies a refresh-token family; rotation preserves it and a new login replaces it.</summary>
 	public const string RefreshSessionId = "refresh_session_id";
+
+	/// <summary>Set on API-key principals to the authenticating key's id.</summary>
+	public const string ApiKeyId = "ApiKeyId";
+
+	/// <summary>Present with value <c>true</c> while the user must reset their password before using the API.</summary>
+	public const string MustResetPassword = "must_reset_password";
 }

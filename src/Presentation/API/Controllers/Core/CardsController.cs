@@ -1,3 +1,4 @@
+using API.Authentication;
 using API.Generated.Dtos;
 using API.Mapping.Core;
 using API.Services;
@@ -192,7 +193,7 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 	}
 
 	[HttpDelete(RouteDelete)]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[EndpointSummary("Hard-delete a card")]
 	[EndpointDescription("Permanently deletes a card. Requires the Admin role. Returns 409 Conflict if transactions reference this card.")]
 	public async Task<Results<NoContent, NotFound, ConflictProblem>> DeleteCard([FromRoute] Guid id, CancellationToken cancellationToken = default)
@@ -220,7 +221,7 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 	}
 
 	[HttpPost(RouteMerge)]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[EndpointSummary("Merge cards into a target account")]
 	[EndpointDescription("Repoints the listed cards (and their transactions) to the target account and deletes any now-orphaned accounts. Requires the Admin role. One conflicting YNAB budget returns 409 and can be resolved with ynabMappingWinnerAccountId. Conflicts in multiple budgets return 400 and require obsolete mappings to be removed first.")]
 	public async Task<Results<Ok<MergeCardsResponse>, BadRequestProblem, NotFound, Conflict<MergeCardsConflictResponse>>> MergeCards([FromBody] MergeCardsRequest model, CancellationToken cancellationToken = default)
@@ -298,7 +299,7 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 	}
 
 	[HttpPost(RouteMergePreview)]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[EndpointSummary("Preview what a card merge would do")]
 	[EndpointDescription("Runs the merge's validation and reports its impact without writing anything. Requires the Admin role. Conflicts in multiple YNAB budgets return 400 and require obsolete mappings to be removed first.")]
 	public async Task<Results<Ok<MergeCardsPreviewResponse>, BadRequestProblem, NotFound>> PreviewMergeCards(

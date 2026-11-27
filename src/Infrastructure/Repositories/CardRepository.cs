@@ -9,7 +9,7 @@ namespace Infrastructure.Repositories;
 
 public class CardRepository(IDbContextFactory<ApplicationDbContext> contextFactory) : ICardRepository
 {
-	private static readonly Dictionary<string, Expression<Func<CardEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
+	internal static readonly Dictionary<string, Expression<Func<CardEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
 	{
 		["cardCode"] = e => e.CardCode,
 		["name"] = e => e.Name,
@@ -20,19 +20,6 @@ public class CardRepository(IDbContextFactory<ApplicationDbContext> contextFacto
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
 		return await context.Cards.FindAsync([id], cancellationToken);
-	}
-
-	public async Task<CardEntity?> GetByTransactionIdAsync(Guid transactionId, CancellationToken cancellationToken)
-	{
-		using ApplicationDbContext context = contextFactory.CreateDbContext();
-		Guid? cardId = await context.Transactions
-			.Where(t => t.Id == transactionId)
-			.Select(t => (Guid?)t.CardId)
-			.FirstOrDefaultAsync(cancellationToken);
-
-		return cardId.HasValue
-			? await context.Cards.FindAsync([cardId.Value], cancellationToken)
-			: null;
 	}
 
 	public async Task<List<CardEntity>> GetByAccountIdAsync(Guid accountId, CancellationToken cancellationToken)

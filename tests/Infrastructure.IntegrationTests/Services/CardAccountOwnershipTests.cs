@@ -91,7 +91,7 @@ public class CardAccountOwnershipTests(PostgresFixture fixture) : IClassFixture<
 			seed.Transactions.AddRange(new() { Id = live, ReceiptId = receipt, CardId = card1, Amount = 10, Date = new(2025, 1, 1) }, new() { Id = deleted1, ReceiptId = receipt, CardId = card1, Amount = 20, Date = new(2025, 1, 1), DeletedAt = DateTimeOffset.UtcNow }, new() { Id = deleted2, ReceiptId = receipt, CardId = card2, Amount = 30, Date = new(2025, 1, 1), DeletedAt = DateTimeOffset.UtcNow });
 			await seed.SaveChangesAsync();
 		}
-		AccountMergeService service = new(new Factory(fixture.CreateOptions()), new NullCurrentUserAccessor());
+		AccountMergeService service = new(new Factory(fixture.CreateOptions()));
 		var preview = await service.PreviewMergeCardsAsync(target, [card1, card2], null, CancellationToken.None);
 		preview.TransactionsToRepoint.Should().Be(1);
 		preview.TrashedTransactionsToRepoint.Should().Be(2);

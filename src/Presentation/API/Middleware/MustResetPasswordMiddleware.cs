@@ -1,3 +1,4 @@
+using Common;
 using Microsoft.AspNetCore.Mvc;
 
 namespace API.Middleware;
@@ -7,7 +8,7 @@ public class MustResetPasswordMiddleware(RequestDelegate next)
 	public async Task InvokeAsync(HttpContext context)
 	{
 		if (context.User.Identity?.IsAuthenticated == true
-			&& context.User.FindFirst("must_reset_password")?.Value == "true")
+			&& context.User.FindFirst(AuthClaimTypes.MustResetPassword)?.Value == "true")
 		{
 			string path = context.Request.Path.Value ?? "";
 			if (!path.Equals("/api/auth/change-password", StringComparison.OrdinalIgnoreCase)

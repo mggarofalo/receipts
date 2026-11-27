@@ -99,7 +99,7 @@ const server = setupServer(
   ...["receipts", "ynab/categories"].map((path) =>
     http.get(`*/api/${path}`, () => page([])),
   ),
-  ...["envelopes", "ynab/envelope-mappings", "ynab/envelope-mappings/unmapped"].map(
+  ...["envelopes", "ynab/envelope-mappings"].map(
     (path) => http.get(`*/api/${path}`, () => HttpResponse.json({ data: [] })),
   ),
   http.get("*/api/ynab/rate-limit-status", () =>

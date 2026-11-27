@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Application.Interfaces.Services;
+using Common;
 
 namespace API.Services;
 
@@ -12,7 +13,7 @@ public class CurrentUserAccessor(IHttpContextAccessor httpContextAccessor) : ICu
 	{
 		get
 		{
-			string? value = httpContextAccessor.HttpContext?.User.FindFirst("ApiKeyId")?.Value;
+			string? value = httpContextAccessor.HttpContext?.User.FindFirst(AuthClaimTypes.ApiKeyId)?.Value;
 			return value is not null && Guid.TryParse(value, out Guid id) ? id : null;
 		}
 	}

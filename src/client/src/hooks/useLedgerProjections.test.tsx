@@ -17,7 +17,6 @@ import { MergeCardsDialog } from "@/components/MergeCardsDialog";
 import { SummaryStats } from "@/components/dashboard/SummaryStats";
 import { useOutOfBalanceReport } from "./useOutOfBalanceReport";
 import { useYnabSplitComparison } from "./useYnab";
-import { usePromoteToTemplate } from "./usePromoteToTemplate";
 import { useSimilarItems } from "./useSimilarItems";
 import { useNormalizedDescriptions } from "./useNormalizedDescriptions";
 import { useItemTemplates } from "./useItemTemplates";
@@ -468,119 +467,95 @@ it.each(["card", "account"] as const)(
   },
 );
 
-it.each(["promotion", "same-session-created"] as const)(
-  "retains current suggestions while %s refreshes templates and canonical registry",
-  async (origin) => {
-    const user = userEvent.setup();
-    const queryClient = createAppQueryClient();
-    let created = false;
-    let suggestionReads = 0;
-    let creates = 0;
-    const suggestion = {
-      id: "history",
-      name: "Milk",
-      source: "history",
-      similarity: 1,
-      defaultCategory: "Food",
-    };
-    server.use(
-      http.get("*/api/item-templates/similar", ({ request }) => {
-        const duplicateGuard =
-          new URL(request.url).searchParams.get("limit") === "20";
-        if (!duplicateGuard) suggestionReads++;
-        // A fresh post-create search can temporarily omit the new unembedded template.
-        return HttpResponse.json(created ? [] : [suggestion]);
+it("retains current suggestions while a created template refreshes templates and canonical registry", async () => {
+  const queryClient = createAppQueryClient();
+  let created = false;
+  let suggestionReads = 0;
+  const suggestion = {
+    id: "history",
+    name: "Milk",
+    source: "history",
+    similarity: 1,
+    defaultCategory: "Food",
+  };
+  server.use(
+    http.get("*/api/item-templates/similar", () => {
+      suggestionReads++;
+      // A fresh post-create search can temporarily omit the new unembedded template.
+      return HttpResponse.json(created ? [] : [suggestion]);
+    }),
+    http.get("*/api/item-templates", () =>
+      HttpResponse.json({
+        data: created ? [{ id: "template", name: "Milk" }] : [],
+        total: created ? 1 : 0,
+        offset: 0,
+        limit: 50,
       }),
-      http.get("*/api/item-templates", () =>
-        HttpResponse.json({
-          data: created ? [{ id: "template", name: "Milk" }] : [],
-          total: created ? 1 : 0,
-          offset: 0,
-          limit: 50,
-        }),
-      ),
-      http.get("*/api/normalized-descriptions", () =>
-        HttpResponse.json({ items: [], totalCount: created ? 1 : 0 }),
-      ),
-      http.post("*/api/item-templates", () => {
-        creates++;
-        created = true;
-        return HttpResponse.json(
-          { id: "template", name: "Milk" },
-          { status: 201 },
-        );
-      }),
+    ),
+    http.get("*/api/normalized-descriptions", () =>
+      HttpResponse.json({ items: [], totalCount: created ? 1 : 0 }),
+    ),
+  );
+  function Suggestions() {
+    useSignalR(true);
+    const similar = useSimilarItems("Milk");
+    const templates = useItemTemplates();
+    const registry = useNormalizedDescriptions();
+    return (
+      <>
+        <output aria-label="Visible suggestion">
+          {similar.data?.[0]?.name}
+        </output>
+        <output aria-label="Template count">{templates.total}</output>
+        <output aria-label="Canonical count">{registry.total}</output>
+      </>
     );
-    function Suggestions() {
-      useSignalR(origin !== "promotion");
-      const similar = useSimilarItems("Milk");
-      const templates = useItemTemplates();
-      const registry = useNormalizedDescriptions();
-      const promote = usePromoteToTemplate();
-      return (
-        <>
-          <output aria-label="Visible suggestion">
-            {similar.data?.[0]?.name}
-          </output>
-          <output aria-label="Template count">{templates.total}</output>
-          <output aria-label="Canonical count">{registry.total}</output>
-          <button onClick={() => promote.mutate({ name: "Milk" })}>
-            Promote
-          </button>
-        </>
-      );
-    }
-    try {
-      renderWithProviders(
-        <QueryClientProvider client={queryClient}>
-          <Suggestions />
-        </QueryClientProvider>,
-      );
-      await waitFor(() => {
-        expect(
-          screen.getByRole("status", { name: "Visible suggestion" }),
-        ).toHaveTextContent("Milk");
-      });
-      expect(
-        screen.getByRole("status", { name: "Template count" }),
-      ).toHaveTextContent(/^0$/);
-      expect(
-        screen.getByRole("status", { name: "Canonical count" }),
-      ).toHaveTextContent(/^0$/);
-      const before = suggestionReads;
-      if (origin === "promotion")
-        await user.click(screen.getByRole("button", { name: "Promote" }));
-      else {
-        created = true;
-        const handler = hub.on.mock.calls.find(
-          ([event]) => event === "EntityChanged",
-        )?.[1] as (notification: object) => void;
-        act(() =>
-          handler({
-            entityType: "item-template",
-            changeType: "created",
-            id: null,
-            connectionId: "same-session",
-          }),
-        );
-      }
-      await waitFor(() => {
-        expect(
-          screen.getByRole("status", { name: "Template count" }),
-        ).toHaveTextContent(/^1$/);
-        expect(
-          screen.getByRole("status", { name: "Canonical count" }),
-        ).toHaveTextContent(/^1$/);
-      });
+  }
+  try {
+    renderWithProviders(
+      <QueryClientProvider client={queryClient}>
+        <Suggestions />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => {
       expect(
         screen.getByRole("status", { name: "Visible suggestion" }),
       ).toHaveTextContent("Milk");
-      expect(suggestionReads).toBe(before);
-      expect(creates).toBe(origin === "promotion" ? 1 : 0);
-      expect(buffered).not.toHaveBeenCalled();
-    } finally {
-      cleanup();
-      queryClient.clear();
-    }
-  },
-);
+    });
+    expect(
+      screen.getByRole("status", { name: "Template count" }),
+    ).toHaveTextContent(/^0$/);
+    expect(
+      screen.getByRole("status", { name: "Canonical count" }),
+    ).toHaveTextContent(/^0$/);
+    const before = suggestionReads;
+    created = true;
+    const handler = hub.on.mock.calls.find(
+      ([event]) => event === "EntityChanged",
+    )?.[1] as (notification: object) => void;
+    act(() =>
+      handler({
+        entityType: "item-template",
+        changeType: "created",
+        id: null,
+        connectionId: "same-session",
+      }),
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByRole("status", { name: "Template count" }),
+      ).toHaveTextContent(/^1$/);
+      expect(
+        screen.getByRole("status", { name: "Canonical count" }),
+      ).toHaveTextContent(/^1$/);
+    });
+    expect(
+      screen.getByRole("status", { name: "Visible suggestion" }),
+    ).toHaveTextContent("Milk");
+    expect(suggestionReads).toBe(before);
+    expect(buffered).not.toHaveBeenCalled();
+  } finally {
+    cleanup();
+    queryClient.clear();
+  }
+});

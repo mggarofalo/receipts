@@ -9,9 +9,10 @@ namespace Infrastructure.Repositories;
 
 public class CategoryRepository(IDbContextFactory<ApplicationDbContext> contextFactory) : ICategoryRepository
 {
-	private static readonly Dictionary<string, Expression<Func<CategoryEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
+	internal static readonly Dictionary<string, Expression<Func<CategoryEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
 	{
 		["name"] = e => e.Name,
+		["isActive"] = e => e.IsActive,
 	};
 
 	public async Task<CategoryEntity?> GetByIdAsync(Guid id, CancellationToken cancellationToken)
@@ -178,13 +179,6 @@ public class CategoryRepository(IDbContextFactory<ApplicationDbContext> contextF
 			.AnyAsync(e => e.Name == deleted.Name, cancellationToken);
 
 		return conflict ? deleted.Name : null;
-	}
-
-	public async Task<int> GetSubcategoryCountAsync(Guid categoryId, CancellationToken cancellationToken)
-	{
-		using ApplicationDbContext context = contextFactory.CreateDbContext();
-		return await context.Subcategories
-			.CountAsync(s => s.CategoryId == categoryId, cancellationToken);
 	}
 
 	public async Task<int> GetReceiptItemCountByCategoryNameAsync(string categoryName, CancellationToken cancellationToken)

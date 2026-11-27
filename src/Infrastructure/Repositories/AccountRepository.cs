@@ -9,7 +9,7 @@ namespace Infrastructure.Repositories;
 
 public class AccountRepository(IDbContextFactory<ApplicationDbContext> contextFactory) : IAccountRepository
 {
-	private static readonly Dictionary<string, Expression<Func<AccountEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
+	internal static readonly Dictionary<string, Expression<Func<AccountEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
 	{
 		["name"] = e => e.Name,
 		["isActive"] = e => e.IsActive,

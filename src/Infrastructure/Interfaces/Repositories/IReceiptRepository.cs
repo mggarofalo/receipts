@@ -6,7 +6,6 @@ namespace Infrastructure.Interfaces.Repositories;
 public interface IReceiptRepository
 {
 	Task<ReceiptEntity?> GetByIdAsync(Guid id, CancellationToken cancellationToken);
-	Task<List<ReceiptEntity>> GetAllAsync(int offset, int limit, SortParams sort, CancellationToken cancellationToken);
 	Task<List<ReceiptEntity>> GetDeletedAsync(int offset, int limit, SortParams sort, CancellationToken cancellationToken);
 	Task<int> GetDeletedCountAsync(CancellationToken cancellationToken);
 	Task<List<ReceiptEntity>> CreateAsync(List<ReceiptEntity> entities, CancellationToken cancellationToken);
@@ -16,7 +15,6 @@ public interface IReceiptRepository
 	Task UpdateAsync(List<ReceiptEntity> entities, CancellationToken cancellationToken);
 	Task<CascadeMutationResult> DeleteAsync(List<Guid> ids, CancellationToken cancellationToken);
 	Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken);
-	Task<int> GetCountAsync(CancellationToken cancellationToken);
 	Task<CascadeMutationResult> RestoreAsync(Guid id, CancellationToken cancellationToken);
 	Task<List<string>> GetDistinctLocationsAsync(string? query, int limit, CancellationToken cancellationToken);
 }

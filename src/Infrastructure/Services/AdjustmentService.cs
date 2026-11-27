@@ -62,11 +62,6 @@ public class AdjustmentService(IAdjustmentRepository repository, AdjustmentMappe
 		return new PagedResult<Adjustment>(data, total, offset, limit);
 	}
 
-	public async Task<int> GetCountAsync(CancellationToken cancellationToken)
-	{
-		return await repository.GetCountAsync(cancellationToken);
-	}
-
 	public async Task UpdateAsync(List<Adjustment> models, Guid receiptId, CancellationToken cancellationToken)
 	{
 		List<AdjustmentEntity> adjustmentEntities = [.. models.Select(mapper.ToEntity)];

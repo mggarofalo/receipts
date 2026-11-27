@@ -1,3 +1,4 @@
+using Common;
 using Infrastructure;
 using Infrastructure.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,7 +28,7 @@ try
 
 	// Optional: a large, realistic sample dataset for local dev / demo environments.
 	// Gated behind SampleData:Enabled so production seeding stays limited to roles + admin.
-	if (string.Equals(builder.Configuration["SampleData:Enabled"], "true", StringComparison.OrdinalIgnoreCase))
+	if (string.Equals(builder.Configuration[ConfigurationVariables.SampleDataEnabled], "true", StringComparison.OrdinalIgnoreCase))
 	{
 		await SampleDataSeederService.SeedAsync(host.Services);
 	}

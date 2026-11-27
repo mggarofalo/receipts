@@ -21,14 +21,6 @@ public class CardService(ICardRepository repository, CardMapper mapper) : ICardS
 		return await repository.ExistsAsync(id, cancellationToken);
 	}
 
-	public async Task<PagedResult<Card>> GetAllAsync(int offset, int limit, SortParams sort, CancellationToken cancellationToken)
-	{
-		int total = await repository.GetCountAsync(cancellationToken);
-		List<CardEntity> entities = await repository.GetAllAsync(offset, limit, sort, cancellationToken);
-		List<Card> data = [.. entities.Select(mapper.ToDomain)];
-		return new PagedResult<Card>(data, total, offset, limit);
-	}
-
 	public async Task<PagedResult<Card>> GetAllAsync(int offset, int limit, SortParams sort, bool? isActive, string? q, CancellationToken cancellationToken)
 	{
 		int total = await repository.GetCountAsync(cancellationToken, isActive, q);
@@ -43,21 +35,10 @@ public class CardService(ICardRepository repository, CardMapper mapper) : ICardS
 		return cardEntity == null ? null : mapper.ToDomain(cardEntity);
 	}
 
-	public async Task<Card?> GetByTransactionIdAsync(Guid transactionId, CancellationToken cancellationToken)
-	{
-		CardEntity? cardEntity = await repository.GetByTransactionIdAsync(transactionId, cancellationToken);
-		return cardEntity == null ? null : mapper.ToDomain(cardEntity);
-	}
-
 	public async Task<List<Card>> GetByAccountIdAsync(Guid accountId, CancellationToken cancellationToken)
 	{
 		List<CardEntity> entities = await repository.GetByAccountIdAsync(accountId, cancellationToken);
 		return [.. entities.Select(mapper.ToDomain)];
-	}
-
-	public async Task<int> GetCountAsync(CancellationToken cancellationToken)
-	{
-		return await repository.GetCountAsync(cancellationToken);
 	}
 
 	public async Task UpdateAsync(List<Card> models, CancellationToken cancellationToken)

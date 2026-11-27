@@ -349,10 +349,10 @@ public class PurchaseSearchReaderTests(PostgresFixture server) : IsolatedPostgre
 		ReceiptItemEntity subcategory = Item(4, Id(1)); subcategory.Subcategory = phrase;
 		await SeedAsync(Receipt(1), description, code, category, subcategory, Item(5, Id(1), decoy));
 		ReceiptItemRepository repository = new(new ContextFactory(fixture));
-		var rows = await repository.GetAllAsync(0, 25, SortParams.Default, phrase, CancellationToken.None);
+		var rows = await repository.GetAllAsync(0, 25, SortParams.Default, phrase, normalizedDescriptionId: null, CancellationToken.None);
 		// Legacy labels are no longer searched; only description and item code match here.
 		rows.Select(x => x.Id).Should().BeEquivalentTo([Id(1), Id(2)]);
-		(await repository.GetCountAsync(phrase, CancellationToken.None)).Should().Be(2);
+		(await repository.GetCountAsync(phrase, normalizedDescriptionId: null, CancellationToken.None)).Should().Be(2);
 	}
 
 	private PurchaseSearchReader Reader() => new(new ContextFactory(fixture));

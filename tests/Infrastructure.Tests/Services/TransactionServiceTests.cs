@@ -227,20 +227,6 @@ public class TransactionServiceTests
 	}
 
 	[Fact]
-	public async Task GetCountAsync_ReturnsCorrectCount()
-	{
-		// Arrange
-		int expected = 5;
-		_mockRepository.Setup(r => r.GetCountAsync(It.IsAny<CancellationToken>())).ReturnsAsync(expected);
-
-		// Act
-		int actual = await _service.GetCountAsync(CancellationToken.None);
-
-		// Assert
-		Assert.Equal(expected, actual);
-	}
-
-	[Fact]
 	public async Task UpdateAsync_ValidTransactions_CallsRepositoryUpdateAsync()
 	{
 		// Arrange

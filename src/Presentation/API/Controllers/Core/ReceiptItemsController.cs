@@ -211,11 +211,6 @@ public class ReceiptItemsController(IMediator mediator, ReceiptItemMapper mapper
 	[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
 	public async Task<Results<Ok<ReceiptItemResponse>, BadRequestProblem, ForbiddenProblem, ConflictProblem>> CreateReceiptItem([FromBody] CreateReceiptItemRequest model, [FromRoute] Guid receiptId, CancellationToken cancellationToken = default, [FromQuery] Guid? clientRequestId = null)
 	{
-		HttpContext?.Response.OnStarting(() =>
-		{
-			if (Response.StatusCode is 400 or 403 or 409) { Response.ContentType = "application/problem+json"; }
-			return Task.CompletedTask;
-		});
 		CreateReceiptItemCommand command = new([mapper.ToDomain(model)], receiptId, [model.ItemTemplateId], clientRequestId);
 		List<ReceiptItem> receiptItems;
 		try
@@ -237,11 +232,6 @@ public class ReceiptItemsController(IMediator mediator, ReceiptItemMapper mapper
 	[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
 	public async Task<Results<Ok<List<ReceiptItemResponse>>, BadRequestProblem, ForbiddenProblem, ConflictProblem>> CreateReceiptItems([FromBody] List<CreateReceiptItemRequest> models, [FromRoute] Guid receiptId, CancellationToken cancellationToken = default, [FromQuery] Guid? clientRequestId = null)
 	{
-		HttpContext?.Response.OnStarting(() =>
-		{
-			if (Response.StatusCode is 400 or 403 or 409) { Response.ContentType = "application/problem+json"; }
-			return Task.CompletedTask;
-		});
 		CreateReceiptItemCommand command = new(
 			[.. models.Select(mapper.ToDomain)],
 			receiptId,
@@ -266,11 +256,6 @@ public class ReceiptItemsController(IMediator mediator, ReceiptItemMapper mapper
 	[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
 	public async Task<Results<NoContent, NotFound, BadRequestProblem, ForbiddenProblem, ConflictProblem>> UpdateReceiptItem([FromBody] UpdateReceiptItemRequest model, [FromRoute] Guid id, CancellationToken cancellationToken = default, [FromQuery] Guid? clientRequestId = null)
 	{
-		HttpContext?.Response.OnStarting(() =>
-		{
-			if (Response.StatusCode is 400 or 403 or 409) { Response.ContentType = "application/problem+json"; }
-			return Task.CompletedTask;
-		});
 		// Route id is authoritative; ignore any mismatched body id (RECEIPTS-793).
 		model.Id = id;
 		UpdateReceiptItemCommand command = new([mapper.ToDomain(model)], clientRequestId);
@@ -293,11 +278,6 @@ public class ReceiptItemsController(IMediator mediator, ReceiptItemMapper mapper
 	[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
 	public async Task<Results<NoContent, NotFound, BadRequestProblem, ForbiddenProblem, ConflictProblem>> UpdateReceiptItems([FromBody] List<UpdateReceiptItemRequest> models, CancellationToken cancellationToken = default, [FromQuery] Guid? clientRequestId = null)
 	{
-		HttpContext?.Response.OnStarting(() =>
-		{
-			if (Response.StatusCode is 400 or 403 or 409) { Response.ContentType = "application/problem+json"; }
-			return Task.CompletedTask;
-		});
 		UpdateReceiptItemCommand command = new([.. models.Select(mapper.ToDomain)], clientRequestId);
 		bool result = await mediator.Send(command, cancellationToken);
 

@@ -73,10 +73,6 @@ export const adjustmentDescriptionHistory = createFieldHistory(
   "receipts:adjustment-description-history",
 );
 
-export const subcategoryNameHistory = createFieldHistory(
-  "receipts:subcategory-name-history",
-);
-
 export const itemCodeHistory = createFieldHistory(
   "receipts:item-code-history",
 );

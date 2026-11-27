@@ -14,7 +14,7 @@ namespace Infrastructure.Repositories;
 
 public class ReceiptItemRepository(IDbContextFactory<ApplicationDbContext> contextFactory, Microsoft.Extensions.Options.IOptions<Application.Taxonomy.ClassificationOptions>? classificationOptions = null) : IReceiptItemRepository
 {
-	private static readonly Dictionary<string, Expression<Func<ReceiptItemEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
+	internal static readonly Dictionary<string, Expression<Func<ReceiptItemEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
 	{
 		["description"] = e => e.Description,
 		["quantity"] = e => e.Quantity,
@@ -53,12 +53,6 @@ public class ReceiptItemRepository(IDbContextFactory<ApplicationDbContext> conte
 			.Where(ri => ri.ReceiptId == receiptId)
 			.CountAsync(cancellationToken);
 	}
-
-	public Task<List<ReceiptItemEntity>> GetAllAsync(int offset, int limit, SortParams sort, CancellationToken cancellationToken)
-		=> GetAllAsync(offset, limit, sort, q: null, normalizedDescriptionId: null, cancellationToken);
-
-	public Task<List<ReceiptItemEntity>> GetAllAsync(int offset, int limit, SortParams sort, string? q, CancellationToken cancellationToken)
-		=> GetAllAsync(offset, limit, sort, q, normalizedDescriptionId: null, cancellationToken);
 
 	public async Task<List<ReceiptItemEntity>> GetAllAsync(
 		int offset,
@@ -453,12 +447,6 @@ public class ReceiptItemRepository(IDbContextFactory<ApplicationDbContext> conte
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
 		return await context.ReceiptItems.AnyAsync(e => e.Id == id, cancellationToken);
 	}
-
-	public Task<int> GetCountAsync(CancellationToken cancellationToken)
-		=> GetCountAsync(q: null, normalizedDescriptionId: null, cancellationToken);
-
-	public Task<int> GetCountAsync(string? q, CancellationToken cancellationToken)
-		=> GetCountAsync(q, normalizedDescriptionId: null, cancellationToken);
 
 	public async Task<int> GetCountAsync(string? q, Guid? normalizedDescriptionId, CancellationToken cancellationToken)
 	{

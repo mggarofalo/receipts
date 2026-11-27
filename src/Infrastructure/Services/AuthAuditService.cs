@@ -10,7 +10,7 @@ namespace Infrastructure.Services;
 
 public class AuthAuditService(IDbContextFactory<ApplicationDbContext> contextFactory) : IAuthAuditService
 {
-	private static readonly Dictionary<string, Expression<Func<AuthAuditLogEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
+	internal static readonly Dictionary<string, Expression<Func<AuthAuditLogEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
 	{
 		["timestamp"] = a => a.Timestamp,
 		["eventType"] = a => a.EventType,

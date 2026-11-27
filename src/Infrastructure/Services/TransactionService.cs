@@ -82,11 +82,6 @@ public class TransactionService(
 		return new PagedResult<Transaction>(data, total, offset, limit);
 	}
 
-	public async Task<int> GetCountAsync(CancellationToken cancellationToken)
-	{
-		return await repository.GetCountAsync(cancellationToken);
-	}
-
 	public async Task UpdateAsync(List<Transaction> models, Guid receiptId, CancellationToken cancellationToken)
 	{
 		List<TransactionEntity> transactionEntities = [.. models.Select(mapper.ToEntity)];

@@ -13,7 +13,7 @@ namespace Infrastructure.Repositories;
 
 public class ReceiptRepository(IDbContextFactory<ApplicationDbContext> contextFactory) : IReceiptRepository, IReceiptListReader
 {
-	private static readonly Dictionary<string, Expression<Func<ReceiptEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
+	internal static readonly Dictionary<string, Expression<Func<ReceiptEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
 	{
 		["location"] = e => e.Location,
 		["date"] = e => e.Date,
@@ -25,9 +25,6 @@ public class ReceiptRepository(IDbContextFactory<ApplicationDbContext> contextFa
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
 		return await context.Receipts.FindAsync([id], cancellationToken);
 	}
-
-	public Task<List<ReceiptEntity>> GetAllAsync(int offset, int limit, SortParams sort, CancellationToken cancellationToken)
-		=> GetAllAsync(offset, limit, sort, accountId: null, cardId: null, q: null, location: null, cancellationToken);
 
 	public async Task<List<ReceiptEntity>> GetAllAsync(int offset, int limit, SortParams sort, Guid? accountId, Guid? cardId, string? q, string? location, CancellationToken cancellationToken)
 	{
@@ -345,9 +342,6 @@ public class ReceiptRepository(IDbContextFactory<ApplicationDbContext> contextFa
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
 		return await context.Receipts.AnyAsync(e => e.Id == id, cancellationToken);
 	}
-
-	public Task<int> GetCountAsync(CancellationToken cancellationToken)
-		=> GetCountAsync(accountId: null, cardId: null, q: null, location: null, cancellationToken);
 
 	public async Task<int> GetCountAsync(Guid? accountId, Guid? cardId, string? q, string? location, CancellationToken cancellationToken)
 	{

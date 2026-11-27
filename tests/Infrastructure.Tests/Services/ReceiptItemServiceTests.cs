@@ -80,7 +80,7 @@ public class ReceiptItemServiceTests
 		_mockRepository.Setup(r => r.GetAllAsync(0, 50, It.IsAny<SortParams>(), null, null, It.IsAny<CancellationToken>())).ReturnsAsync(entities);
 
 		// Act
-		PagedResult<ReceiptItem> actual = await _service.GetAllAsync(0, 50, SortParams.Default, CancellationToken.None);
+		PagedResult<ReceiptItem> actual = await _service.GetAllAsync(0, 50, SortParams.Default, q: null, normalizedDescriptionId: null, CancellationToken.None);
 
 		// Assert
 		Assert.Equal(entities.Count, actual.Data.Count);
@@ -175,20 +175,6 @@ public class ReceiptItemServiceTests
 		// Assert
 		Assert.Empty(actual.Data);
 		Assert.Equal(0, actual.Total);
-	}
-
-	[Fact]
-	public async Task GetCountAsync_ReturnsCorrectCount()
-	{
-		// Arrange
-		int expected = 5;
-		_mockRepository.Setup(r => r.GetCountAsync(It.IsAny<CancellationToken>())).ReturnsAsync(expected);
-
-		// Act
-		int actual = await _service.GetCountAsync(CancellationToken.None);
-
-		// Assert
-		Assert.Equal(expected, actual);
 	}
 
 	[Fact]

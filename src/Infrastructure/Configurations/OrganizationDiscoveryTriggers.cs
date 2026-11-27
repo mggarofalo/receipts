@@ -1,4 +1,7 @@
 using Microsoft.EntityFrameworkCore.Migrations;
+// A partial of the AddOrganizationDiscovery migration, so it must share that class's namespace.
+// It lives outside Migrations/ because the pre-commit integrity check treats every
+// <timestamp>_*.cs file there as a migration needing a Designer file.
 namespace Infrastructure.Migrations;
 
 public partial class AddOrganizationDiscovery

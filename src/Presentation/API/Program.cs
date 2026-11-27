@@ -6,6 +6,7 @@ using API.Middleware;
 using API.Services;
 using Application.NormalizationAi;
 using Application.Services;
+using Common;
 using Infrastructure.NormalizationAi;
 using Infrastructure.Services;
 using Microsoft.AspNetCore.DataProtection;
@@ -17,12 +18,12 @@ bool isChatGptCommand = args.Any(argument => argument.StartsWith("--chatgpt-", S
 WebApplicationBuilder builder = WebApplication.CreateBuilder(isChatGptCommand ? [] : args);
 builder.AddServiceDefaults();
 builder.AddApplicationConfiguration();
-bool isContractGeneration = Environment.GetEnvironmentVariable("RECEIPTS_CONTRACT_GENERATION") == "1";
+bool isContractGeneration = Environment.GetEnvironmentVariable(ConfigurationVariables.ContractGeneration) == "1";
 
 // Configure Sentry error tracking (disabled when SENTRY_DSN is empty/missing)
 builder.WebHost.UseSentry(o =>
 {
-	o.Dsn = builder.Configuration["SENTRY_BACKEND_DSN"] ?? builder.Configuration["SENTRY_DSN"] ?? "";
+	o.Dsn = builder.Configuration[ConfigurationVariables.SentryBackendDsn] ?? builder.Configuration[ConfigurationVariables.SentryDsn] ?? "";
 	o.Environment = builder.Environment.EnvironmentName;
 	o.TracesSampleRate = 0.1;
 	o.SendDefaultPii = false;
@@ -51,7 +52,7 @@ IServiceCollection services = builder.Services
 	.AddCorsServices()
 	.AddAuthServices(builder.Configuration)
 	.RegisterProgramServices()
-	.RegisterApplicationServices(builder.Configuration)
+	.RegisterApplicationServices()
 	.RegisterInfrastructureServices(builder.Configuration);
 
 services.AddJevServices();

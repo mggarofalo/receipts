@@ -299,9 +299,6 @@ export function useYnabCategories(enabled = true, budgetId?: string | null) {
   );
 }
 
-export type YnabEnvelopeMapping =
-  components["schemas"]["YnabEnvelopeMappingResponse"];
-
 export function useYnabEnvelopeMappings(
   enabled = true,
   budgetId?: string | null,
@@ -324,32 +321,6 @@ export function useYnabEnvelopeMappings(
   const base = useStableQuery(query);
   return useMemo(
     () => ({ ...base, mappings: query.data?.data ?? [] }),
-    [base, query.data],
-  );
-}
-
-export function useUnmappedEnvelopes(
-  enabled = true,
-  budgetId?: string | null,
-) {
-  const query = useQuery({
-    ...localErrorPolicy.query,
-    queryKey: budgetId
-      ? ["ynab", "envelope-mappings", "unmapped", budgetId]
-      : ["ynab", "envelope-mappings", "unmapped"],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await client.GET(
-        "/api/ynab/envelope-mappings/unmapped",
-        { ...localErrorPolicy.request, signal },
-      );
-      if (error) throw error;
-      return data;
-    },
-    enabled,
-  });
-  const base = useStableQuery(query);
-  return useMemo(
-    () => ({ ...base, unmappedEnvelopes: query.data?.data ?? [] }),
     [base, query.data],
   );
 }

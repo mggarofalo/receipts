@@ -15,7 +15,6 @@ const cacheKeys = {
   accounts: ["ynab", "accounts"],
   accountMappings: ["ynab", "account-mappings"],
   envelopeMappings: ["ynab", "envelope-mappings"],
-  unmappedEnvelopes: ["ynab", "envelope-mappings", "unmapped"],
   staleMappings: ["ynab", "stale-mappings"],
   splitComparison: ["ynab", "split-comparison"],
   syncStatus: ["ynab", "sync-status"],
@@ -54,7 +53,6 @@ describe("YNAB committed-change invalidation", () => {
       affected: [
         cacheKeys.accountMappings,
         cacheKeys.envelopeMappings,
-        cacheKeys.unmappedEnvelopes,
         cacheKeys.staleMappings,
         cacheKeys.splitComparison,
       ],
@@ -78,7 +76,6 @@ describe("YNAB committed-change invalidation", () => {
         cacheKeys.envelopes,
         cacheKeys.itemTypeEnvelopeDefaults,
         cacheKeys.envelopeMappings,
-        cacheKeys.unmappedEnvelopes,
       ],
     },
     {

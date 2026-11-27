@@ -10,8 +10,6 @@ import { toast } from "sonner";
 
 export type Envelope = components["schemas"]["EnvelopeResponse"];
 export type Occasion = components["schemas"]["OccasionResponse"];
-export type ItemTypeEnvelopeDefault =
-  components["schemas"]["ItemTypeEnvelopeDefaultResponse"];
 
 /** All live envelopes, active and archived, ordered by name. */
 export function useEnvelopes(enabled = true) {

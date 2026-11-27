@@ -98,7 +98,7 @@ public class AccountMergeAtomicityTests(PostgresFixture fixture) : IClassFixture
 		// (repoint + audit) and again in Phase 2 (delete orphaned accounts) — so the throw lands exactly
 		// on the Phase-2 delete, inside the service's own transaction.
 		FailOnSecondSaveContextFactory factory = new(fixture);
-		AccountMergeService service = new(factory, new NullCurrentUserAccessor());
+		AccountMergeService service = new(factory);
 
 		// Act
 		Func<Task> act = async () => await service.MergeCardsAsync(

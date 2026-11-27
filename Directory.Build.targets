@@ -1,10 +1,12 @@
 <Project>
   <Target Name="ConfigureGitHooks" BeforeTargets="Restore;CollectPackageReferences">
-    <!-- Shell-neutral: no redirection, so cmd.exe and sh behave the same. A missing git is tolerated. -->
+    <!-- Shell-neutral: no redirection, so cmd.exe and sh behave the same. A missing git, or a
+         config-lock race between parallel restores, is tolerated and never becomes a build warning. -->
     <Exec Command="git config core.hooksPath .githooks"
           StandardOutputImportance="Low" StandardErrorImportance="Low"
           WorkingDirectory="$(MSBuildThisFileDirectory)"
           IgnoreExitCode="true"
+          IgnoreStandardErrorWarningFormat="true"
           ContinueOnError="true" />
   </Target>
 

@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using API.Authentication;
 using API.Http;
 using Application.Classification;
 using Application.Taxonomy;
@@ -40,14 +41,14 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 	}
 
 	[HttpGet("settings")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[ProducesResponseType(StatusCodes.Status403Forbidden)]
 	[EndpointSummary("Read deployment-wide category assistance settings")]
 	public async Task<Ok<CategoryAssistanceSettings>> Settings(CancellationToken ct) =>
 		TypedResults.Ok(await settingsStore.GetAsync(ct));
 
 	[HttpPut("settings")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[EndpointSummary("Update audited category assistance consent and limits")]
 	public async Task<Results<Ok<CategoryAssistanceSettings>, BadRequestProblem, ForbiddenProblem, ConflictProblem>>
 		UpdateSettings([FromBody] CategoryAssistanceSettingsRequest request, CancellationToken ct)
@@ -96,7 +97,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 	}
 
 	[HttpGet("activity")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[ProducesResponseType(StatusCodes.Status403Forbidden)]
 	[EndpointSummary("Read aggregate category assistance activity")]
 	public async Task<Ok<CategoryAssistanceActivity>> Activity(CancellationToken ct) =>

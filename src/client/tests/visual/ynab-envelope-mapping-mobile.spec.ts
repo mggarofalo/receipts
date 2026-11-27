@@ -44,8 +44,6 @@ test("YNAB envelope links fit a 375px viewport", async ({ page }, testInfo) => {
             ],
           }),
         ),
-      "**/api/ynab/envelope-mappings/unmapped": (r) =>
-        r.fulfill(ok({ data: [] })),
       "**/api/ynab/envelope-mappings": (r) =>
         r.fulfill(
           ok({

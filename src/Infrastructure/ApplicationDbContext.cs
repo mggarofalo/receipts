@@ -31,11 +31,6 @@ public partial class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 	// Both dependencies are singletons, so resolving them from the factory's root provider is legal
 	// (no captive dependency). Before RECEIPTS-753 this attribute sat on the options-only ctor below,
 	// which left both fields null on every factory-created context (the primary write path).
-	// [ActivatorUtilitiesConstructor] so the (singleton) IDbContextFactory injects the current-user
-	// accessor and the description-change signal when it builds a context via ActivatorUtilities.
-	// Both dependencies are singletons, so resolving them from the factory's root provider is legal
-	// (no captive dependency). Before RECEIPTS-753 this attribute sat on the options-only ctor below,
-	// which left both fields null on every factory-created context (the primary write path).
 	[ActivatorUtilitiesConstructor]
 	public ApplicationDbContext(
 		DbContextOptions<ApplicationDbContext> options,
