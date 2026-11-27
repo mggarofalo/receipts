@@ -1,6 +1,7 @@
 <Project>
   <Target Name="ConfigureGitHooks" BeforeTargets="Restore;CollectPackageReferences">
-    <Exec Command="git config core.hooksPath .githooks 2>nul || exit /b 0"
+    <!-- Shell-neutral: no redirection, so cmd.exe and sh behave the same. A missing git is tolerated. -->
+    <Exec Command="git config core.hooksPath .githooks"
           StandardOutputImportance="Low" StandardErrorImportance="Low"
           WorkingDirectory="$(MSBuildThisFileDirectory)"
           IgnoreExitCode="true"
