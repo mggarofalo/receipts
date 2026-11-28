@@ -10,5 +10,4 @@ public interface ICardService : IService<Card>
 	Task<List<Card>> CreateAsync(List<Card> models, CancellationToken cancellationToken);
 	Task UpdateAsync(List<Card> models, CancellationToken cancellationToken);
 	Task DeleteAsync(Guid id, CancellationToken cancellationToken);
-	Task<int> GetTransactionCountByCardIdAsync(Guid cardId, CancellationToken cancellationToken);
 }

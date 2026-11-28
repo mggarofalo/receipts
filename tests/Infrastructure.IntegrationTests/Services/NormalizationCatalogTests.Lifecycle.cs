@@ -19,7 +19,7 @@ public sealed partial class NormalizationCatalogTests
 		var target = await CanonicalAsync("Proposed replacement");
 		var ids = await ItemsAsync(Source, 1, "automatic", old.Id);
 		using var provider = OfflineProvider();
-		var manual = await new NormalizedDescriptionService(new EntryActorFactory(fixture.CreateOptions(), Actor), new UnavailableEmbeddingService(), new NormalizedDescriptionMapper())
+		var manual = await new NormalizedDescriptionService(new EntryActorFactory(fixture.CreateOptions(), Actor), new UnavailableEmbeddingService(), new NormalizedDescriptionMapper(), new NullCommittedChangePublisher())
 			.SplitAsync(ids, "Human chosen identity", CancellationToken.None);
 		var stored = (await ReadAsync(ids)).Single();
 		stored.NormalizationOrigin.Should().Be("reviewed");
@@ -51,7 +51,7 @@ public sealed partial class NormalizationCatalogTests
 		var resolver = new NormalizedDescriptionResolutionService(
 			provider.GetRequiredService<IServiceScopeFactory>(),
 			provider.GetRequiredService<IDescriptionChangeSignal>(),
-			NullLogger<NormalizedDescriptionResolutionService>.Instance);
+			NullLogger<NormalizedDescriptionResolutionService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System);
 		await resolver.ProcessPendingResolutionsAsync(CancellationToken.None);
 		await resolver.ProcessPendingResolutionsAsync(CancellationToken.None);
 
@@ -139,6 +139,7 @@ public sealed partial class NormalizationCatalogTests
 		services.AddSingleton<NormalizedDescriptionMapper>();
 		services.AddSingleton<IDbContextFactory<ApplicationDbContext>>(new Factory(fixture));
 		services.AddScoped<INormalizedDescriptionService, NormalizedDescriptionService>();
+		services.AddSingleton<ICommittedChangePublisher, NullCommittedChangePublisher>();
 		services.AddSingleton<IDescriptionChangeSignal, DescriptionChangeSignal>();
 		return services.BuildServiceProvider();
 	}

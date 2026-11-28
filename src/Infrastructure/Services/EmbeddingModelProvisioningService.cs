@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Security.Cryptography;
+using Infrastructure.Utilities;
 
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -19,7 +20,8 @@ namespace Infrastructure.Services;
 public sealed class EmbeddingModelProvisioningService(
 	IOptions<EmbeddingModelOptions> options,
 	IHttpClientFactory httpClientFactory,
-	ILogger<EmbeddingModelProvisioningService> logger) : BackgroundService
+	ILogger<EmbeddingModelProvisioningService> logger,
+	TimeProvider clock) : BackgroundService
 {
 	public const string HttpClientName = "embedding-model-download";
 
@@ -79,11 +81,7 @@ public sealed class EmbeddingModelProvisioningService(
 					delay);
 			}
 
-			try
-			{
-				await Task.Delay(delay, stoppingToken);
-			}
-			catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+			if (!await PollingDelay.WaitAsync(clock, delay, stoppingToken))
 			{
 				return;
 			}

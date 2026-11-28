@@ -20,7 +20,7 @@ public sealed class TaxonomyTests(PostgresFixture fixture) : IClassFixture<Postg
 	private const string Actor = "taxonomy-test-admin";
 	private sealed class Factory(PostgresFixture fixture) : IDbContextFactory<ApplicationDbContext>
 	{ public ApplicationDbContext CreateDbContext() => fixture.CreateDbContext(); }
-	private TaxonomyService Service() => new(new Factory(fixture), TimeProvider.System);
+	private TaxonomyService Service() => new(new Factory(fixture), TimeProvider.System, new NullCommittedChangePublisher());
 	private async Task<TaxonomyRevision> StartAsync()
 	{
 		await using ApplicationDbContext db = fixture.CreateDbContext();
@@ -177,7 +177,7 @@ public sealed class TaxonomyTests(PostgresFixture fixture) : IClassFixture<Postg
 	{
 		TaxonomyRevision start = await StartAsync(); Guid category = Guid.NewGuid();
 		TaxonomyChangeCommand command = Command(start.Id, new TaxonomyEdit("create", category, Name: Guid.NewGuid().ToString()));
-		TaxonomyService failing = new(new FailingFactory(fixture), TimeProvider.System);
+		TaxonomyService failing = new(new FailingFactory(fixture), TimeProvider.System, new NullCommittedChangePublisher());
 		Func<Task> actual = () => failing.ChangeAsync(Actor, command);
 		await actual.Should().ThrowAsync<InvalidOperationException>();
 		await using (ApplicationDbContext db = fixture.CreateDbContext())

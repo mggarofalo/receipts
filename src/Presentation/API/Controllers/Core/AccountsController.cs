@@ -5,6 +5,7 @@ using API.Services;
 using Application.Commands.Account.Create;
 using Application.Commands.Account.Delete;
 using Application.Commands.Account.Update;
+using Application.Exceptions;
 using Application.Interfaces.Services;
 using Application.Models;
 using Application.Models.CommittedChanges;
@@ -152,31 +153,17 @@ public class AccountsController(IMediator mediator, AccountMapper mapper, CardMa
 	[EndpointDescription("Permanently deletes an account. Requires the Admin role. Returns 409 Conflict if any card or transaction (including soft-deleted) references this account.")]
 	public async Task<Results<NoContent, NotFound, ConflictProblem>> DeleteAccount([FromRoute] Guid id)
 	{
-		int cardCount = await accountService.GetCardCountByAccountIdAsync(id, HttpContext.RequestAborted);
-		if (cardCount > 0)
-		{
-			logger.LogWarning("Account {Id} cannot be deleted — {Count} cards reference it", id, cardCount);
-			return ApiProblem.Conflict(
-				$"Cannot delete — {cardCount} card(s) reference this account",
-				new Dictionary<string, object?> { ["cardCount"] = cardCount });
-		}
-
-		// RECEIPTS-754: transactions can outlive the card that created them (a card may be
-		// moved to another account), so the card guard alone is not enough. With the
-		// Transactions.AccountId FK now Restrict, deleting an account that still owns
-		// transactions would fail at the database; reject it up front with a 409 instead.
-		// IgnoreQueryFilters (in the repository) counts soft-deleted transactions too.
-		int transactionCount = await accountService.GetTransactionCountByAccountIdAsync(id, HttpContext.RequestAborted);
-		if (transactionCount > 0)
-		{
-			logger.LogWarning("Account {Id} cannot be deleted — {Count} transactions reference it", id, transactionCount);
-			return ApiProblem.Conflict(
-				$"Cannot delete — {transactionCount} transaction(s) reference this account",
-				new Dictionary<string, object?> { ["transactionCount"] = transactionCount });
-		}
-
 		DeleteAccountCommand command = new(id);
-		bool result = await mediator.Send(command, HttpContext.RequestAborted);
+		bool result;
+		try
+		{
+			result = await mediator.Send(command, HttpContext.RequestAborted);
+		}
+		catch (ResourceInUseException ex)
+		{
+			logger.LogWarning("Account {Id} cannot be deleted — {Detail}", id, ex.Message);
+			return ApiProblem.Conflict(ex);
+		}
 
 		if (!result)
 		{

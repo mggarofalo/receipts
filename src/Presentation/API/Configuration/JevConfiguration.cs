@@ -26,7 +26,7 @@ public static class JevConfiguration
 		services.AddScoped<ICategoryAssistanceDecisionStore, CategoryAssistanceDecisionStore>();
 		services.AddScoped<ICategoryAssistanceReviewPreferenceStore, CategoryAssistanceReviewPreferenceStore>();
 		services.AddScoped<CategoryAssistanceDispatcher>();
-		services.AddOptions<CategoryAutoWriteOptions>().BindConfiguration("CategoryAssistance")
+		services.AddOptions<CategoryAutoWriteOptions>().BindConfiguration(CategoryAutoWriteOptions.SectionName)
 			.Validate(options => options.IsValid(), "CategoryAssistance auto-write thresholds must be between 0.7 and 1.")
 			.ValidateOnStart();
 		services.AddSingleton<CategoryAssistanceAutoWriteCursor>();

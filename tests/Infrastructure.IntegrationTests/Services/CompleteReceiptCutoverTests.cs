@@ -54,7 +54,7 @@ public sealed class CompleteReceiptCutoverTests(PostgresFixture server) : Isolat
 		var migration = new LegacyTaxonomyMigrationService(new Factory(fixture));
 		var plan = await migration.PreflightAsync(new("receipt-cutover", Guid.NewGuid(), ActorId, DateTimeOffset.UtcNow));
 		await migration.ApplyAsync(LegacyMigrationFreeze.Source(plan));
-		var tree = new TaxonomyService(new Factory(fixture), TimeProvider.System);
+		var tree = new TaxonomyService(new Factory(fixture), TimeProvider.System, new NullCommittedChangePublisher());
 		var head = (await tree.ReadAsync(null))!;
 		Guid category = Guid.NewGuid();
 		var revision = await tree.ChangeAsync(ActorId, new(head.Id, Guid.NewGuid(), "Receipt cutover category",

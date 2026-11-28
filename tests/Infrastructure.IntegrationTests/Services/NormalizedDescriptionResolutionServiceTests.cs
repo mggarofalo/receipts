@@ -47,7 +47,7 @@ public class NormalizedDescriptionResolutionServiceTests(PostgresFixture server)
 		NormalizedDescriptionResolutionService resolver = new(
 			provider.GetRequiredService<IServiceScopeFactory>(),
 			provider.GetRequiredService<IDescriptionChangeSignal>(),
-			NullLogger<NormalizedDescriptionResolutionService>.Instance);
+			NullLogger<NormalizedDescriptionResolutionService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System);
 		await resolver.ProcessPendingResolutionsAsync(CancellationToken.None);
 		await resolver.ProcessPendingResolutionsAsync(CancellationToken.None);
 
@@ -109,7 +109,7 @@ public class NormalizedDescriptionResolutionServiceTests(PostgresFixture server)
 		NormalizedDescriptionResolutionService resolver = new(
 			provider.GetRequiredService<IServiceScopeFactory>(),
 			provider.GetRequiredService<IDescriptionChangeSignal>(),
-			NullLogger<NormalizedDescriptionResolutionService>.Instance);
+			NullLogger<NormalizedDescriptionResolutionService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System);
 
 		// Act
 		var summary = await resolver.ProcessPendingResolutionsAsync(CancellationToken.None);
@@ -168,7 +168,7 @@ public class NormalizedDescriptionResolutionServiceTests(PostgresFixture server)
 		NormalizedDescriptionResolutionService resolver = new(
 			provider.GetRequiredService<IServiceScopeFactory>(),
 			provider.GetRequiredService<IDescriptionChangeSignal>(),
-			NullLogger<NormalizedDescriptionResolutionService>.Instance);
+			NullLogger<NormalizedDescriptionResolutionService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System);
 
 		// Act
 		var summary = await resolver.ProcessPendingResolutionsAsync(CancellationToken.None);
@@ -212,7 +212,7 @@ public class NormalizedDescriptionResolutionServiceTests(PostgresFixture server)
 		NormalizedDescriptionResolutionService resolver = new(
 			provider.GetRequiredService<IServiceScopeFactory>(),
 			provider.GetRequiredService<IDescriptionChangeSignal>(),
-			NullLogger<NormalizedDescriptionResolutionService>.Instance);
+			NullLogger<NormalizedDescriptionResolutionService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System);
 
 		// Act — first run links the item; second run should see zero candidates.
 		var first = await resolver.ProcessPendingResolutionsAsync(CancellationToken.None);
@@ -284,7 +284,7 @@ public class NormalizedDescriptionResolutionServiceTests(PostgresFixture server)
 		NormalizedDescriptionResolutionService resolver = new(
 			provider.GetRequiredService<IServiceScopeFactory>(),
 			provider.GetRequiredService<IDescriptionChangeSignal>(),
-			NullLogger<NormalizedDescriptionResolutionService>.Instance);
+			NullLogger<NormalizedDescriptionResolutionService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System);
 
 		// Act
 		var summary = await resolver.ProcessPendingResolutionsAsync(CancellationToken.None);

@@ -1,4 +1,5 @@
 using Application.Interfaces.Services;
+using Infrastructure.Utilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -7,7 +8,8 @@ namespace Infrastructure.Services;
 
 public class AuthAuditCleanupService(
 	IServiceScopeFactory scopeFactory,
-	ILogger<AuthAuditCleanupService> logger) : BackgroundService
+	ILogger<AuthAuditCleanupService> logger,
+	TimeProvider clock) : BackgroundService
 {
 	private const int RetentionDays = 180;
 	private static readonly TimeSpan Interval = TimeSpan.FromDays(1);
@@ -33,11 +35,7 @@ public class AuthAuditCleanupService(
 				logger.LogError(ex, "Error during auth audit cleanup");
 			}
 
-			try
-			{
-				await Task.Delay(Interval, stoppingToken);
-			}
-			catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+			if (!await PollingDelay.WaitAsync(clock, Interval, stoppingToken))
 			{
 				break;
 			}

@@ -11,10 +11,8 @@ namespace Infrastructure.Services;
 public class ReceiptService(
 	IReceiptRepository repository,
 	ReceiptMapper mapper,
-	ICommittedChangePublisher? committedChangePublisher = null) : IReceiptService
+	ICommittedChangePublisher committedChangePublisher) : IReceiptService
 {
-	private readonly ICommittedChangePublisher _committedChangePublisher =
-		committedChangePublisher ?? new NullCommittedChangePublisher();
 
 	public async Task<List<Receipt>> CreateAsync(List<Receipt> models, CancellationToken cancellationToken)
 	{
@@ -73,7 +71,7 @@ public class ReceiptService(
 	}
 
 	private Task PublishYnabSyncRecordCollectionChangeAsync(CommittedChangeType changeType)
-		=> _committedChangePublisher.PublishAsync(new CommittedEntityChange(
+		=> committedChangePublisher.PublishAsync(new CommittedEntityChange(
 			CommittedEntityType.YnabSyncRecord,
 			changeType,
 			SuppressToast: true));

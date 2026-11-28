@@ -54,7 +54,7 @@ public class EmbeddingGenerationServiceTests
 	private EmbeddingGenerationService CreatePublisherAwareService() => new(
 		_scopeFactoryMock.Object,
 		_loggerMock.Object,
-		_publisherMock.Object);
+		_publisherMock.Object, TimeProvider.System);
 
 	[Fact]
 	public async Task ProcessPendingEmbeddingsAsync_CommittedBatch_PublishesBroadRepairAfterSave()
@@ -388,7 +388,7 @@ public class EmbeddingGenerationServiceTests
 				return false;
 			});
 
-		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object);
+		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object, new NullCommittedChangePublisher(), TimeProvider.System);
 		using CancellationTokenSource cts = new();
 
 		// Act
@@ -430,7 +430,7 @@ public class EmbeddingGenerationServiceTests
 				return Task.FromResult(texts.Select(_ => fakeEmbedding).ToList());
 			});
 
-		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object);
+		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object, new NullCommittedChangePublisher(), TimeProvider.System);
 		using CancellationTokenSource cts = new();
 
 		// Act
@@ -490,7 +490,7 @@ public class EmbeddingGenerationServiceTests
 				return Task.FromResult(texts.Select(_ => updatedEmbedding).ToList());
 			});
 
-		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object);
+		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object, new NullCommittedChangePublisher(), TimeProvider.System);
 		using CancellationTokenSource cts = new();
 
 		// Act
@@ -533,7 +533,7 @@ public class EmbeddingGenerationServiceTests
 				return true;
 			});
 
-		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object);
+		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object, new NullCommittedChangePublisher(), TimeProvider.System);
 		using CancellationTokenSource cts = new();
 
 		// Act
@@ -574,7 +574,7 @@ public class EmbeddingGenerationServiceTests
 				return Task.FromException<List<float[]>>(new InvalidOperationException("ONNX error"));
 			});
 
-		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object);
+		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object, new NullCommittedChangePublisher(), TimeProvider.System);
 		using CancellationTokenSource cts = new();
 
 		// Act — should not throw
@@ -601,7 +601,7 @@ public class EmbeddingGenerationServiceTests
 		// Arrange
 		_embeddingServiceMock.Setup(e => e.IsConfigured).Returns(true);
 
-		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object);
+		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object, new NullCommittedChangePublisher(), TimeProvider.System);
 		using CancellationTokenSource cts = new();
 
 		// Act
@@ -639,7 +639,7 @@ public class EmbeddingGenerationServiceTests
 				return true;
 			});
 
-		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object);
+		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object, new NullCommittedChangePublisher(), TimeProvider.System);
 		using CancellationTokenSource cts = new();
 
 		// Act
@@ -681,7 +681,7 @@ public class EmbeddingGenerationServiceTests
 				return Task.FromResult(texts.Select(_ => fakeEmbedding).ToList());
 			});
 
-		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object);
+		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object, new NullCommittedChangePublisher(), TimeProvider.System);
 		using CancellationTokenSource cts = new();
 
 		// Act
@@ -706,7 +706,7 @@ public class EmbeddingGenerationServiceTests
 	public async Task ExecuteAsync_CancellationDuringInitialDelay_DoesNotThrow()
 	{
 		// Arrange — cancel immediately so the 10-second initial delay is interrupted
-		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object);
+		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object, new NullCommittedChangePublisher(), TimeProvider.System);
 		using CancellationTokenSource cts = new();
 
 		// Act — start and cancel right away; the service should be sitting in the initial delay
@@ -732,7 +732,7 @@ public class EmbeddingGenerationServiceTests
 				return false;
 			});
 
-		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object);
+		EmbeddingGenerationService service = new(_scopeFactoryMock.Object, _loggerMock.Object, new NullCommittedChangePublisher(), TimeProvider.System);
 		using CancellationTokenSource cts = new();
 
 		// Act — wait for the first processing cycle to complete, then cancel

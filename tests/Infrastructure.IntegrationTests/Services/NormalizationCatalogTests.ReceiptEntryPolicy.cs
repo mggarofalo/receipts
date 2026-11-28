@@ -71,6 +71,7 @@ public sealed partial class NormalizationCatalogTests
 			.AddSingleton<NormalizedDescriptionMapper>()
 			.AddSingleton<IDbContextFactory<ApplicationDbContext>>(new Factory(fixture))
 			.AddScoped<INormalizedDescriptionService, NormalizedDescriptionService>()
+			.AddSingleton<ICommittedChangePublisher, NullCommittedChangePublisher>()
 			.AddSingleton<IDescriptionChangeSignal, DescriptionChangeSignal>()
 			.BuildServiceProvider();
 		using var resolver = EntryResolver(provider);
@@ -85,5 +86,5 @@ public sealed partial class NormalizationCatalogTests
 
 	private CompleteReceiptWriter LegacyReceiptWriter() => new(new Factory(fixture), new ReceiptMapper(), new TransactionMapper(), new ReceiptItemMapper(), new AdjustmentMapper());
 
-	private static NormalizedDescriptionResolutionService EntryResolver(ServiceProvider provider) => new(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IDescriptionChangeSignal>(), NullLogger<NormalizedDescriptionResolutionService>.Instance);
+	private static NormalizedDescriptionResolutionService EntryResolver(ServiceProvider provider) => new(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IDescriptionChangeSignal>(), NullLogger<NormalizedDescriptionResolutionService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System);
 }

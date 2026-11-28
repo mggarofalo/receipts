@@ -392,6 +392,24 @@ public class InfrastructureServiceTests
 	}
 
 	[Fact]
+	public void RegisterInfrastructureServices_BindsClassificationOptionsFromConfiguration()
+	{
+		// Arrange — the maintenance switch documented as Classification__WritesEnabled=false.
+		ServiceCollection services = new();
+		services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+		IConfiguration configuration = new ConfigurationBuilder()
+			.AddInMemoryCollection(new Dictionary<string, string?> { ["Classification:WritesEnabled"] = "false" })
+			.Build();
+
+		// Act
+		services.RegisterInfrastructureServices(configuration);
+		ServiceProvider serviceProvider = services.BuildServiceProvider();
+
+		// Assert
+		serviceProvider.GetRequiredService<IOptions<Application.Taxonomy.ClassificationOptions>>().Value.WritesEnabled.Should().BeFalse();
+	}
+
+	[Fact]
 	public void RegisterInfrastructureServices_EmbeddingServiceResolves_WhenModelIsAbsent()
 	{
 		// Arrange — on a fresh deployment the model has not been downloaded yet. Resolving

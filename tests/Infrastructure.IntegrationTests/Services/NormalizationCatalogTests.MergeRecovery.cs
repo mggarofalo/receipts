@@ -3,6 +3,7 @@ using Application.Normalization;
 using Domain.NormalizedDescriptions;
 using FluentAssertions;
 using Infrastructure.Entities.Core;
+using Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -29,7 +30,7 @@ public sealed partial class NormalizationCatalogTests
 		cancelled.State.Should().Be("cancelled");
 		cancelled.ErrorCode.Should().Be("target_changed");
 		using (var provider = OfflineProvider())
-		using (var resolver = new Infrastructure.Services.NormalizedDescriptionResolutionService(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IDescriptionChangeSignal>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Infrastructure.Services.NormalizedDescriptionResolutionService>.Instance))
+		using (var resolver = new Infrastructure.Services.NormalizedDescriptionResolutionService(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IDescriptionChangeSignal>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Infrastructure.Services.NormalizedDescriptionResolutionService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System))
 		{ await resolver.ProcessPendingResolutionsAsync(CancellationToken.None); }
 		var afterMerge = await ReadAsync(ids);
 		afterMerge.Count(x => x.NormalizedDescriptionId == survivor.Id).Should().Be(100);

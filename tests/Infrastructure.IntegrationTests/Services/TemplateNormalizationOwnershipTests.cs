@@ -171,6 +171,7 @@ public partial class TemplateNormalizationOwnershipTests(PostgresFixture server)
 		services.AddTransient<IReceiptItemRepository, ReceiptItemRepository>().AddTransient<IReceiptRepository, ReceiptRepository>().AddTransient<IItemTemplateRepository, ItemTemplateRepository>();
 		services.AddTransient<IReceiptItemService, ReceiptItemService>().AddTransient<IReceiptService, ReceiptService>().AddTransient<IItemTemplateService, ItemTemplateService>();
 		services.AddTransient<CreateReceiptItemCommandHandler>();
+		services.AddSingleton<ICommittedChangePublisher, NullCommittedChangePublisher>();
 	}
 
 	private async Task<int> AuditCountAsync(Guid template)

@@ -7,6 +7,7 @@ using Application.Commands.Card.Create;
 using Application.Commands.Card.Delete;
 using Application.Commands.Card.Merge;
 using Application.Commands.Card.Update;
+using Application.Exceptions;
 using Application.Interfaces.Services;
 using Application.Models;
 using Application.Models.CommittedChanges;
@@ -31,7 +32,6 @@ public class CardsControllerTests
 	private readonly Mock<IMediator> _mediatorMock;
 	private readonly Mock<ILogger<CardsController>> _loggerMock;
 	private readonly Mock<IEntityChangeNotifier> _notifierMock;
-	private readonly Mock<ICardService> _cardServiceMock;
 	private readonly Mock<IAccountService> _accountServiceMock;
 	private readonly CardsController _controller;
 
@@ -41,11 +41,10 @@ public class CardsControllerTests
 		_mapper = new CardMapper();
 		_loggerMock = ControllerTestHelpers.GetLoggerMock<CardsController>();
 		_notifierMock = new Mock<IEntityChangeNotifier>();
-		_cardServiceMock = new Mock<ICardService>();
 		_accountServiceMock = new Mock<IAccountService>();
 		_accountServiceMock.Setup(s => s.ExistsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
 			.ReturnsAsync(true);
-		_controller = new CardsController(_mediatorMock.Object, _mapper, _loggerMock.Object, _notifierMock.Object, _cardServiceMock.Object, _accountServiceMock.Object);
+		_controller = new CardsController(_mediatorMock.Object, _mapper, _loggerMock.Object, _notifierMock.Object, _accountServiceMock.Object);
 		_controller.ControllerContext = new ControllerContext
 		{
 			HttpContext = new DefaultHttpContext()
@@ -522,9 +521,6 @@ public class CardsControllerTests
 		// Arrange
 		Guid id = Guid.NewGuid();
 
-		_cardServiceMock.Setup(s => s.GetTransactionCountByCardIdAsync(id, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(0);
-
 		_mediatorMock.Setup(m => m.Send(
 			It.Is<DeleteCardCommand>(c => c.Id == id),
 			It.IsAny<CancellationToken>()))
@@ -542,9 +538,6 @@ public class CardsControllerTests
 	{
 		// Arrange
 		Guid id = Guid.NewGuid();
-
-		_cardServiceMock.Setup(s => s.GetTransactionCountByCardIdAsync(id, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(0);
 
 		_mediatorMock.Setup(m => m.Send(
 			It.Is<DeleteCardCommand>(c => c.Id == id),
@@ -564,14 +557,19 @@ public class CardsControllerTests
 		// Arrange
 		Guid id = Guid.NewGuid();
 
-		_cardServiceMock.Setup(s => s.GetTransactionCountByCardIdAsync(id, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(5);
+		_mediatorMock.Setup(m => m.Send(
+			It.Is<DeleteCardCommand>(c => c.Id == id),
+			It.IsAny<CancellationToken>()))
+			.ThrowsAsync(ResourceInUseException.CardHasTransactions(5));
 
 		// Act
 		Results<NoContent, NotFound, ConflictProblem> result = await _controller.DeleteCard(id);
 
 		// Assert
-		Assert.IsType<ConflictProblem>(result.Result);
+		ConflictProblem conflict = Assert.IsType<ConflictProblem>(result.Result);
+		conflict.Value!.Detail.Should().Be("Cannot delete — 5 transaction(s) reference this card");
+		conflict.Value.Extensions["transactionCount"].Should().Be(5);
+		_notifierMock.Verify(n => n.NotifyDeleted(It.IsAny<CommittedEntityType>(), It.IsAny<Guid>()), Times.Never);
 	}
 
 	[Fact]
@@ -579,9 +577,6 @@ public class CardsControllerTests
 	{
 		// Arrange
 		Guid id = Guid.NewGuid();
-
-		_cardServiceMock.Setup(s => s.GetTransactionCountByCardIdAsync(id, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(0);
 
 		_mediatorMock.Setup(m => m.Send(
 			It.Is<DeleteCardCommand>(c => c.Id == id),

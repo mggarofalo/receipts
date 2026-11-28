@@ -18,18 +18,6 @@ public class YnabSyncRecordService(
 	private static readonly TimeSpan ClaimLease = TimeSpan.FromMinutes(2);
 	private static readonly JsonSerializerOptions PayloadJsonOptions = new(JsonSerializerDefaults.Web);
 
-	public YnabSyncRecordService(
-		IYnabSyncRecordRepository repository,
-		ICommittedChangePublisher committedChangePublisher)
-		: this(repository, committedChangePublisher, TimeProvider.System)
-	{
-	}
-
-	public YnabSyncRecordService(IYnabSyncRecordRepository repository)
-		: this(repository, new NullCommittedChangePublisher(), TimeProvider.System)
-	{
-	}
-
 	public async Task<YnabSyncRecordDto> CreateAsync(Guid localTransactionId, string ynabBudgetId, YnabSyncType syncType, CancellationToken cancellationToken)
 	{
 		DateTimeOffset now = DateTimeOffset.UtcNow;

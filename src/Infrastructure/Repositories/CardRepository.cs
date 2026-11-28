@@ -1,9 +1,12 @@
 using System.Linq.Expressions;
+using Application.Exceptions;
 using Application.Models;
 using Infrastructure.Entities.Core;
 using Infrastructure.Extensions;
 using Infrastructure.Interfaces.Repositories;
+using Infrastructure.Utilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Infrastructure.Repositories;
 
@@ -114,19 +117,31 @@ public class CardRepository(IDbContextFactory<ApplicationDbContext> contextFacto
 	public async Task DeleteAsync(Guid id, CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
+		await using IDbContextTransaction? transaction = context.Database.IsRelational()
+			? await context.Database.BeginTransactionAsync(cancellationToken) : null;
+		// Lock the card before counting: a transaction created for it takes a key share on
+		// this row and so waits until the delete commits or rolls back.
+		await RowLock.ForUpdateAsync<CardEntity>(context, [id], cancellationToken);
 		CardEntity? entity = await context.Cards.FindAsync([id], cancellationToken);
-		if (entity != null)
+		if (entity == null)
 		{
-			context.Cards.Remove(entity);
-			await context.SaveChangesAsync(cancellationToken);
+			return;
 		}
+
+		int transactionCount = await CountTransactionsAsync(context, id, cancellationToken);
+		if (transactionCount > 0)
+		{
+			throw ResourceInUseException.CardHasTransactions(transactionCount);
+		}
+
+		context.Cards.Remove(entity);
+		await context.SaveChangesAsync(cancellationToken);
+		if (transaction != null) { await transaction.CommitAsync(cancellationToken); }
 	}
 
-	public async Task<int> GetTransactionCountByCardIdAsync(Guid cardId, CancellationToken cancellationToken)
-	{
-		using ApplicationDbContext context = contextFactory.CreateDbContext();
-		return await context.Transactions
+	// Soft-deleted (trashed) transactions count too.
+	private static Task<int> CountTransactionsAsync(ApplicationDbContext context, Guid cardId, CancellationToken cancellationToken) =>
+		context.Transactions
 			.IgnoreQueryFilters()
 			.CountAsync(t => t.CardId == cardId, cancellationToken);
-	}
 }

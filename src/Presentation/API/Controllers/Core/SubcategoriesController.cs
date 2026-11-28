@@ -5,6 +5,7 @@ using Application.Commands.Subcategory.Create;
 using Application.Commands.Subcategory.Delete;
 using Application.Commands.Subcategory.Restore;
 using Application.Commands.Subcategory.Update;
+using Application.Exceptions;
 using Application.Interfaces.Services;
 using Application.Models;
 using Application.Models.CommittedChanges;
@@ -22,7 +23,7 @@ namespace API.Controllers.Core;
 [ApiController]
 [Route("api/subcategories")]
 [Authorize]
-public class SubcategoriesController(IMediator mediator, SubcategoryMapper mapper, ILogger<SubcategoriesController> logger, IEntityChangeNotifier notifier, ISubcategoryService subcategoryService) : ControllerBase
+public class SubcategoriesController(IMediator mediator, SubcategoryMapper mapper, ILogger<SubcategoriesController> logger, IEntityChangeNotifier notifier) : ControllerBase
 {
 	public const string RouteGetById = "{id}";
 	public const string RouteGetAll = "";
@@ -180,25 +181,18 @@ public class SubcategoriesController(IMediator mediator, SubcategoryMapper mappe
 			return TypedResults.NotFound();
 		}
 
-		SubcategoryUsage usage = await subcategoryService.GetUsageAsync(subcategory.CategoryId, subcategory.Name, 20, cancellationToken);
-		int receiptItemCount = usage.ReceiptItemCount;
-		if (receiptItemCount > 0)
-		{
-			logger.LogWarning("Subcategory {Id} cannot be deleted — {Count} receipt items reference it", id, receiptItemCount);
-			// The count and the sample of affected receipts ride as ProblemDetails extensions,
-			// which serialise at the top level of the body — the same place the client already
-			// reads them from. Only the prose moves, from `message` to `detail`.
-			return ApiProblem.Conflict(
-				$"Cannot delete — {receiptItemCount} receipt item(s) use this subcategory",
-				new Dictionary<string, object?>
-				{
-					["receiptItemCount"] = receiptItemCount,
-					["affectedReceipts"] = usage.AffectedReceipts.Select(r => new { id = r.ReceiptId, date = r.Date.ToString("yyyy-MM-dd"), location = r.Location, isDeleted = r.IsDeleted }).ToList(),
-				});
-		}
-
 		DeleteSubcategoryCommand command = new([id]);
-		await mediator.Send(command, cancellationToken);
+		try
+		{
+			await mediator.Send(command, cancellationToken);
+		}
+		catch (ResourceInUseException ex)
+		{
+			// The count and the sample of affected receipts ride as ProblemDetails extensions,
+			// which serialise at the top level of the body, where the client reads them.
+			logger.LogWarning("Subcategory {Id} cannot be deleted — {Detail}", id, ex.Message);
+			return ApiProblem.Conflict(ex);
+		}
 
 		await notifier.NotifyDeleted(CommittedEntityType.Subcategory, id);
 		return TypedResults.NoContent();

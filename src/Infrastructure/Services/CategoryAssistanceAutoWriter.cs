@@ -21,7 +21,7 @@ namespace Infrastructure.Services;
 public sealed class CategoryAssistanceAutoWriter(IDbContextFactory<ApplicationDbContext> factory,
 	ICategoryAssistanceCapabilitySource capabilitySource, IOptions<ClassificationOptions> classificationOptions,
 	IOptionsMonitor<CategoryAutoWriteOptions> autoWriteOptions, TimeProvider clock, CategoryAssistanceAutoWriteCursor cursor,
-	ICommittedChangePublisher? publisher = null)
+	ICommittedChangePublisher publisher)
 {
 	internal const int MaximumItemsPerPass = 100;
 	internal const string Reason = "Applied a strong Jev category match.";
@@ -111,7 +111,7 @@ public sealed class CategoryAssistanceAutoWriter(IDbContextFactory<ApplicationDb
 			await tx.CommitAsync(ct);
 		}
 
-		if (written > 0 && publisher != null)
+		if (written > 0)
 		{
 			await publisher.PublishAsync(new(CommittedEntityType.ReceiptItem, CommittedChangeType.Updated, SuppressToast: true));
 		}

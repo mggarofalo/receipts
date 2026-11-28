@@ -100,7 +100,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 		NormalizedDescriptionService service = new(
-			_contextFactory, _embeddingServiceMock.Object, _mapper);
+			_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		EmbeddingCoverage coverage = await service.GetEmbeddingCoverageAsync(CancellationToken.None);
 
@@ -343,7 +343,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		// Act
 		NormalizedDescriptionDetail? result = await service.GetByIdAsync(id, CancellationToken.None);
@@ -366,7 +366,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		// Act
 		List<NormalizedDescriptionDetail> pending = await GetAllRowsAsync(service, NormalizedDescriptionStatus.PendingReview);
@@ -402,7 +402,7 @@ public class NormalizedDescriptionServiceTests
 	{
 		await SeedRowsAsync("Apples", "Bananas", "Cherries", "Dates", "Elderberries");
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		PagedResult<NormalizedDescriptionDetail> first = await service.GetAllAsync(null, null, 0, 2, CancellationToken.None);
 		PagedResult<NormalizedDescriptionDetail> second = await service.GetAllAsync(null, null, 2, 2, CancellationToken.None);
@@ -429,7 +429,7 @@ public class NormalizedDescriptionServiceTests
 	{
 		await SeedRowsAsync("Apples", "Bananas");
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		PagedResult<NormalizedDescriptionDetail> page = await service.GetAllAsync(null, null, 500, 50, CancellationToken.None);
 
@@ -464,7 +464,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		// A renamed row has to stay findable by both names. The admin who renamed it searches for
 		// what they typed; the admin looking at a receipt searches for the text on the receipt.
@@ -483,7 +483,7 @@ public class NormalizedDescriptionServiceTests
 	{
 		await SeedRowsAsync("Coffee Beans", "COFFEE FILTERS", "Sourdough Loaf");
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		PagedResult<NormalizedDescriptionDetail> page = await service.GetAllAsync(null, "  CoFfEe  ", 0, 1, CancellationToken.None);
 
@@ -504,7 +504,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		PagedResult<NormalizedDescriptionDetail> page =
 			await service.GetAllAsync([NormalizedDescriptionStatus.PendingReview], "coffee", 0, 50, CancellationToken.None);
@@ -519,7 +519,7 @@ public class NormalizedDescriptionServiceTests
 	public async Task GetOrCreateForTemplateAsync_CreatesAnActiveEntry()
 	{
 		_embeddingServiceMock.Setup(e => e.IsConfigured).Returns(false);
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		NormalizedDescription created = await service.GetOrCreateForTemplateAsync("Gallon of Milk", CancellationToken.None);
 
@@ -574,7 +574,7 @@ public class NormalizedDescriptionServiceTests
 		}
 
 		_embeddingServiceMock.Setup(e => e.IsConfigured).Returns(false);
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		NormalizedDescription created = await service.GetOrCreateForTemplateAsync("Gallon of Milk", CancellationToken.None);
 
@@ -659,7 +659,7 @@ public class NormalizedDescriptionServiceTests
 	[InlineData("   ")]
 	public async Task GetOrCreateForTemplateAsync_BlankName_Throws(string name)
 	{
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		Func<Task> act = async () => await service.GetOrCreateForTemplateAsync(name, CancellationToken.None);
 
@@ -682,7 +682,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		await service.MergeAsync(keepId, discardId, CancellationToken.None);
 
@@ -717,7 +717,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		await service.UpdateStatusAsync(rejectedId, NormalizedDescriptionStatus.Rejected, CancellationToken.None);
 
@@ -746,7 +746,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		List<NormalizedDescriptionDetail> rows = await GetAllRowsAsync(service, NormalizedDescriptionStatus.Active);
 
@@ -772,7 +772,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		List<NormalizedDescriptionDetail> rows = await GetAllRowsAsync(service, NormalizedDescriptionStatus.Active);
 
@@ -793,7 +793,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		List<NormalizedDescriptionDetail> rows = await GetAllRowsAsync(service, NormalizedDescriptionStatus.Active);
 
@@ -818,7 +818,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		List<NormalizedDescriptionDetail> rows = await GetAllRowsAsync(service, NormalizedDescriptionStatus.Active);
 
@@ -848,7 +848,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		LinkTemplateResult result = await service.LinkTemplateAsync(pendingId, templateId, CancellationToken.None);
 
@@ -918,7 +918,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		LinkTemplateResult result = await service.LinkTemplateAsync(rowId, templateId, CancellationToken.None);
 
@@ -957,7 +957,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		LinkTemplateResult result = await service.LinkTemplateAsync(pendingId, templateId, CancellationToken.None);
 
@@ -991,7 +991,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		await service.Invoking(s => s.LinkTemplateAsync(pendingId, templateId, CancellationToken.None))
 			.Should().ThrowAsync<InvalidOperationException>()
@@ -1021,7 +1021,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		await service.Invoking(s => s.LinkTemplateAsync(pendingId, templateId, CancellationToken.None))
 			.Should().ThrowAsync<InvalidOperationException>()
@@ -1075,7 +1075,7 @@ public class NormalizedDescriptionServiceTests
 		IDbContextFactory<ApplicationDbContext> contextFactory,
 		IEmbeddingService embeddingService,
 		NormalizedDescriptionMapper mapper)
-		: NormalizedDescriptionService(contextFactory, embeddingService, mapper)
+		: NormalizedDescriptionService(contextFactory, embeddingService, mapper, new NullCommittedChangePublisher())
 	{
 		public override Task<int> MergeAsync(Guid keepId, Guid discardId, CancellationToken cancellationToken) =>
 			throw new InvalidOperationException("merge exploded");
@@ -1093,7 +1093,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		// Consolidating it away would delete the only record that a reviewer decided this text was
 		// not worth an entry, and the resolver would be free to recreate it on the next receipt.
@@ -1116,7 +1116,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		await service.Invoking(s => s.LinkTemplateAsync(rowId, Guid.NewGuid(), CancellationToken.None))
 			.Should().ThrowAsync<KeyNotFoundException>()
@@ -1135,7 +1135,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		// Linking to something in the recycle bin would produce a link that evaporates when it is
 		// purged, and the picker never offers one.
@@ -1154,7 +1154,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		await service.Invoking(s => s.LinkTemplateAsync(Guid.NewGuid(), templateId, CancellationToken.None))
 			.Should().ThrowAsync<KeyNotFoundException>()
@@ -1176,7 +1176,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		await service.LinkTemplateAsync(pendingId, templateId, CancellationToken.None);
 
@@ -1215,7 +1215,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		// The merge dialog's exact query: every legitimate target, and nothing else. A rejected
 		// row appearing here would let a reviewer merge items into a tombstone, resurrecting text
@@ -1236,7 +1236,7 @@ public class NormalizedDescriptionServiceTests
 	{
 		await SeedRowsAsync("Apples", "Bananas");
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		// An empty set reads as "I did not filter", not "match nothing" — the alternative is a
 		// caller that builds a filter from an empty list and silently gets zero rows back.
@@ -1259,7 +1259,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		PagedResult<NormalizedDescriptionDetail> page = await service.GetAllAsync(
 			[NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.PendingReview],
@@ -1285,7 +1285,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		PagedResult<NormalizedDescriptionDetail> page = await service.GetAllAsync(null, null, 0, 50, CancellationToken.None);
 
@@ -1327,7 +1327,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		List<NormalizedDescriptionDetail> rows = await GetAllRowsAsync(service, NormalizedDescriptionStatus.Active);
 
@@ -1342,7 +1342,7 @@ public class NormalizedDescriptionServiceTests
 	{
 		await SeedRowsAsync("Orphaned Entry");
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		List<NormalizedDescriptionDetail> rows = await GetAllRowsAsync(service, NormalizedDescriptionStatus.Active);
 
@@ -1377,7 +1377,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		List<NormalizedDescriptionDetail> rows = await GetAllRowsAsync(service, NormalizedDescriptionStatus.Active);
 
@@ -1412,7 +1412,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		List<NormalizedDescriptionDetail> rows = await GetAllRowsAsync(service, NormalizedDescriptionStatus.PendingReview);
 
@@ -1451,7 +1451,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		List<NormalizedDescriptionDetail> rows = await GetAllRowsAsync(service, NormalizedDescriptionStatus.PendingReview);
 
@@ -1489,7 +1489,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		List<NormalizedDescriptionDetail> rows = await GetAllRowsAsync(service, NormalizedDescriptionStatus.PendingReview);
 
@@ -1517,7 +1517,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		List<NormalizedDescriptionDetail> rows = await GetAllRowsAsync(service, NormalizedDescriptionStatus.PendingReview);
 
@@ -1548,7 +1548,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		RequeuePendingPreview preview = await service.PreviewRequeuePendingAsync(CancellationToken.None);
 
@@ -1568,7 +1568,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		RequeuePendingPreview preview = await service.PreviewRequeuePendingAsync(CancellationToken.None);
 
@@ -1638,7 +1638,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		RequeuePendingResult? result = await service.RequeuePendingAsync(FingerprintOf(pendingId), CancellationToken.None);
 
@@ -1667,7 +1667,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		// The caller previewed a different set. Acting anyway would destroy a row nobody reviewed,
 		// so the guard refuses and reports nothing happened.
@@ -1726,7 +1726,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		await service.MergeAsync(keepId, discardId, CancellationToken.None);
 
@@ -1770,7 +1770,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		Func<Task> act = () => service.MergeAsync(keepId, missingId, CancellationToken.None);
 
@@ -1795,7 +1795,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		Func<Task> act = () => service.MergeAsync(missingKeepId, discardId, CancellationToken.None);
 
@@ -1817,7 +1817,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		Func<Task> act = () => service.MergeAsync(id, id, CancellationToken.None);
 
@@ -1839,7 +1839,7 @@ public class NormalizedDescriptionServiceTests
 		}
 
 		_embeddingServiceMock.Setup(e => e.IsConfigured).Returns(false);
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		NormalizedDescriptionDetail created = await service.SplitAsync([itemId], "Strawberry Preserves", CancellationToken.None);
 
@@ -1874,7 +1874,7 @@ public class NormalizedDescriptionServiceTests
 		}
 
 		_embeddingServiceMock.Setup(e => e.IsConfigured).Returns(false);
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		await service.SplitAsync([itemId], "Strawberry Preserves", CancellationToken.None);
 
@@ -1908,7 +1908,7 @@ public class NormalizedDescriptionServiceTests
 		}
 
 		_embeddingServiceMock.Setup(e => e.IsConfigured).Returns(false);
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		// The chosen name resolves to the row the item is already on, so nothing moves.
 		NormalizedDescriptionDetail result = await service.SplitAsync([itemId], rawDescription, CancellationToken.None);
@@ -1939,7 +1939,7 @@ public class NormalizedDescriptionServiceTests
 		}
 
 		_embeddingServiceMock.Setup(e => e.IsConfigured).Returns(false);
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		await service.SplitAsync([itemId], "Strawberry Preserves", CancellationToken.None);
 
@@ -1968,7 +1968,7 @@ public class NormalizedDescriptionServiceTests
 		}
 
 		_embeddingServiceMock.Setup(e => e.IsConfigured).Returns(false);
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		await service.SplitAsync([itemId], "Strawberry Preserves", CancellationToken.None);
 
@@ -1995,7 +1995,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		await service.RequeuePendingAsync(FingerprintOf(pendingId), CancellationToken.None);
 
@@ -2024,7 +2024,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		await service.RequeuePendingAsync(FingerprintOf(Guid.NewGuid()), CancellationToken.None);
 
@@ -2121,7 +2121,7 @@ public class NormalizedDescriptionServiceTests
 		}
 
 		_embeddingServiceMock.Setup(e => e.IsConfigured).Returns(false);
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		// Act
 		NormalizedDescriptionDetail created = await service.SplitAsync([firstId, secondId], "Milk", CancellationToken.None);
@@ -2155,7 +2155,7 @@ public class NormalizedDescriptionServiceTests
 		}
 
 		_embeddingServiceMock.Setup(e => e.IsConfigured).Returns(false);
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		// Act
 		Func<Task> act = async () => await service.SplitAsync([goodId, Guid.NewGuid()], "Milk", CancellationToken.None);
@@ -2174,7 +2174,7 @@ public class NormalizedDescriptionServiceTests
 	[Fact]
 	public async Task SplitAsync_EmptySelection_Throws()
 	{
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		Func<Task> act = async () => await service.SplitAsync([], "Milk", CancellationToken.None);
 
@@ -2204,7 +2204,7 @@ public class NormalizedDescriptionServiceTests
 		}
 
 		_embeddingServiceMock.Setup(e => e.IsConfigured).Returns(false);
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		// Act
 		NormalizedDescriptionDetail created = await service.SplitAsync([fromFirstId, fromSecondId], "Milk", CancellationToken.None);
@@ -2258,7 +2258,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		// Act
 		bool changed = await service.UpdateStatusAsync(descriptionId, NormalizedDescriptionStatus.Rejected, CancellationToken.None);
@@ -2305,7 +2305,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		// Act
 		NormalizedDescriptionDetail result = await service.RenameAsync(id, "  Milk  ", CancellationToken.None);
@@ -2347,7 +2347,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		// Act — "renaming" a row to what it already displays.
 		await service.RenameAsync(id, "bananas", CancellationToken.None);
@@ -2375,7 +2375,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		// Act
 		NormalizedDescriptionDetail result = await service.RenameAsync(id, null, CancellationToken.None);
@@ -2411,7 +2411,7 @@ public class NormalizedDescriptionServiceTests
 			await SaveSeedAsync(seed);
 		}
 
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		// Act
 		Func<Task> act = async () => await service.RenameAsync(targetId, "milk", CancellationToken.None);
@@ -2424,7 +2424,7 @@ public class NormalizedDescriptionServiceTests
 	[Fact]
 	public async Task RenameAsync_WhitespaceOnlyLabel_Throws()
 	{
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		// A blank text box is far more often a slip than an intent to clear, so it is an error
 		// rather than a silent fallback to the matched text.
@@ -2436,7 +2436,7 @@ public class NormalizedDescriptionServiceTests
 	[Fact]
 	public async Task RenameAsync_UnknownId_Throws()
 	{
-		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper);
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher());
 
 		Func<Task> act = async () => await service.RenameAsync(Guid.NewGuid(), "Milk", CancellationToken.None);
 

@@ -2,6 +2,7 @@ using Application.Interfaces.Services;
 using Application.Models.CommittedChanges;
 using Domain.NormalizedDescriptions;
 using Infrastructure.Entities.Core;
+using Infrastructure.Utilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,15 +15,9 @@ namespace Infrastructure.Services;
 public class EmbeddingGenerationService(
 	IServiceScopeFactory scopeFactory,
 	ILogger<EmbeddingGenerationService> logger,
-	ICommittedChangePublisher committedChangePublisher) : BackgroundService
+	ICommittedChangePublisher committedChangePublisher,
+	TimeProvider clock) : BackgroundService
 {
-	public EmbeddingGenerationService(
-		IServiceScopeFactory scopeFactory,
-		ILogger<EmbeddingGenerationService> logger)
-		: this(scopeFactory, logger, new NullCommittedChangePublisher())
-	{
-	}
-
 	private const int BatchSize = 50;
 	private const string CanonicalEntityType = "NormalizedDescription";
 	private static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
@@ -32,11 +27,7 @@ public class EmbeddingGenerationService(
 
 	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 	{
-		try
-		{
-			await Task.Delay(InitialDelay, stoppingToken);
-		}
-		catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+		if (!await PollingDelay.WaitAsync(clock, InitialDelay, stoppingToken))
 		{
 			return;
 		}
@@ -64,11 +55,7 @@ public class EmbeddingGenerationService(
 				logger.LogError(ex, "Error during embedding generation cycle");
 			}
 
-			try
-			{
-				await Task.Delay(delay, stoppingToken);
-			}
-			catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+			if (!await PollingDelay.WaitAsync(clock, delay, stoppingToken))
 			{
 				break;
 			}

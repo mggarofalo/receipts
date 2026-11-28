@@ -82,7 +82,7 @@ public sealed class ClassificationApprovedMappingsTests(PostgresFixture server) 
 			await target.InitializeAsync();
 			await using var input = File.OpenRead(path);
 			await new BackupImportService(new Factory(target), NullLogger<BackupImportService>.Instance).ImportFromSqliteAsync(input, default);
-			var restored = new ClassificationService(new Factory(target), TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }));
+			var restored = new ClassificationService(new Factory(target), TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }), new NullCommittedChangePublisher());
 			(await restored.HistoryAsync(original.ReceiptItemId, null, 10)).Items.Should().ContainSingle().Which.Should().BeEquivalentTo(original);
 			await using var db = target.CreateDbContext();
 			(await db.CategoryMappingRevisions.SingleAsync(row => row.Id == entry.Approval.Id)).TaxonomyRevisionId.Should().Be(entry.Approval.TaxonomyRevisionId);

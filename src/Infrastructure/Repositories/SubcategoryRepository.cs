@@ -1,14 +1,20 @@
 using System.Linq.Expressions;
+using Application.Exceptions;
 using Application.Models;
 using Infrastructure.Entities.Core;
 using Infrastructure.Extensions;
 using Infrastructure.Interfaces.Repositories;
+using Infrastructure.Utilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Infrastructure.Repositories;
 
 public class SubcategoryRepository(IDbContextFactory<ApplicationDbContext> contextFactory) : ISubcategoryRepository
 {
+	/// <summary>How many affected receipts a delete-in-use rejection lists.</summary>
+	internal const int InUseReceiptSample = 20;
+
 	internal static readonly Dictionary<string, Expression<Func<SubcategoryEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
 	{
 		["name"] = e => e.Name,
@@ -157,12 +163,34 @@ public class SubcategoryRepository(IDbContextFactory<ApplicationDbContext> conte
 	public async Task DeleteAsync(List<Guid> ids, CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
+		await using IDbContextTransaction? transaction = context.Database.IsRelational()
+			? await context.Database.BeginTransactionAsync(cancellationToken) : null;
+		// Lock parents, then the subcategories (the order a category delete takes them), before
+		// counting, so a concurrent rename, restore or delete waits and the names counted below
+		// are the names being deleted. Receipt items refer to names only, so these locks do not
+		// hold back item writes.
+		List<Guid> parentIds = await context.Subcategories
+			.Where(e => ids.Contains(e.Id))
+			.Select(e => e.CategoryId)
+			.ToListAsync(cancellationToken);
+		await RowLock.ForUpdateAsync<CategoryEntity>(context, parentIds, cancellationToken);
+		await RowLock.ForUpdateAsync<SubcategoryEntity>(context, ids, cancellationToken);
 		List<SubcategoryEntity> entities = await context.Subcategories
 			.Where(e => ids.Contains(e.Id))
 			.ToListAsync(cancellationToken);
 
+		foreach (SubcategoryEntity entity in ids.Select(id => entities.Find(e => e.Id == id)).OfType<SubcategoryEntity>())
+		{
+			SubcategoryUsage usage = await GetUsageAsync(context, entity.CategoryId, entity.Name, InUseReceiptSample, cancellationToken);
+			if (usage.ReceiptItemCount > 0)
+			{
+				throw ResourceInUseException.SubcategoryHasReceiptItems(usage);
+			}
+		}
+
 		context.Subcategories.RemoveRange(entities);
 		await context.SaveChangesAsync(cancellationToken);
+		if (transaction != null) { await transaction.CommitAsync(cancellationToken); }
 	}
 
 	public async Task<bool> RestoreAsync(Guid id, CancellationToken cancellationToken)
@@ -212,6 +240,11 @@ public class SubcategoryRepository(IDbContextFactory<ApplicationDbContext> conte
 	public async Task<SubcategoryUsage> GetUsageAsync(Guid categoryId, string subcategoryName, int receiptLimit, CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
+		return await GetUsageAsync(context, categoryId, subcategoryName, receiptLimit, cancellationToken);
+	}
+
+	private static async Task<SubcategoryUsage> GetUsageAsync(ApplicationDbContext context, Guid categoryId, string subcategoryName, int receiptLimit, CancellationToken cancellationToken)
+	{
 		// Resolve this parent by identity, even when hidden by soft deletion. Names on
 		// receipt items remain historical snapshots and are never rewritten here.
 		string categoryName = await context.Categories

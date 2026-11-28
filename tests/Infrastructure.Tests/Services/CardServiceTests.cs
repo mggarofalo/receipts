@@ -133,21 +133,6 @@ public class CardServiceTests
 	}
 
 	[Fact]
-	public async Task GetTransactionCountByCardIdAsync_ReturnsCorrectCount()
-	{
-		// Arrange
-		Guid accountId = Guid.NewGuid();
-		int expected = 3;
-		_mockRepository.Setup(r => r.GetTransactionCountByCardIdAsync(accountId, It.IsAny<CancellationToken>())).ReturnsAsync(expected);
-
-		// Act
-		int actual = await _service.GetTransactionCountByCardIdAsync(accountId, CancellationToken.None);
-
-		// Assert
-		Assert.Equal(expected, actual);
-	}
-
-	[Fact]
 	public async Task GetByAccountIdAsync_ReturnsMappedCards()
 	{
 		// Arrange

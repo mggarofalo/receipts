@@ -456,7 +456,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 			AddAutoWriter(registrations);
 			using ServiceProvider services = registrations.BuildServiceProvider();
 			var worker = new CategoryAssistanceWorker(services.GetRequiredService<IServiceScopeFactory>(),
-					monitor.Object, NullLogger<CategoryAssistanceWorker>.Instance);
+					monitor.Object, NullLogger<CategoryAssistanceWorker>.Instance, TimeProvider.System);
 
 			options.Enabled = false;
 			(await worker.RunOnceAsync()).Should().BeFalse();
@@ -548,7 +548,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 		AddAutoWriter(registrations);
 		using ServiceProvider services = registrations.BuildServiceProvider();
 		var worker = new CategoryAssistanceWorker(services.GetRequiredService<IServiceScopeFactory>(), monitor.Object,
-			NullLogger<CategoryAssistanceWorker>.Instance);
+			NullLogger<CategoryAssistanceWorker>.Instance, TimeProvider.System);
 		(await worker.RunOnceAsync()).Should().BeTrue();
 		handler.Calls.Should().Be(calls);
 		await using var db = fixture.CreateDbContext();
@@ -611,7 +611,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 		AddAutoWriter(registrations);
 		using ServiceProvider services = registrations.BuildServiceProvider();
 		var worker = new CategoryAssistanceWorker(services.GetRequiredService<IServiceScopeFactory>(), monitor.Object,
-			NullLogger<CategoryAssistanceWorker>.Instance);
+			NullLogger<CategoryAssistanceWorker>.Instance, TimeProvider.System);
 		(await worker.RunOnceAsync()).Should().BeTrue();
 		handler.Calls.Should().Be(1);
 		Guid attemptId;
@@ -742,6 +742,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 		registrations.AddSingleton(Options.Create(new ClassificationOptions { WritesEnabled = writesEnabled }));
 		registrations.AddSingleton<CategoryAssistanceAutoWriteCursor>();
 		registrations.AddScoped<CategoryAssistanceAutoWriter>();
+		registrations.TryAddSingleton<Application.Interfaces.Services.ICommittedChangePublisher, NullCommittedChangePublisher>();
 	}
 
 	private async Task ImportCurrentBackupAsync()
@@ -1180,7 +1181,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 			before = await db.TaxonomyHeads.Select(x => x.RevisionId).SingleAsync();
 		}
 
-		Guid taxonomy = (await new TaxonomyService(new Factory(fixture), TimeProvider.System).ChangeAsync(actor,
+		Guid taxonomy = (await new TaxonomyService(new Factory(fixture), TimeProvider.System, new NullCommittedChangePublisher()).ChangeAsync(actor,
 			new(before, Guid.NewGuid(), "Dispatch store test", [new TaxonomyEdit("create", categoryId, Name: "Category " + categoryId)]))).Id;
 		var settings = await Settings().GetAsync();
 		settings = await Settings().UpdateAsync(actor, settings.Revision, settings with

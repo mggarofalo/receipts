@@ -91,7 +91,7 @@ public class BackupFormatRestoreTests(PostgresFixture server) : IClassFixture<Po
 			.BuildServiceProvider();
 		EmbeddingGenerationService worker = new(
 			provider.GetRequiredService<IServiceScopeFactory>(),
-			NullLogger<EmbeddingGenerationService>.Instance);
+			NullLogger<EmbeddingGenerationService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System);
 
 		int processed = await worker.ProcessPendingEmbeddingsAsync(CancellationToken.None);
 

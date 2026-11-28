@@ -60,7 +60,7 @@ public class NormalizedDescriptionNearestNeighbourTests(PostgresFixture server) 
 	private NormalizedDescriptionService BuildService() => new(
 		new FixtureDbContextFactory(fixture),
 		new NoOpEmbeddingService(),
-		new NormalizedDescriptionMapper());
+		new NormalizedDescriptionMapper(), new NullCommittedChangePublisher());
 
 	private static NormalizedDescriptionEntity Row(
 		Guid id,

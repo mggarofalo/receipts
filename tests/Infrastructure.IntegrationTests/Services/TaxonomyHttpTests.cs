@@ -67,7 +67,7 @@ public sealed class TaxonomyHttpTests(PostgresFixture fixture) : IClassFixture<P
 		builder.Services.PostConfigure<PolicySchemeOptions>(AuthConfiguration.PolicySchemeName, options => options.ForwardDefaultSelector = _ => "TestIdentity");
 		builder.Services.AddApplicationServices(builder.Configuration);
 		builder.Services.AddControllers().AddApplicationPart(typeof(TaxonomyController).Assembly);
-		builder.Services.AddSingleton<ITaxonomyService>(new TaxonomyService(new Factory(fixture), TimeProvider.System));
+		builder.Services.AddSingleton<ITaxonomyService>(new TaxonomyService(new Factory(fixture), TimeProvider.System, new NullCommittedChangePublisher()));
 		WebApplication app = builder.Build();
 		app.UseAuthentication(); app.UseAuthorization(); app.MapControllers();
 		await app.StartAsync();

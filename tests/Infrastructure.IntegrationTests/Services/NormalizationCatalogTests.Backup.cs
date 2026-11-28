@@ -60,7 +60,7 @@ public sealed partial class NormalizationCatalogTests
 		var mapping = (await service.ListMappingsAsync(Actor, Source, CancellationToken.None)).Single();
 		var future = await ItemsAsync(Source, 2);
 		using (var provider = OfflineProvider())
-		using (var resolver = new NormalizedDescriptionResolutionService(provider.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(), provider.GetRequiredService<Application.Interfaces.Services.IDescriptionChangeSignal>(), NullLogger<NormalizedDescriptionResolutionService>.Instance))
+		using (var resolver = new NormalizedDescriptionResolutionService(provider.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(), provider.GetRequiredService<Application.Interfaces.Services.IDescriptionChangeSignal>(), NullLogger<NormalizedDescriptionResolutionService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System))
 		{ await resolver.ProcessPendingResolutionsAsync(CancellationToken.None); }
 		await ReviewExistingAsync([future[0]], oldTarget);
 		await service.RevokeAsync(Actor, mapping.Id, mapping.Revision, CancellationToken.None);

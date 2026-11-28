@@ -6,6 +6,7 @@ using Application.Commands.Card.Create;
 using Application.Commands.Card.Delete;
 using Application.Commands.Card.Merge;
 using Application.Commands.Card.Update;
+using Application.Exceptions;
 using Application.Interfaces.Services;
 using Application.Models;
 using Application.Models.CommittedChanges;
@@ -24,7 +25,7 @@ namespace API.Controllers.Core;
 [ApiController]
 [Route("api/cards")]
 [Authorize]
-public class CardsController(IMediator mediator, CardMapper mapper, ILogger<CardsController> logger, IEntityChangeNotifier notifier, ICardService cardService, IAccountService accountService) : ControllerBase
+public class CardsController(IMediator mediator, CardMapper mapper, ILogger<CardsController> logger, IEntityChangeNotifier notifier, IAccountService accountService) : ControllerBase
 {
 	public const string RouteGetById = "{id}";
 	public const string RouteGetAll = "";
@@ -184,17 +185,17 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 	[EndpointDescription("Permanently deletes a card. Requires the Admin role. Returns 409 Conflict if transactions reference this card.")]
 	public async Task<Results<NoContent, NotFound, ConflictProblem>> DeleteCard([FromRoute] Guid id, CancellationToken cancellationToken = default)
 	{
-		int transactionCount = await cardService.GetTransactionCountByCardIdAsync(id, cancellationToken);
-		if (transactionCount > 0)
-		{
-			logger.LogWarning("Card {Id} cannot be deleted — {Count} transactions reference it", id, transactionCount);
-			return ApiProblem.Conflict(
-				$"Cannot delete — {transactionCount} transaction(s) reference this card",
-				new Dictionary<string, object?> { ["transactionCount"] = transactionCount });
-		}
-
 		DeleteCardCommand command = new(id);
-		bool result = await mediator.Send(command, cancellationToken);
+		bool result;
+		try
+		{
+			result = await mediator.Send(command, cancellationToken);
+		}
+		catch (ResourceInUseException ex)
+		{
+			logger.LogWarning("Card {Id} cannot be deleted — {Detail}", id, ex.Message);
+			return ApiProblem.Conflict(ex);
+		}
 
 		if (!result)
 		{

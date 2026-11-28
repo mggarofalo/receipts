@@ -20,8 +20,8 @@ public abstract partial class ClassificationTestBase(PostgresFixture server)
 	internal const string Actor = "classification-test-admin";
 	internal sealed class Factory(PostgresFixture fixture) : IDbContextFactory<ApplicationDbContext>
 	{ public ApplicationDbContext CreateDbContext() => fixture.CreateDbContext(); }
-	internal ClassificationService Service(bool enabled = true) => new(new Factory(fixture), TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = enabled }));
-	internal TaxonomyService Tree() => new(new Factory(fixture), TimeProvider.System);
+	internal ClassificationService Service(bool enabled = true) => new(new Factory(fixture), TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = enabled }), new NullCommittedChangePublisher());
+	internal TaxonomyService Tree() => new(new Factory(fixture), TimeProvider.System, new NullCommittedChangePublisher());
 	internal async Task<(Guid Item, Guid Revision, Guid Root, Guid Child, Guid Assignment)> SeedAsync()
 	{
 		await using ApplicationDbContext db = fixture.CreateDbContext();

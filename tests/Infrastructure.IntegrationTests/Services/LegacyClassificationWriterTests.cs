@@ -35,7 +35,7 @@ public sealed class LegacyClassificationWriterTests : IClassFixture<PostgresFixt
 		await using var fixture = await this.fixture.CreateIsolatedAsync("20261030134404_AddEnvelopes");
 		var factory = new Factory(fixture);
 		var repository = new ReceiptItemRepository(factory);
-		var classifications = new ClassificationService(factory, TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }));
+		var classifications = new ClassificationService(factory, TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }), new NullCommittedChangePublisher());
 		Guid receiptId = Guid.NewGuid();
 		await using var db = fixture.CreateDbContext();
 		db.Receipts.Add(new ReceiptEntity { Id = receiptId, Location = "Manual writer", Date = new(2020, 1, 1) });

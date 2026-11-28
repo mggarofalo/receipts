@@ -150,3 +150,31 @@ Client:
 - `usePersistedChoice` guards the Accounts/Cards status-filter storage, keeping saved values. (C17)
 - Unused `Chip`/`Tag` primitives and the duplicate primitive `Checkbox` are deleted; the dead-code
   audit no longer counts `X.displayName = …` as a use, which is what had hidden them. (C20)
+
+### Round 6 — delete guards in the write path, workers, options; client exports and errors
+
+Backend:
+- Account, card, category and subcategory deletes check for references inside the delete's own
+  transaction after `SELECT … FOR UPDATE` (`RowLock`), and reject with `ResourceInUseException`
+  (a `RejectionException`) carrying the same 409 detail and extensions. Four controllers lost their
+  second dependency. A lost race on accounts/cards now returns that 409 instead of a 500 from the
+  foreign key. Category/subcategory references by name remain open (B23). (B9)
+- Options bind one way, `AddOptions<T>().BindConfiguration(T.SectionName)` (Infrastructure binds the
+  section it is given); every section name is unchanged. `YnabClientOptions` stays unbound on
+  purpose. (X5)
+- `PollingDelay.WaitAsync` on the injected `TimeProvider` replaces 15 hand-rolled delay loops in 11
+  workers; intervals and error handling are unchanged. (X7)
+- `ICommittedChangePublisher` is a required dependency (seven services, eight convenience
+  constructors removed). `/api/health` keeps its route and body but checks the database through a
+  new Application port, so `HealthController` left the architecture allowlist. (B22)
+
+Client:
+- Every module uses named exports, including `client` (202 files codemodded); ESLint rejects
+  default exports. Report views stay lazily loaded. (C21, E5)
+- Report CSV exports reuse each report hook's fetch function. (C11)
+- `if (error) throw error` is the one failure path for the shared client (38 `toApiError` copies
+  gone); the middleware now also stamps the HTTP status over a body whose `status` disagrees. Fixed:
+  a bodiless 409 from card merge became a malformed conflict object. (C9)
+- Raw `.empty` markup uses `EmptyState`. (C19)
+
+Verification beyond unit tests: the PostgreSQL lane (1,198 tests) passes on this branch.

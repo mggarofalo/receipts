@@ -19,7 +19,7 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 | B13 | Persistence | Postgres unique-violation catch inlined 7 times; `IsViolation` helper exists in `EnvelopeServices`. | done (round 4) |
 | B14 | Persistence | LIKE escaping copied 3 times. | done (round 4) |
 | B20 | Domain | API `ReceiptItemMapper` recomputes line totals with its own rounding and hard-coded USD. | done (round 4) |
-| B22 | Misc | Unused `IConfiguration` parameter; namespace/folder mismatch in `OrganizationDiscoveryTriggers.cs`; redundant `NullCommittedChangePublisher` fallbacks; `HealthController` injects `ApplicationDbContext` and duplicates ServiceDefaults health checks. | partly done (round 2): unused parameter removed, migration-partial namespace documented; `NullCommittedChangePublisher` fallbacks open |
+| B22 | Misc | Unused `IConfiguration` parameter; namespace/folder mismatch in `OrganizationDiscoveryTriggers.cs`; redundant `NullCommittedChangePublisher` fallbacks; `HealthController` injects `ApplicationDbContext` and duplicates ServiceDefaults health checks. | done (round 6) |
 | X1 | Build | `Directory.Build.targets` hook target used cmd syntax and wrote `nul` on Unix. | done (round 1) |
 | X0 | Tests | Orphan `tests/Common.Tests` and `tests/Presentation.Shared.Tests` (referenced a deleted project). | done (round 1) |
 | X4 | Config | Config keys read as literals outside `ConfigurationVariables`; OTLP endpoint key duplicated. | done (round 2) |
@@ -28,7 +28,7 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 | X16 | Build | `EXTEXP0001` suppression wraps ~30 unrelated lines. | done (round 2) |
 | C1 | Client dead code | 2 unreachable files and 13 unused exports; `audit:dead-code` exits non-zero on main. | done (round 2) |
 | C2 | Client lint | No lint rule bans bare `fetch`, direct `useMutation`, or `axios`; all are clean today. | done (round 2) |
-| C9 | Client errors | 38 redundant `throw toApiError(...)`; stale comment in `problem-details.ts`. | partly done (round 2): stale comment fixed; 38 call sites open |
+| C9 | Client errors | 38 redundant `throw toApiError(...)`; stale comment in `problem-details.ts`. | done (round 6) |
 | C13 | Client queries | 35 query functions drop the abort signal. | open |
 | C14 | Client toast | `showApiError` duplicates the 401 teardown owned by `api-client`. | dropped: not a duplicate. `/api/auth/*` 401s bypass the refresh middleware, so `showApiError` is their only teardown |
 | C24 | Client misc | `attemptTokenRefresh` re-export; empty `src/types/`; `useFuzzySearch` hand-rolled debounce. | partly done (round 2): empty `src/types/` removed; `useFuzzySearch` kept (its clear resets the debounced value immediately); re-export kept (low value) |
@@ -39,14 +39,14 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 |----|------|---------|--------|
 | B4 | API paging | Offset/limit/sort validation copied 24 times in 13 controllers. | done (round 5); RestructurePlans, HistoricalReclassifications, CategoryAssistance and Reports keep combined/page-based checks |
 | B7 | API errors | Four status-carrying exception types mapped to ProblemDetails in ~18 controller switches plus the middleware, which disagree (403 labelled Conflict, extensions dropped, `NormalizationAiException` unmapped → 500). | batch 1 done (round 3, [ADR](../decisions/2026-11-27-rejection-exceptions.md)); collapses and 403 codes → P11 |
-| B9 | API | Delete-in-use checks done in 4 controllers, separate from the delete (race). | open |
+| B9 | API | Delete-in-use checks done in 4 controllers, separate from the delete (race). | done (round 6) |
 | B10 | YNAB | `YnabController` mixes Mediator, services and the YNAB client; catches an Infrastructure exception. | open |
 | B11 | Auth | Current-user id resolved ~30 ways; `Actor` property copied into 8 controllers. | done (round 4) |
 | B17 | Realtime | Controllers notify with 56 string entity names; Infrastructure uses `CommittedEntityType`. | done (round 5) |
 | B18 | Persistence | Soft-delete query filter repeated in 11 configurations. | done (round 5) |
 | B21 | Layering | `YnabSplitCalculator` is pure logic living in Infrastructure. | done (round 5) |
-| X5 | Config | Options bound four different ways; `YnabClientOptions` never bound. | open |
-| X7 | Workers | ~12 background services hand-roll the same delay loop, bypassing `TimeProvider`. | open |
+| X5 | Config | Options bound four different ways; `YnabClientOptions` never bound. | done (round 6) |
+| X7 | Workers | ~12 background services hand-roll the same delay loop, bypassing `TimeProvider`. | done (round 6) |
 | X9 | Time | `DateTime.Today` defaults in Dashboard/Reports controllers use server-local zone. | done (round 4) |
 | X10 | Time | `DateTimeOffset.UtcNow` direct use (~74) alongside injected `TimeProvider` (~75). | open: 65 `DateTimeOffset.UtcNow` + 3 `DateTime.UtcNow` in src; ban once migrated (round 4 banned `Now`/`Today`) |
 | X13 | Build | Each csproj repeats TFM/Nullable/ImplicitUsings; warnings-as-errors only on CLI. | done (round 5) |
@@ -59,15 +59,17 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 | C7 | Client | Category-assistance status query copied 4 times. | done (round 3) |
 | C8 | Client | ~37 direct `client.*` calls in 9 pages/components. | open |
 | C10 | Client types | Hand-written API row types plus casts in Cards/Accounts/Receipts/ReceiptItemForm. | done (round 5) |
-| C11 | Client reports | CSV exports repeat report hooks' request mapping. | open |
+| C11 | Client reports | CSV exports repeat report hooks' request mapping. | done (round 6) |
 | C12 | Client | Fetch-all-pages loop written six times. | done (round 5) |
 | C15 | Client UI | Bulk-delete confirm dialog copied 4 times. | done (round 5) |
 | C17 | Client | Status-filter `localStorage` access unguarded, copied twice. | done (round 5) |
-| C19 | Client UI | Raw `className="empty"` markup instead of `EmptyState`/`ErrorState`. | open |
+| C19 | Client UI | Raw `className="empty"` markup instead of `EmptyState`/`ErrorState`. | done (round 6) |
 | C20 | Client UI | Unused `Chip`/`Tag` primitives; duplicate `Checkbox`. | done (round 5) |
 | C25 | Client UI | Bulk-delete confirm text is built from the live selection, so during the close animation it reads "delete 0 item(s)" (pre-existing). Capture the count when the dialog opens. | open |
 | C26 | Client dead code | The dead-code audit counts a file's own uses, so ~100 exports used only inside their file (mostly props types) pass. Decide whether same-file-only exports should be un-exported. | open |
-| C21 | Client | Default exports on 29 pages and `api-client`. | open |
+| B23 | Persistence | Receipt items reference categories by name and item writers never lock category rows, so a delete-in-use check cannot stop a concurrent item insert using that name (accounts/cards are fully closed by the round-6 row lock). Needs a writer-side lock or an id reference. | open |
+| B24 | Dead code | `ResourceInUseException.AccountHasTransactions` (the account delete's transaction guard) is unreachable since `DropTransactionAccountId`: a counted transaction always has a live card on the account, so the card guard fires first. The RECEIPTS-754 comment no longer matches. Remove after checking the spec documents no `transactionCount` 409 for account delete. | open |
+| C21 | Client | Default exports on 29 pages and `api-client`. | done (round 6) |
 | C22 | Docs | `docs/react/*` contradict query-invalidation and request-errors docs. | done (round 2) |
 
 ## Tier 3 — enforcement
@@ -78,7 +80,7 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 | E2 | BannedSymbols: `DateTime.Now/Today/UtcNow`, raw `TypedResults.BadRequest(string)`/`Conflict(object)`/`StatusCode(int)` in controllers. | done (round 4) |
 | E3 | Sort-allowlist parity test (B1). | done (round 2) |
 | E4 | Every problem-exception type has a central mapping (B7). | done (round 3): reflection test |
-| E5 | Client ESLint restricted imports/globals (C2), named exports (C21). | partly done (round 2): restricted fetch/useMutation/axios; named exports open |
+| E5 | Client ESLint restricted imports/globals (C2), named exports (C21). | done (round 6): restricted fetch/useMutation/axios and default exports |
 | E6 | Run `audit:dead-code`, `check:drift`, `lint:spec` and script tests in CI. | done (round 4) |
 
 ## Pending confirmation

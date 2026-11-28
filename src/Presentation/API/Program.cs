@@ -58,8 +58,8 @@ IServiceCollection services = builder.Services
 
 services.AddJevServices();
 
-services.Configure<NormalizationAiOptions>(builder.Configuration.GetSection("ChatGpt"));
-services.Configure<PiNormalizationRunnerOptions>(builder.Configuration.GetSection("ChatGptRunner"));
+services.AddOptions<NormalizationAiOptions>().BindConfiguration(NormalizationAiOptions.SectionName);
+services.AddOptions<PiNormalizationRunnerOptions>().BindConfiguration(PiNormalizationRunnerOptions.SectionName);
 services.AddSingleton<IChatGptRunner, PiNormalizationRunner>();
 services.AddChatGptConnectionServices(!isContractGeneration && !isChatGptCommand);
 services.AddScoped<NormalizationAiService>();

@@ -9,11 +9,6 @@ public class YnabBudgetSelectionService(
 	IYnabBudgetSelectionRepository repository,
 	ICommittedChangePublisher committedChangePublisher) : IYnabBudgetSelectionService
 {
-	public YnabBudgetSelectionService(IYnabBudgetSelectionRepository repository)
-		: this(repository, new NullCommittedChangePublisher())
-	{
-	}
-
 	public Task<string?> GetSelectedBudgetIdAsync(CancellationToken cancellationToken)
 		=> repository.GetSelectedBudgetIdAsync(cancellationToken);
 

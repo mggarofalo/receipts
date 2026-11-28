@@ -5,6 +5,7 @@ using Application.Commands.Category.Create;
 using Application.Commands.Category.Delete;
 using Application.Commands.Category.Restore;
 using Application.Commands.Category.Update;
+using Application.Exceptions;
 using Application.Interfaces.Services;
 using Application.Models;
 using Application.Models.CommittedChanges;
@@ -22,7 +23,7 @@ namespace API.Controllers.Core;
 [ApiController]
 [Route("api/categories")]
 [Authorize]
-public class CategoriesController(IMediator mediator, CategoryMapper mapper, ILogger<CategoriesController> logger, IEntityChangeNotifier notifier, ICategoryService categoryService) : ControllerBase
+public class CategoriesController(IMediator mediator, CategoryMapper mapper, ILogger<CategoriesController> logger, IEntityChangeNotifier notifier) : ControllerBase
 {
 	public const string RouteGetById = "{id}";
 	public const string RouteGetAll = "";
@@ -165,17 +166,16 @@ public class CategoriesController(IMediator mediator, CategoryMapper mapper, ILo
 			return TypedResults.NotFound();
 		}
 
-		int receiptItemCount = await categoryService.GetReceiptItemCountByCategoryNameAsync(category.Name, cancellationToken);
-		if (receiptItemCount > 0)
-		{
-			logger.LogWarning("Category {Id} cannot be deleted — {Count} receipt items reference its category name", id, receiptItemCount);
-			return ApiProblem.Conflict(
-				$"Cannot delete — {receiptItemCount} receipt item(s) use this category",
-				new Dictionary<string, object?> { ["receiptItemCount"] = receiptItemCount });
-		}
-
 		DeleteCategoryCommand command = new([id]);
-		await mediator.Send(command, cancellationToken);
+		try
+		{
+			await mediator.Send(command, cancellationToken);
+		}
+		catch (ResourceInUseException ex)
+		{
+			logger.LogWarning("Category {Id} cannot be deleted — {Detail}", id, ex.Message);
+			return ApiProblem.Conflict(ex);
+		}
 
 		await notifier.NotifyDeleted(CommittedEntityType.Category, id);
 		return TypedResults.NoContent();

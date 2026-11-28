@@ -1,5 +1,5 @@
+using Application.Interfaces;
 using Asp.Versioning;
-using Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
@@ -15,10 +15,10 @@ public class HealthController : ControllerBase
 	[HttpGet]
 	[EndpointSummary("Check API health")]
 	public async Task<IResult> Get(
-		[FromServices] ApplicationDbContext dbContext,
+		[FromServices] IDatabaseHealthProbe database,
 		CancellationToken cancellationToken)
 	{
-		bool dbOk = await dbContext.Database.CanConnectAsync(cancellationToken);
+		bool dbOk = await database.CanConnectAsync(cancellationToken);
 		var payload = new { status = dbOk ? "Healthy" : "Unhealthy", database = dbOk };
 		return dbOk
 			? TypedResults.Ok<object>(payload)

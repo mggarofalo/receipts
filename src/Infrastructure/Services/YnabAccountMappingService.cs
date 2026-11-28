@@ -10,11 +10,6 @@ public class YnabAccountMappingService(
 	IYnabAccountMappingRepository repository,
 	ICommittedChangePublisher committedChangePublisher) : IYnabAccountMappingService
 {
-	public YnabAccountMappingService(IYnabAccountMappingRepository repository)
-		: this(repository, new NullCommittedChangePublisher())
-	{
-	}
-
 	public async Task<List<YnabAccountMappingDto>> GetAllAsync(CancellationToken cancellationToken)
 	{
 		List<YnabAccountMappingEntity> entities = await repository.GetAllAsync(cancellationToken);

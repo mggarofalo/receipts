@@ -56,6 +56,7 @@ public abstract partial class ClassificationTestBase
 			builder.Services.AddSingleton<IDbContextFactory<Infrastructure.ApplicationDbContext>>(new Factory(fixture));
 			builder.Services.AddSingleton(TimeProvider.System);
 			builder.Services.Configure<Application.Taxonomy.ClassificationOptions>(options => options.WritesEnabled = true);
+			builder.Services.AddSingleton<Application.Interfaces.Services.ICommittedChangePublisher, Infrastructure.Services.NullCommittedChangePublisher>();
 			builder.Services.AddHostedService<Infrastructure.Services.ApprovedMappingBackgroundWorker>();
 		}
 		WebApplication app = builder.Build();

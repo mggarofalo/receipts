@@ -16,14 +16,6 @@ public class YnabSyncEventService(
 	TimeProvider timeProvider,
 	ICommittedChangePublisher committedChangePublisher) : IYnabSyncEventService
 {
-	public YnabSyncEventService(
-		IDbContextFactory<ApplicationDbContext> contextFactory,
-		ICurrentUserAccessor currentUserAccessor,
-		TimeProvider timeProvider)
-		: this(contextFactory, currentUserAccessor, timeProvider, new NullCommittedChangePublisher())
-	{
-	}
-
 	private static readonly Dictionary<string, Expression<Func<YnabSyncEventEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
 	{
 		["occurredAt"] = e => e.OccurredAt,

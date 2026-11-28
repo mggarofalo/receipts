@@ -89,11 +89,4 @@ public class CategoryService(ICategoryRepository repository, CategoryMapper mapp
 			throw new DuplicateEntityException("A category with this name already exists.", ex);
 		}
 	}
-
-	public async Task<int> GetReceiptItemCountByCategoryNameAsync(string categoryName, CancellationToken cancellationToken)
-	{
-		return await repository.GetReceiptItemCountByCategoryNameAsync(categoryName, cancellationToken);
-	}
-
-
 }

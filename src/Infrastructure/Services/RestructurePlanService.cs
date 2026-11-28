@@ -23,7 +23,7 @@ namespace Infrastructure.Services;
 /// </summary>
 public sealed class RestructurePlanService(IDbContextFactory<ApplicationDbContext> factory, TimeProvider clock,
 	IOptions<ClassificationOptions> options, HistoricalReclassificationService historical,
-	ICommittedChangePublisher? publisher = null) : IRestructurePlanService
+	ICommittedChangePublisher publisher) : IRestructurePlanService
 {
 	internal const string UndoReason = "Undid a category restructure.";
 
@@ -133,8 +133,7 @@ public sealed class RestructurePlanService(IDbContextFactory<ApplicationDbContex
 		await db.SaveChangesAsync(ct);
 		await CaptureItemsAsync(db, applicationId, outcome.ItemChanges, occasions, ct);
 		await transaction.CommitAsync(ct);
-		if (publisher is not null)
-		{ await publisher.PublishAsync(new(CommittedEntityType.Taxonomy, CommittedChangeType.Updated)); }
+		await publisher.PublishAsync(new(CommittedEntityType.Taxonomy, CommittedChangeType.Updated));
 		return await ReadAsync(applicationId, ct);
 	}
 
@@ -300,8 +299,7 @@ public sealed class RestructurePlanService(IDbContextFactory<ApplicationDbContex
 		operation.UndoReason = UndoReason;
 		await db.SaveChangesAsync(ct);
 		await transaction.CommitAsync(ct);
-		if (publisher is not null)
-		{ await publisher.PublishAsync(new(CommittedEntityType.Taxonomy, CommittedChangeType.Updated)); }
+		await publisher.PublishAsync(new(CommittedEntityType.Taxonomy, CommittedChangeType.Updated));
 		return head.RevisionId;
 	}
 
@@ -536,7 +534,7 @@ public sealed class RestructurePlanService(IDbContextFactory<ApplicationDbContex
 
 	private async Task PublishItemsAsync(HistoricalProgress progress, CancellationToken ct)
 	{
-		if (publisher is not null && progress.State is HistoricalOperationState.Completed or HistoricalOperationState.Undone)
+		if (progress.State is HistoricalOperationState.Completed or HistoricalOperationState.Undone)
 		{ await publisher.PublishAsync(new(CommittedEntityType.ReceiptItem, CommittedChangeType.Updated, SuppressToast: true)); }
 	}
 

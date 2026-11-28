@@ -52,7 +52,7 @@ public class UpdateOwnershipTests(PostgresFixture fixture) : IClassFixture<Postg
 			seed.Receipts.AddRange(originals);
 			await seed.SaveChangesAsync();
 		}
-		ReceiptService service = new(new ReceiptRepository(new ContextFactory(fixture)), new ReceiptMapper());
+		ReceiptService service = new(new ReceiptRepository(new ContextFactory(fixture)), new ReceiptMapper(), new NullCommittedChangePublisher());
 		List<Receipt> updates = originals.Select(original => new Receipt(original.Id, "Changed", new DateOnly(2025, 2, 1), new Money(2.5m))).ToList();
 
 		await service.UpdateAsync(updates, CancellationToken.None);
@@ -270,7 +270,7 @@ public class UpdateOwnershipTests(PostgresFixture fixture) : IClassFixture<Postg
 		// Scope resolution must work without model or canonical-creation services.
 		services.AddSingleton<IDbContextFactory<ApplicationDbContext>>(factory);
 		await using ServiceProvider provider = services.BuildServiceProvider();
-		using NormalizedDescriptionResolutionService resolver = new(provider.GetRequiredService<IServiceScopeFactory>(), signal, NullLogger<NormalizedDescriptionResolutionService>.Instance);
+		using NormalizedDescriptionResolutionService resolver = new(provider.GetRequiredService<IServiceScopeFactory>(), signal, NullLogger<NormalizedDescriptionResolutionService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System);
 
 		(await resolver.ProcessPendingResolutionsAsync(CancellationToken.None)).Linked.Should().Be(0,
 			"global canonical spelling is not permission to classify a purchase");

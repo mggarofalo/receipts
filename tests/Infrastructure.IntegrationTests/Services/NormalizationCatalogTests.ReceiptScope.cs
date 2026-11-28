@@ -139,7 +139,7 @@ public sealed partial class NormalizationCatalogTests
 		var saved = await EntryWriter().CreateAsync(EntryReceipt(), [], [EntryItem(new(ReceiptNormalizationIntentKind.ConfirmExisting,
 			Guid.NewGuid(), NormalizationCatalogPolicy.Hash(Source), target.Id, target.NormalizationRevision))], [], CancellationToken.None);
 		var original = (await ReadAsync([saved.Items.Single().Id])).Single();
-		var receipts = new ReceiptService(new ReceiptRepository(new EntryActorFactory(fixture.CreateOptions(), Actor)), new ReceiptMapper());
+		var receipts = new ReceiptService(new ReceiptRepository(new EntryActorFactory(fixture.CreateOptions(), Actor)), new ReceiptMapper(), new NullCommittedChangePublisher());
 		var edit = new Receipt(saved.Receipt.Id, Source.Location, new(2026, 10, 19), new Money(0));
 		await receipts.UpdateAsync([edit], CancellationToken.None);
 		var dated = (await ReadAsync([original.Id])).Single();

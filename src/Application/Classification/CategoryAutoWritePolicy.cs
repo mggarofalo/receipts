@@ -8,6 +8,8 @@ namespace Application.Classification;
 /// </summary>
 public sealed class CategoryAutoWriteOptions
 {
+	public const string SectionName = "CategoryAssistance";
+
 	public double RootAutoWriteThreshold { get; set; } = 0.90;
 	public double LeafAutoWriteThreshold { get; set; } = 0.90;
 	public bool LeafAutoWriteEnabled { get; set; }

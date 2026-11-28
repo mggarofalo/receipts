@@ -31,7 +31,7 @@ public sealed class PortableMappingRestoreTests(PostgresFixture source) : IClass
 			db.UserRoles.Add(new() { UserId = actor, RoleId = role.Id }); await db.SaveChangesAsync();
 			taxonomy = (await db.TaxonomyHeads.SingleAsync()).RevisionId;
 		}
-		taxonomy = (await new TaxonomyService(new Factory(source), TimeProvider.System).ChangeAsync(actor,
+		taxonomy = (await new TaxonomyService(new Factory(source), TimeProvider.System, new NullCommittedChangePublisher()).ChangeAsync(actor,
 			new(taxonomy, Guid.NewGuid(), "create", new[] { new TaxonomyEdit("create", category, Name: "Food") }))).Id;
 		NormalizationSourceKey key = new("Store", "Milk", null);
 		var command = new CategoryMappingCommand(key, NormalizationCatalogPolicy.Hash(key), null, taxonomy, category, Guid.NewGuid(), "reviewed");

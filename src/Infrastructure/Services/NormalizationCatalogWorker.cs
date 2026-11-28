@@ -1,4 +1,5 @@
 using Application.Normalization;
+using Infrastructure.Utilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -6,7 +7,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Services;
 
-public sealed class NormalizationCatalogWorker(IServiceScopeFactory scopeFactory, ILogger<NormalizationCatalogWorker> logger) : BackgroundService
+public sealed class NormalizationCatalogWorker(IServiceScopeFactory scopeFactory, ILogger<NormalizationCatalogWorker> logger, TimeProvider clock) : BackgroundService
 {
 	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 	{
@@ -20,8 +21,7 @@ public sealed class NormalizationCatalogWorker(IServiceScopeFactory scopeFactory
 			}
 			catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
 			catch (Exception exception) { logger.LogError(exception, "Catalog worker could not persist its operation outcome."); }
-			try { await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken); }
-			catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+			if (!await PollingDelay.WaitAsync(clock, TimeSpan.FromSeconds(2), stoppingToken)) { break; }
 		}
 	}
 }

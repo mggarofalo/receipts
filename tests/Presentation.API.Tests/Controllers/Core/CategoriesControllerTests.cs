@@ -6,8 +6,10 @@ using API.Services;
 using Application.Commands.Category.Create;
 using Application.Commands.Category.Delete;
 using Application.Commands.Category.Update;
+using Application.Exceptions;
 using Application.Interfaces.Services;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Application.Queries.Core.Category;
 using Domain.Core;
 using FluentAssertions;
@@ -28,7 +30,6 @@ public class CategoriesControllerTests
 	private readonly Mock<IMediator> _mediatorMock;
 	private readonly Mock<ILogger<CategoriesController>> _loggerMock;
 	private readonly Mock<IEntityChangeNotifier> _notifierMock;
-	private readonly Mock<ICategoryService> _categoryServiceMock;
 	private readonly CategoriesController _controller;
 
 	public CategoriesControllerTests()
@@ -37,8 +38,7 @@ public class CategoriesControllerTests
 		_mapper = new CategoryMapper();
 		_loggerMock = ControllerTestHelpers.GetLoggerMock<CategoriesController>();
 		_notifierMock = new Mock<IEntityChangeNotifier>();
-		_categoryServiceMock = new Mock<ICategoryService>();
-		_controller = new CategoriesController(_mediatorMock.Object, _mapper, _loggerMock.Object, _notifierMock.Object, _categoryServiceMock.Object);
+		_controller = new CategoriesController(_mediatorMock.Object, _mapper, _loggerMock.Object, _notifierMock.Object);
 		_controller.ControllerContext = new ControllerContext
 		{
 			HttpContext = new DefaultHttpContext()
@@ -369,9 +369,6 @@ public class CategoriesControllerTests
 			It.IsAny<CancellationToken>()))
 			.ReturnsAsync(category);
 
-		_categoryServiceMock.Setup(s => s.GetReceiptItemCountByCategoryNameAsync(category.Name, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(0);
-
 		_mediatorMock.Setup(m => m.Send(
 			It.Is<DeleteCategoryCommand>(c => c.Ids.Contains(category.Id)),
 			It.IsAny<CancellationToken>()))
@@ -407,12 +404,17 @@ public class CategoriesControllerTests
 			It.IsAny<CancellationToken>()))
 			.ReturnsAsync(category);
 
-		_categoryServiceMock.Setup(s => s.GetReceiptItemCountByCategoryNameAsync(category.Name, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(5);
+		_mediatorMock.Setup(m => m.Send(
+			It.Is<DeleteCategoryCommand>(c => c.Ids.Contains(category.Id)),
+			It.IsAny<CancellationToken>()))
+			.ThrowsAsync(ResourceInUseException.CategoryHasReceiptItems(5));
 
 		Results<NoContent, NotFound, ConflictProblem> result = await _controller.DeleteCategory(category.Id);
 
-		Assert.IsType<ConflictProblem>(result.Result);
+		ConflictProblem conflict = Assert.IsType<ConflictProblem>(result.Result);
+		conflict.Value!.Detail.Should().Be("Cannot delete — 5 receipt item(s) use this category");
+		conflict.Value.Extensions["receiptItemCount"].Should().Be(5);
+		_notifierMock.Verify(n => n.NotifyDeleted(It.IsAny<CommittedEntityType>(), It.IsAny<Guid>()), Times.Never);
 	}
 
 	[Fact]
@@ -424,9 +426,6 @@ public class CategoriesControllerTests
 			It.Is<GetCategoryByIdQuery>(q => q.Id == category.Id),
 			It.IsAny<CancellationToken>()))
 			.ReturnsAsync(category);
-
-		_categoryServiceMock.Setup(s => s.GetReceiptItemCountByCategoryNameAsync(category.Name, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(0);
 
 		_mediatorMock.Setup(m => m.Send(
 			It.Is<DeleteCategoryCommand>(c => c.Ids.Contains(category.Id)),

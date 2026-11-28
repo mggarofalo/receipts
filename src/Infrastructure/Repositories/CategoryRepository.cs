@@ -1,9 +1,12 @@
 using System.Linq.Expressions;
+using Application.Exceptions;
 using Application.Models;
 using Infrastructure.Entities.Core;
 using Infrastructure.Extensions;
 using Infrastructure.Interfaces.Repositories;
+using Infrastructure.Utilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Infrastructure.Repositories;
 
@@ -123,15 +126,31 @@ public class CategoryRepository(IDbContextFactory<ApplicationDbContext> contextF
 	public async Task DeleteAsync(List<Guid> ids, CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
+		await using IDbContextTransaction? transaction = context.Database.IsRelational()
+			? await context.Database.BeginTransactionAsync(cancellationToken) : null;
+		// Lock before counting so a concurrent rename, restore or delete of these categories
+		// waits, and the names counted below are the names being deleted. Receipt items refer
+		// to a category by name only, so this lock does not hold back item writes.
+		await RowLock.ForUpdateAsync<CategoryEntity>(context, ids, cancellationToken);
 		List<CategoryEntity> entities = await context.Categories
 			.Where(e => ids.Contains(e.Id))
 			.ToListAsync(cancellationToken);
+
+		foreach (CategoryEntity entity in ids.Select(id => entities.Find(e => e.Id == id)).OfType<CategoryEntity>())
+		{
+			int receiptItemCount = await CountReceiptItemsAsync(context, entity.Name, cancellationToken);
+			if (receiptItemCount > 0)
+			{
+				throw ResourceInUseException.CategoryHasReceiptItems(receiptItemCount);
+			}
+		}
 
 		// Load owned children into the change tracker so cascade soft-delete fires
 		await context.Subcategories.IgnoreAutoIncludes().Where(s => ids.Contains(s.CategoryId)).LoadAsync(cancellationToken);
 
 		context.Categories.RemoveRange(entities);
 		await context.SaveChangesAsync(cancellationToken);
+		if (transaction != null) { await transaction.CommitAsync(cancellationToken); }
 	}
 
 	public async Task<bool> RestoreAsync(Guid id, CancellationToken cancellationToken)
@@ -181,13 +200,9 @@ public class CategoryRepository(IDbContextFactory<ApplicationDbContext> contextF
 		return conflict ? deleted.Name : null;
 	}
 
-	public async Task<int> GetReceiptItemCountByCategoryNameAsync(string categoryName, CancellationToken cancellationToken)
-	{
-		using ApplicationDbContext context = contextFactory.CreateDbContext();
-		return await context.ReceiptItems
+	// Receipt items keep category names as snapshots; trashed items count too.
+	private static Task<int> CountReceiptItemsAsync(ApplicationDbContext context, string categoryName, CancellationToken cancellationToken) =>
+		context.ReceiptItems
 			.IgnoreQueryFilters()
 			.CountAsync(ri => ri.Category == categoryName, cancellationToken);
-	}
-
-
 }

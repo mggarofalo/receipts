@@ -23,7 +23,7 @@ public class UpdateOwnershipServiceTests
 			seed.Receipts.Add(new ReceiptEntity { Id = id, Location = "Before", Date = new DateOnly(2025, 1, 1), OriginalImagePath = "original.jpg", ProcessedImagePath = "processed.png" });
 			await seed.SaveChangesAsync();
 		}
-		ReceiptService service = new(new ReceiptRepository(factory), new ReceiptMapper());
+		ReceiptService service = new(new ReceiptRepository(factory), new ReceiptMapper(), new NullCommittedChangePublisher());
 
 		await service.UpdateAsync([new Receipt(id, "After", new DateOnly(2025, 2, 1), new Money(2.5m, Currency.USD))], CancellationToken.None);
 

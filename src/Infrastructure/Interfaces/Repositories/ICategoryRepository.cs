@@ -16,5 +16,4 @@ public interface ICategoryRepository
 	Task DeleteAsync(List<Guid> ids, CancellationToken cancellationToken);
 	Task<bool> RestoreAsync(Guid id, CancellationToken cancellationToken);
 	Task<string?> GetRestoreConflictNameAsync(Guid id, CancellationToken cancellationToken);
-	Task<int> GetReceiptItemCountByCategoryNameAsync(string categoryName, CancellationToken cancellationToken);
 }

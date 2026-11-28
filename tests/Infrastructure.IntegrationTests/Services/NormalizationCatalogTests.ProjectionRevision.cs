@@ -48,7 +48,7 @@ public sealed partial class NormalizationCatalogTests
 		services.AddSingleton<IDbContextFactory<ApplicationDbContext>>(new Factory(fixture));
 		using var provider = services.BuildServiceProvider();
 		using var worker = new EmbeddingGenerationService(provider.GetRequiredService<IServiceScopeFactory>(),
-			NullLogger<EmbeddingGenerationService>.Instance, publisher.Object);
+			NullLogger<EmbeddingGenerationService>.Instance, publisher.Object, TimeProvider.System);
 
 		(await worker.ProcessPendingEmbeddingsAsync(CancellationToken.None)).Should().BeGreaterThan(0);
 

@@ -8,7 +8,9 @@ using API.Generated.Dtos;
 using API.Http;
 using API.Mapping.Core;
 using API.Services;
+using Application.Commands.Card.Delete;
 using Application.Commands.Reports;
+using Application.Exceptions;
 using Application.Interfaces.Services;
 using Application.Models;
 using FluentAssertions;
@@ -63,11 +65,10 @@ public class ProblemMediaHttpTests
 		Mock<IMediator> mediator = new();
 		mediator.Setup(service => service.Send(It.IsAny<AcceptDuplicateGroupCommand>(), It.IsAny<CancellationToken>()))
 			.ThrowsAsync(new KeyNotFoundException("Receipt 123 not found"));
-		Mock<ICardService> cards = new();
-		cards.Setup(service => service.GetTransactionCountByCardIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(3);
+		mediator.Setup(service => service.Send(It.IsAny<DeleteCardCommand>(), It.IsAny<CancellationToken>()))
+			.ThrowsAsync(ResourceInUseException.CardHasTransactions(3));
 		builder.Services.AddSingleton(mediator.Object);
 		builder.Services.AddSingleton(TimeProvider.System);
-		builder.Services.AddSingleton(cards.Object);
 		builder.Services.AddSingleton(Mock.Of<IAccountService>());
 		builder.Services.AddSingleton<CardMapper>();
 		builder.Services.AddSingleton(Mock.Of<IBackupService>());

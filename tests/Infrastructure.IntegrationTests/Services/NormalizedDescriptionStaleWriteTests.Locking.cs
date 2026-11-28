@@ -134,7 +134,7 @@ public partial class NormalizedDescriptionStaleWriteTests
 		CommitFailureOnce failure = new();
 		using ServiceProvider provider = BuildProvider(new OptionsFactory(Options(failure)));
 		Mock<ICommittedChangePublisher> publisher = new();
-		using NormalizedDescriptionResolutionService worker = new(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IDescriptionChangeSignal>(), NullLogger<NormalizedDescriptionResolutionService>.Instance, publisher.Object);
+		using NormalizedDescriptionResolutionService worker = new(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IDescriptionChangeSignal>(), NullLogger<NormalizedDescriptionResolutionService>.Instance, publisher.Object, TimeProvider.System);
 		Func<Task> run = async () => await worker.ProcessPendingResolutionsAsync(CancellationToken.None);
 		await run.Should().ThrowAsync<InvalidOperationException>().WithMessage("Synthetic final commit rejection");
 		await using (ApplicationDbContext verify = fixture.CreateDbContext())
@@ -166,7 +166,7 @@ public partial class NormalizedDescriptionStaleWriteTests
 	private DbContextOptions<ApplicationDbContext> Options(IInterceptor interceptor) => new DbContextOptionsBuilder<ApplicationDbContext>(fixture.CreateOptions())
 		.UseNpgsql(builder => { builder.MaxBatchSize(1); builder.UsePublicMigrationsHistory(); }).AddInterceptors(interceptor).Options;
 
-	private static NormalizedDescriptionService CanonicalService(DbContextOptions<ApplicationDbContext> options) => new(new OptionsFactory(options), Embedding(), new NormalizedDescriptionMapper());
+	private static NormalizedDescriptionService CanonicalService(DbContextOptions<ApplicationDbContext> options) => new(new OptionsFactory(options), Embedding(), new NormalizedDescriptionMapper(), new NullCommittedChangePublisher());
 
 	private async Task WaitForPostgresLockAsync(int pid)
 	{

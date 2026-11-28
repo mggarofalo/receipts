@@ -13,5 +13,4 @@ public interface ICardRepository
 	Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken);
 	Task<int> GetCountAsync(CancellationToken cancellationToken, bool? isActive = null, string? q = null);
 	Task DeleteAsync(Guid id, CancellationToken cancellationToken);
-	Task<int> GetTransactionCountByCardIdAsync(Guid cardId, CancellationToken cancellationToken);
 }

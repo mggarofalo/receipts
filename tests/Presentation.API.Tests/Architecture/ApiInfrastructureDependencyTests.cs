@@ -23,7 +23,6 @@ public partial class ApiInfrastructureDependencyTests
 		["Authentication/JwtSecurityStampValidator.cs"] = "Checks the token's security stamp through UserManager<ApplicationUser> (Infrastructure.Entities identity user).",
 		["Controllers/AuthController.cs"] = "Signs users in and manages passwords through UserManager<ApplicationUser> (Infrastructure.Entities identity user).",
 		["Controllers/ChatGptConnectionController.cs"] = "Reads IOptions<NormalizationAiOptions> and catches NormalizationAiException (Infrastructure.NormalizationAi).",
-		["Controllers/HealthController.cs"] = "Probes the database through ApplicationDbContext (Infrastructure); task pool B22.",
 		["Controllers/UserRolesController.cs"] = "Assigns roles through UserManager<ApplicationUser> (Infrastructure.Entities identity user).",
 		["Controllers/UsersController.cs"] = "Administers users through UserManager<ApplicationUser> (Infrastructure.Entities identity user).",
 		["Controllers/YnabController.cs"] = "Catches YnabAuthException (Infrastructure.Ynab); task pool B10.",

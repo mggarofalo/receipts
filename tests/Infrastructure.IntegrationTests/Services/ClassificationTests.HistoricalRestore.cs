@@ -38,7 +38,7 @@ public sealed class ClassificationHistoricalRestoreTests(PostgresFixture server)
 			await Restore();
 			await Restore(); // Existing exact rows retain their tokens despite import's intermediate writes.
 			(await runner.ApplyChunkAsync(Actor, request.OperationId, 100)).Applied.Should().Be(2);
-			var classifications = new ClassificationService(factory, TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }));
+			var classifications = new ClassificationService(factory, TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }), new NullCommittedChangePublisher());
 			var applied = (await classifications.HistoryAsync(seed.Item, null, 1)).Items.Single();
 			var manual = await classifications.AssignAsync(Actor, seed.Item, new(seed.Child, seed.Revision, applied.Id, Guid.NewGuid(), "Keep manual choice after restore"));
 			(await runner.UndoChunkAsync(Actor, request.OperationId, new(seed.Revision, "Undo restored operation"), 100)).UndoConflicted.Should().Be(1);

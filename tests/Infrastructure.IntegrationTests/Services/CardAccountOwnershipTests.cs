@@ -45,7 +45,7 @@ public class CardAccountOwnershipTests(PostgresFixture fixture) : IClassFixture<
 		string expectedName = reassign ? replacementName : originalName;
 		Factory factory = new(fixture.CreateOptions());
 		DashboardService dashboard = new(factory, TimeProvider.System);
-		TransactionService transactions = new(new TransactionRepository(factory), new TransactionMapper(), new AccountMapper(), factory, new ReceiptMapper(), new ReceiptItemMapper(), new AdjustmentMapper());
+		TransactionService transactions = new(new TransactionRepository(factory), new TransactionMapper(), new AccountMapper(), factory, new ReceiptMapper(), new ReceiptItemMapper(), new AdjustmentMapper(), new NullCommittedChangePublisher());
 		AccountRepository accounts = new(factory);
 		ReceiptRepository receipts = new(factory);
 		var summary = await dashboard.GetSummaryAsync(date, date, CategoryReportView.AsClassified, CancellationToken.None);

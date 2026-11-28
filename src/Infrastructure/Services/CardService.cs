@@ -51,9 +51,4 @@ public class CardService(ICardRepository repository, CardMapper mapper) : ICardS
 	{
 		await repository.DeleteAsync(id, cancellationToken);
 	}
-
-	public async Task<int> GetTransactionCountByCardIdAsync(Guid cardId, CancellationToken cancellationToken)
-	{
-		return await repository.GetTransactionCountByCardIdAsync(cardId, cancellationToken);
-	}
 }

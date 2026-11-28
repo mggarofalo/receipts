@@ -105,6 +105,7 @@ public static class InfrastructureService
 		// Long-running hosts replace this with a transport adapter before infrastructure is
 		// registered. CLI tools and isolated harnesses have no connected clients to repair.
 		services.TryAddSingleton<ICommittedChangePublisher, NullCommittedChangePublisher>();
+		services.AddSingleton<Application.Interfaces.IDatabaseHealthProbe, DatabaseHealthProbe>();
 
 		services
 			.AddIdentityCore<ApplicationUser>(options =>
@@ -194,6 +195,8 @@ public static class InfrastructureService
 
 		services.AddMemoryCache();
 
+		// Deliberately not bound to configuration: no YNAB setting is documented for deployments,
+		// and binding would newly let configuration redirect BaseUrl or change the rate limits.
 		YnabClientOptions ynabOptions = new();
 		services.AddSingleton(ynabOptions);
 		services.AddSingleton<IYnabRateLimitTracker>(sp =>
@@ -242,7 +245,9 @@ public static class InfrastructureService
 		// Singleton AI/ML services. The ONNX model is provisioned onto a volume at runtime
 		// rather than shipped in the image (RECEIPTS-929), so this resolves whether or not
 		// the model files are present yet — see OnnxEmbeddingService.IsConfigured.
-		services.Configure<EmbeddingModelOptions>(configuration.GetSection(EmbeddingModelOptions.SectionName));
+		// Options here bind from the configuration this method is given (not DI's IConfiguration,
+		// which BindConfiguration would read), so callers composing Infrastructure alone still bind.
+		services.AddOptions<EmbeddingModelOptions>().Bind(configuration.GetSection(EmbeddingModelOptions.SectionName));
 		services.AddSingleton<OnnxEmbeddingService>();
 		services.AddSingleton<IEmbeddingService>(provider => provider.GetRequiredService<OnnxEmbeddingService>());
 		services.AddSingleton<IEmbeddingModelRuntime>(provider => provider.GetRequiredService<OnnxEmbeddingService>());
@@ -255,7 +260,7 @@ public static class InfrastructureService
 		services.AddScoped<Application.Classification.IOrganizationDiscoveryReader>(sp => sp.GetRequiredService<OrganizationDiscoveryStore>());
 		services.AddScoped<Application.Taxonomy.ITaxonomyService, TaxonomyService>();
 		services.AddScoped<Application.Taxonomy.ICategoryMappingService, CategoryMappingService>();
-		services.Configure<Application.Taxonomy.ClassificationOptions>(configuration.GetSection("Classification"));
+		services.AddOptions<Application.Taxonomy.ClassificationOptions>().Bind(configuration.GetSection(Application.Taxonomy.ClassificationOptions.SectionName));
 		services.AddScoped<Application.Taxonomy.IClassificationService, ClassificationService>();
 		services.AddScoped<HistoricalReclassificationService>();
 		services.AddScoped<Application.Taxonomy.IHistoricalOperationService>(provider => provider.GetRequiredService<HistoricalReclassificationService>());

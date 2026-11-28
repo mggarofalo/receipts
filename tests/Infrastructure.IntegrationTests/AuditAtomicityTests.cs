@@ -33,7 +33,7 @@ public class AuditAtomicityTests(PostgresFixture fixture) : IClassFixture<Postgr
 		RejectAuditInsert failure = new();
 		DbContextOptions<ApplicationDbContext> options = new DbContextOptionsBuilder<ApplicationDbContext>(fixture.CreateOptions())
 			.AddInterceptors(failure).Options;
-		ReceiptService service = new(new ReceiptRepository(new Factory(options)), new ReceiptMapper());
+		ReceiptService service = new(new ReceiptRepository(new Factory(options)), new ReceiptMapper(), new NullCommittedChangePublisher());
 		List<Receipt> edits = [.. ids.Select(id => new Receipt(id, "After", new(2024, 2, 1), new Money(2)))];
 		Func<Task> save = update
 			? () => service.UpdateAsync(edits, CancellationToken.None)

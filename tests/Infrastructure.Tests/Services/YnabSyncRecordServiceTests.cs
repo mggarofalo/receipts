@@ -23,7 +23,7 @@ public class YnabSyncRecordServiceTests
 
 	public YnabSyncRecordServiceTests()
 	{
-		_service = new YnabSyncRecordService(_repositoryMock.Object, _publisherMock.Object);
+		_service = new YnabSyncRecordService(_repositoryMock.Object, _publisherMock.Object, TimeProvider.System);
 	}
 
 	[Fact]

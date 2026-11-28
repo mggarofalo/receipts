@@ -118,7 +118,7 @@ public class EmbeddingFingerprintEligibilityTests(PostgresFixture server) : Isol
 		NormalizedDescriptionService service = new(
 			new OptionsDbContextFactory(options),
 			new FixedEmbeddingService(),
-			new NormalizedDescriptionMapper());
+			new NormalizedDescriptionMapper(), new NullCommittedChangePublisher());
 
 		Task<Application.Models.NormalizedDescriptions.EmbeddingCoverage> read =
 			service.GetEmbeddingCoverageAsync(CancellationToken.None);

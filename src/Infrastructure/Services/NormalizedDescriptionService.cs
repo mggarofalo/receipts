@@ -25,16 +25,6 @@ public class NormalizedDescriptionService(
 	NormalizedDescriptionMapper mapper,
 	ICommittedChangePublisher committedChangePublisher) : INormalizedDescriptionService
 {
-	// Direct-construction overload for isolated tests and tools that have no connected clients.
-	// Dependency injection resolves the publisher-aware constructor in every configured host.
-	public NormalizedDescriptionService(
-		IDbContextFactory<ApplicationDbContext> contextFactory,
-		IEmbeddingService embeddingService,
-		NormalizedDescriptionMapper mapper)
-		: this(contextFactory, embeddingService, mapper, new NullCommittedChangePublisher())
-	{
-	}
-
 	public const string ReceiptItemNotFound = "Receipt item not found.";
 	private const string PostgreSQL = "Npgsql.EntityFrameworkCore.PostgreSQL";
 

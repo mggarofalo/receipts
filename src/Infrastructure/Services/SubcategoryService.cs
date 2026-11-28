@@ -105,10 +105,4 @@ public class SubcategoryService(ISubcategoryRepository repository, SubcategoryMa
 			throw new DuplicateEntityException("A subcategory with this name already exists in this category.", ex);
 		}
 	}
-
-	public async Task<SubcategoryUsage> GetUsageAsync(Guid categoryId, string subcategoryName, int receiptLimit, CancellationToken cancellationToken)
-	{
-		return await repository.GetUsageAsync(categoryId, subcategoryName, receiptLimit, cancellationToken);
-	}
-
 }
