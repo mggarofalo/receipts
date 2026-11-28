@@ -123,6 +123,15 @@ export default defineConfig([
           message:
             "Use a queryKeys entry from @/lib/query-invalidation instead of an inline query key.",
         },
+        {
+          // A queryFn that takes no context cannot forward TanStack's abort
+          // signal, so a cancelled or superseded query keeps its request alive.
+          // An unused `{ signal }` is caught by no-unused-vars.
+          selector:
+            "Property[key.name='queryFn'] > :matches(ArrowFunctionExpression, FunctionExpression)[params.length=0]",
+          message:
+            "Accept `{ signal }` in queryFn and pass it to the client call so cancellation reaches the request.",
+        },
       ],
     },
   },

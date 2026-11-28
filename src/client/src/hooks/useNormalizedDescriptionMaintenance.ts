@@ -9,9 +9,9 @@ import { getSessionVersion } from "@/lib/auth";
 export function useRequeuePendingPreview() {
   return useQuery({
     queryKey: queryKeys.requeuePreview,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
-        "/api/normalized-descriptions/requeue-pending/preview",
+        "/api/normalized-descriptions/requeue-pending/preview", { signal },
       );
       // Admin-gated: a bodiless 403 is normalised to `{ status: 403 }` by the
       // client middleware, so it throws instead of reading as "nothing to requeue".

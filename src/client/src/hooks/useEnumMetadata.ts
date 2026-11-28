@@ -18,8 +18,8 @@ function toLabelMap(pairs: EnumValuePair[]): Record<string, string> {
 export function useEnumMetadata() {
   const query = useQuery({
     queryKey: queryKeys.enumMetadata,
-    queryFn: async () => {
-      const { data, error } = await client.GET("/api/metadata/enums");
+    queryFn: async ({ signal }) => {
+      const { data, error } = await client.GET("/api/metadata/enums", { signal });
       if (error) throw error;
       return data as EnumMetadataResponse;
     },

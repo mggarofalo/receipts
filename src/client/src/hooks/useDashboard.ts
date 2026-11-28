@@ -25,8 +25,9 @@ export function useDashboardSummary(
       dateRange.endDate,
     ),
     placeholderData: keepPreviousData,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/dashboard/summary", {
+        signal,
         params: {
           query: {
             startDate: dateRange.startDate,
@@ -52,10 +53,11 @@ export function useDashboardSpendingOverTime(
       granularity,
     ),
     placeholderData: keepPreviousData,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
         "/api/dashboard/spending-over-time",
         {
+          signal,
           params: {
             query: {
               startDate: dateRange.startDate,
@@ -75,9 +77,9 @@ export function useDashboardEarliestReceiptYear() {
   return useQuery({
     queryKey: queryKeys.dashboardEarliestReceiptYear,
     staleTime: Infinity,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
-        "/api/dashboard/earliest-receipt-year",
+        "/api/dashboard/earliest-receipt-year", { signal },
       );
       if (error) throw error;
       return data;
@@ -131,10 +133,11 @@ export function useDashboardSpendingByStore(dateRange: DateRange) {
       dateRange.endDate,
     ),
     placeholderData: keepPreviousData,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
         "/api/dashboard/spending-by-store",
         {
+          signal,
           params: {
             query: {
               startDate: dateRange.startDate,
@@ -156,10 +159,11 @@ export function useDashboardSpendingByAccount(dateRange: DateRange) {
       dateRange.endDate,
     ),
     placeholderData: keepPreviousData,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
         "/api/dashboard/spending-by-account",
         {
+          signal,
           params: {
             query: {
               startDate: dateRange.startDate,

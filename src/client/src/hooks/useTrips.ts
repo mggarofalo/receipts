@@ -8,10 +8,10 @@ export function useTripByReceiptId(receiptId: string | null) {
     ...localErrorPolicy.query,
     queryKey: queryKeys.tripsForReceipt(receiptId),
     enabled: !!receiptId,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
         "/api/trips",
-        { ...localErrorPolicy.request, params: { query: { receiptId: receiptId! } } },
+        { ...localErrorPolicy.request, signal, params: { query: { receiptId: receiptId! } } },
       );
       if (error) throw error;
       return data;

@@ -36,7 +36,7 @@ describe("useReportsHealthSummary", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(mockData);
     expect(mockClient.GET).toHaveBeenCalledWith(
-      "/api/reports/health-summary",
+      "/api/reports/health-summary", { signal: expect.any(AbortSignal) },
     );
   });
 

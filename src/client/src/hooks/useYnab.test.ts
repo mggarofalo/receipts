@@ -1398,6 +1398,7 @@ describe("useYnab", () => {
     expect(result.current.statusMap.get("r2")).toBe("failed");
     expect(result.current.statusMap.get("r3")).toBe("notSynced");
     expect(client.GET).toHaveBeenCalledWith("/api/ynab/receipt-sync-statuses", {
+      signal: expect.any(AbortSignal),
       middleware: expect.any(Array),
       params: { query: { receiptIds: ["r1", "r2", "r3"] } },
     });
@@ -1631,6 +1632,7 @@ describe("useYnab", () => {
     expect(client.GET).toHaveBeenCalledWith(
       "/api/ynab/receipts/{receiptId}/split-comparison",
       {
+        signal: expect.any(AbortSignal),
         middleware: expect.any(Array),
         params: { path: { receiptId: "receipt-1" } },
       },
@@ -1661,6 +1663,7 @@ describe("useYnab", () => {
     expect(client.GET).toHaveBeenCalledWith(
       "/api/ynab/receipts/{receiptId}/split-comparison",
       {
+        signal: expect.any(AbortSignal),
         middleware: expect.any(Array),
         params: {
           path: { receiptId: "receipt-1" },

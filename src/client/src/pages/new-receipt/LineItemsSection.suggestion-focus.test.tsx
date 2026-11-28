@@ -119,8 +119,12 @@ async function prepare() {
       </TooltipProvider>
     </AppearanceProvider>,
   );
-  const user = userEvent.setup();
-  await user.click(screen.getByRole("combobox", { name: /^Category/ }));
+  const user = userEvent.setup({ delay: null });
+  // The picker stays disabled until the taxonomy loads; wait for it rather than
+  // relying on userEvent's per-action timer to give the request time.
+  const category = screen.getByRole("combobox", { name: /^Category/ });
+  await waitFor(() => expect(category).toBeEnabled());
+  await user.click(category);
   await chooseCategoryOption(user, "Food");
   const description = screen.getByPlaceholderText("Item description");
   await user.type(description, "Manual milk");

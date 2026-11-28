@@ -15,8 +15,9 @@ export function useEntityAuditHistory(
   const query = useQuery({
     queryKey: queryKeys.entityAudit(entityType, entityId, offset, limit, sortBy, sortDirection),
     enabled: !!entityType && !!entityId,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/audit", {
+        signal,
         params: {
           query: {
             entityType: entityType!,
@@ -63,8 +64,9 @@ export function useRecentAuditLogs(filters: AuditLogFilters = {}) {
 
   const query = useQuery({
     queryKey: queryKeys.recentAudit(offset, limit, sortBy, sortDirection, entityType, action, search, dateFrom, dateTo),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/audit/recent", {
+        signal,
         params: {
           query: {
             offset,

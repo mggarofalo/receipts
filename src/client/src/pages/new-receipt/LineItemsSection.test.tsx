@@ -219,7 +219,7 @@ describe("LineItemsSection", () => {
   });
 
   it("calls onChange when an item is removed", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onChange = vi.fn();
     const items: ReceiptLineItem[] = [
       {
@@ -299,7 +299,7 @@ describe("LineItemsSection", () => {
   });
 
   it("adds a new receipt line with four-decimal unit price", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderWithProviders(<LineItemsSection {...defaultProps} />);
     await user.type(
       screen.getByPlaceholderText("Item description"),
@@ -319,7 +319,7 @@ describe("LineItemsSection", () => {
   });
 
   it("displays subcent unit prices and preserves them through inline focus, blur and save", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const items: ReceiptLineItem[] = [
       {
         id: "precision",
@@ -360,7 +360,7 @@ describe("LineItemsSection", () => {
   });
 
   it("enters edit mode when edit button is clicked", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const items: ReceiptLineItem[] = [
       {
         id: "1",
@@ -382,7 +382,7 @@ describe("LineItemsSection", () => {
   });
 
   it("saves edited values and calls onChange", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onChange = vi.fn();
     const items: ReceiptLineItem[] = [
       {
@@ -409,7 +409,7 @@ describe("LineItemsSection", () => {
   });
 
   it("cancels editing without calling onChange", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onChange = vi.fn();
     const items: ReceiptLineItem[] = [
       {
@@ -436,7 +436,7 @@ describe("LineItemsSection", () => {
   });
 
   it("does not save when description is empty", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onChange = vi.fn();
     const items: ReceiptLineItem[] = [
       {
@@ -477,7 +477,7 @@ describe("LineItemsSection", () => {
     };
 
     it("keeps raw description selection while hiding legacy defaults and promotion", async () => {
-      const user = userEvent.setup();
+      const user = userEvent.setup({ delay: null });
       vi.mocked(useSimilarItems).mockReturnValue(
         mockQueryResult({ data: [historySuggestion], isFetching: false, isSuccess: true }),
       );
@@ -508,7 +508,7 @@ describe("LineItemsSection", () => {
 describe("line item draft normalization", () => {
   it("normalizes added descriptions and rejects whitespace-only descriptions", async () => {
     const onChange = vi.fn();
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderWithProviders(<LineItemsSection items={[]} onChange={onChange} />);
     await user.type(screen.getByPlaceholderText("Item description"), "   ");
     await user.click(screen.getByRole("button", { name: /add item/i }));
@@ -520,7 +520,7 @@ describe("line item draft normalization", () => {
 });
 
 it("normalizes equivalent add and edit drafts identically while preserving item identity", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const onChange = vi.fn();
   const { rerender } = renderWithProviders(
     <LineItemsSection items={[]} onChange={onChange} />,
@@ -548,7 +548,7 @@ it("normalizes equivalent add and edit drafts identically while preserving item 
 });
 
 it("retains an explicit nested category identity and operation while editing unrelated facts", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const onChange = vi.fn();
   const { rerender } = renderWithProviders(
     <LineItemsSection items={[]} onChange={onChange} />,
@@ -583,7 +583,7 @@ it("retains an explicit nested category identity and operation while editing unr
 });
 
 it("selects a product in the optional dialog while retaining the raw receipt description on the added line", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const onChange = vi.fn();
   renderWithProviders(
     <LineItemsSection items={[]} onChange={onChange} location="Market" />,
@@ -713,7 +713,7 @@ describe("envelope display", () => {
   });
 
   it("sets a row's envelope override from its menu", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onChange = vi.fn();
     renderWithProviders(<LineItemsSection items={items} onChange={onChange} />);
 
@@ -772,7 +772,7 @@ describe("envelope display", () => {
   });
 
   it("returns an overridden row to automatic", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onChange = vi.fn();
     renderWithProviders(<LineItemsSection items={items} onChange={onChange} />);
 
@@ -817,7 +817,7 @@ describe("item-code suggestion category", () => {
 
   it("fills an empty category with the suggested item type and saves its classification", async () => {
     suggest(suggestion("fruit"));
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onChange = vi.fn();
     renderWithProviders(<LineItemsSection items={[]} onChange={onChange} />);
     await pickSuggestion(user);
@@ -840,7 +840,7 @@ describe("item-code suggestion category", () => {
 
   it("keeps a category already chosen", async () => {
     suggest(suggestion("fruit"));
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onChange = vi.fn();
     renderWithProviders(<LineItemsSection items={[]} onChange={onChange} />);
     await user.click(categoryPicker());
@@ -856,7 +856,7 @@ describe("item-code suggestion category", () => {
 
   it("fills a category explicitly set to Unclassified", async () => {
     suggest(suggestion("fruit"));
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onChange = vi.fn();
     renderWithProviders(<LineItemsSection items={[]} onChange={onChange} />);
     await user.click(categoryPicker());
@@ -876,7 +876,7 @@ describe("item-code suggestion category", () => {
     ["names an item type the current tree does not hold", "retired"],
   ])("leaves the category empty when the suggestion %s", async (_, id) => {
     suggest(suggestion(id));
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderWithProviders(<LineItemsSection items={[]} onChange={vi.fn()} />);
     await pickSuggestion(user);
     expect(categoryPicker()).toHaveAttribute("title", "Choose category");

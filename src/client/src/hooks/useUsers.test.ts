@@ -59,6 +59,7 @@ describe("useUsers", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/users", {
+      signal: expect.any(AbortSignal),
       params: { query: { offset: 0, limit: 10 } },
     });
     expect(result.current.data).toEqual(mockUsers);

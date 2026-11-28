@@ -153,8 +153,9 @@ export function useDeletedTransactions(
       sortBy,
       sortDirection,
     ),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/transactions/deleted", {
+        signal,
         params: {
           query: {
             offset,

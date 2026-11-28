@@ -14,10 +14,11 @@ export function useItemDescriptions(params: ItemDescriptionsParams) {
     queryKey: queryKeys.itemDescriptionsReport(params.search, params.limit),
     enabled,
     placeholderData: keepPreviousData,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
         "/api/reports/item-descriptions",
         {
+          signal,
           params: {
             query: {
               search: params.search,
@@ -56,10 +57,11 @@ export function useItemCostOverTime(params: ItemCostOverTimeParams) {
     queryKey: queryKeys.itemCostOverTimeReport(params),
     enabled,
     placeholderData: keepPreviousData,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
         "/api/reports/item-cost-over-time",
         {
+          signal,
           params: {
             query: {
               description: params.description,

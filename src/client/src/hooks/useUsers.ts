@@ -17,8 +17,9 @@ export function useUsers(
   const query = useQuery({
     queryKey: queryKeys.userList(offset, limit, sortBy, sortDirection),
     enabled,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/users", {
+        signal,
         params: {
           query: {
             offset,

@@ -61,6 +61,7 @@ describe("useDuplicateDetectionReport", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(mockData);
     expect(mockClient.GET).toHaveBeenCalledWith("/api/reports/duplicates", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           matchOn: undefined,
@@ -92,6 +93,7 @@ describe("useDuplicateDetectionReport", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(mockClient.GET).toHaveBeenCalledWith("/api/reports/duplicates", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           matchOn: "dateAndTotal",
@@ -124,6 +126,7 @@ describe("useDuplicateDetectionReport", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(mockClient.GET).toHaveBeenCalledWith("/api/reports/duplicates", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           matchOn: "dateAndLocation",
@@ -162,6 +165,7 @@ describe("useDuplicateDetectionReport", () => {
 
     await waitFor(() => expect(mockClient.GET).toHaveBeenCalledTimes(2));
     expect(mockClient.GET).toHaveBeenLastCalledWith("/api/reports/duplicates", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           matchOn: "dateAndLocation",

@@ -25,8 +25,9 @@ export function useCards(
   const query = useQuery({
     queryKey: queryKeys.cardList(offset, limit, sortBy, sortDirection, isActive, search),
     enabled,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/cards", {
+        signal,
         params: {
           query: {
             offset,

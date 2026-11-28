@@ -117,10 +117,13 @@ describe("Category tree", () => {
     mockClient.GET.mockResolvedValue(success({ ...revision, nodes }));
     renderWithQueryClient(<Taxonomy />);
     await screen.findByRole("tree");
-    await userEvent.type(
+    // Path length is under test, not typing: one paste filters the 80-deep
+    // tree once instead of once per keystroke.
+    const user = userEvent.setup({ delay: null });
+    await user.click(
       screen.getByRole("textbox", { name: "Search category paths" }),
-      "Level79",
     );
+    await user.paste("Level79");
     expect(
       screen.getByRole("treeitem", {
         name: nodes.map((n) => n.name).join(" / "),

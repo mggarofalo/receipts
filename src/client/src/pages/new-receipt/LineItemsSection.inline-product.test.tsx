@@ -29,6 +29,9 @@ const product = {
   channels: ["lexical"],
 };
 const rawDescription = "MILK  1gal #42";
+// Tests paste the description: the lookup reads the settled value, and one
+// input event avoids a re-render per keystroke. Keyboard behaviour is tested
+// with explicit key presses after it.
 const requests: string[] = [];
 const server = setupServer(
   http.get("*/api/receipt-items/normalization-candidates", ({ request }) => {
@@ -59,9 +62,10 @@ async function prepare() {
   const view = renderWithQueryClient(
     <LineItemsSection items={[]} onChange={onChange} location="Fixture market" />,
   );
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const description = screen.getByPlaceholderText("Item description");
-  await user.type(description, rawDescription);
+  await user.click(description);
+  await user.paste(rawDescription);
   await waitFor(() => expect(screen.getByRole("option", { name: /Whole milk 1 gallon/ })).toHaveTextContent("Product"));
   const option = screen.getByRole("option", { name: /Whole milk 1 gallon/ });
   return { user, description, option, onChange, ...view };
@@ -107,7 +111,7 @@ it("announces actual item-code options while arrows move highlight and Enter sel
     { itemCode: "MILK-B", description: "Second milk", category: null, unitPrice: null, matchType: "global" },
   ], isFetching: false }));
   const onChange = vi.fn();
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   renderWithQueryClient(<LineItemsSection items={[]} onChange={onChange} location="Fixture market" />);
   const input = screen.getByPlaceholderText("e.g. MILK-GAL");
   await user.type(input, "MI");
@@ -131,9 +135,10 @@ it("deduplicates history matching the canonical name when the product uses a dif
     { ...product, displayLabel: "Organic dairy" },
   ])));
   vi.mocked(useSimilarItems).mockReturnValue(mockQueryResult({ data: [{ ...history, name: product.canonicalName }], isFetching: false }));
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   renderWithQueryClient(<LineItemsSection items={[]} onChange={vi.fn()} location="Fixture market" />);
-  await user.type(screen.getByPlaceholderText("Item description"), rawDescription);
+  await user.click(screen.getByPlaceholderText("Item description"));
+  await user.paste(rawDescription);
   expect(await screen.findByRole("option", { name: /Organic dairy/ })).toHaveTextContent("Product");
   expect(screen.queryByRole("option", { name: /Whole milk 1 gallon/ })).not.toBeInTheDocument();
 });
@@ -214,10 +219,11 @@ it("does not expose or bind candidates before server fingerprint evidence is rea
       excluded: false, candidates: [], total: 0, offset: 0, limit: 10 });
   }));
   const onChange = vi.fn();
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   renderWithQueryClient(<LineItemsSection items={[]} onChange={onChange} location="Fixture market" />);
   const description = screen.getByPlaceholderText("Item description");
-  await user.type(description, rawDescription);
+  await user.click(description);
+  await user.paste(rawDescription);
   await waitFor(() => expect(started).toBe(true));
   await waitFor(() => expect(requests.length).toBeGreaterThan(0));
   expect(screen.queryByRole("option", { name: /Whole milk 1 gallon/ })).not.toBeInTheDocument();
@@ -233,9 +239,10 @@ it("does not expose or bind candidates before server fingerprint evidence is rea
 it("keeps manual entry available when product preview fails", async () => {
   server.use(http.post("*/api/receipt-items/normalization-preview", () => HttpResponse.json({ detail: "Unavailable" }, { status: 503 })));
   const onChange = vi.fn();
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   renderWithQueryClient(<LineItemsSection items={[]} onChange={onChange} location="Fixture market" />);
-  await user.type(screen.getByPlaceholderText("Item description"), rawDescription);
+  await user.click(screen.getByPlaceholderText("Item description"));
+  await user.paste(rawDescription);
   await waitFor(() => expect(requests.length).toBeGreaterThan(0));
   expect(screen.queryByRole("option", { name: /Whole milk 1 gallon/ })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Add Item" }));
@@ -270,9 +277,10 @@ it("offers at most two semantic-only products inline, after products with specif
   });
   server.use(http.get("*/api/receipt-items/normalization-candidates", () =>
     HttpResponse.json([product, near(1), near(2), near(3)])));
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   renderWithQueryClient(<LineItemsSection items={[]} onChange={vi.fn()} location="Fixture market" />);
-  await user.type(screen.getByPlaceholderText("Item description"), rawDescription);
+  await user.click(screen.getByPlaceholderText("Item description"));
+  await user.paste(rawDescription);
 
   await screen.findByRole("option", { name: /Whole milk 1 gallon/ });
   expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([

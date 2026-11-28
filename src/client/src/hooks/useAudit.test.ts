@@ -48,6 +48,7 @@ describe("useEntityAuditHistory", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/audit", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           entityType: "Receipt",
@@ -94,6 +95,7 @@ describe("useRecentAuditLogs", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/audit/recent", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           offset: 0,
@@ -135,6 +137,7 @@ describe("useRecentAuditLogs", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/audit/recent", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           offset: 10,
@@ -172,6 +175,7 @@ describe("useRecentAuditLogs", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/audit/recent", {
+      signal: expect.any(AbortSignal),
       params: {
         query: expect.objectContaining({
           entityType: undefined,

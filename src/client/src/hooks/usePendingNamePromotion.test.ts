@@ -54,7 +54,7 @@ describe("usePendingNamePromotionPreview", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(previewBody);
     expect(mockClient.GET).toHaveBeenCalledWith(
-      "/api/normalized-descriptions/promotions/preview",
+      "/api/normalized-descriptions/promotions/preview", { signal: expect.any(AbortSignal) },
     );
   });
 
@@ -93,7 +93,7 @@ describe("usePendingNamePromotions", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(history);
     expect(mockClient.GET).toHaveBeenCalledWith(
-      "/api/normalized-descriptions/promotions",
+      "/api/normalized-descriptions/promotions", { signal: expect.any(AbortSignal) },
     );
   });
 });

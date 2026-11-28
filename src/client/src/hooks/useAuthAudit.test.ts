@@ -54,6 +54,7 @@ describe("useMyAuthAuditLog", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/auth/audit/me", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           offset: 0,
@@ -77,6 +78,7 @@ describe("useMyAuthAuditLog", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/auth/audit/me", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           offset: 10,
@@ -101,6 +103,7 @@ describe("useRecentAuthAuditLogs", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/auth/audit/recent", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           offset: 0,
@@ -123,6 +126,7 @@ describe("useRecentAuthAuditLogs", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/auth/audit/recent", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           offset: 5,
@@ -160,6 +164,7 @@ describe("useFailedAuthAttempts", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/auth/audit/failed", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           offset: 0,
@@ -182,6 +187,7 @@ describe("useFailedAuthAttempts", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/auth/audit/failed", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           offset: 100,
@@ -204,6 +210,7 @@ describe("useFailedAuthAttempts", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/auth/audit/failed", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           offset: 0,

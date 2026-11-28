@@ -42,6 +42,7 @@ describe("useItemDescriptions", () => {
     expect(mockClient.GET).toHaveBeenCalledWith(
       "/api/reports/item-descriptions",
       {
+        signal: expect.any(AbortSignal),
         params: {
           query: {
             search: "mi",
@@ -82,6 +83,7 @@ describe("useItemDescriptions", () => {
     expect(mockClient.GET).toHaveBeenCalledWith(
       "/api/reports/item-descriptions",
       {
+        signal: expect.any(AbortSignal),
         params: {
           query: {
             search: "da",
@@ -136,6 +138,7 @@ describe("useItemCostOverTime", () => {
     expect(mockClient.GET).toHaveBeenCalledWith(
       "/api/reports/item-cost-over-time",
       {
+        signal: expect.any(AbortSignal),
         params: {
           query: expect.objectContaining({
             categoryId: "22222222-2222-2222-2222-222222222222",
@@ -172,6 +175,7 @@ describe("useItemCostOverTime", () => {
     expect(mockClient.GET).toHaveBeenCalledWith(
       "/api/reports/item-cost-over-time",
       {
+        signal: expect.any(AbortSignal),
         params: {
           query: {
             description: "Milk",
@@ -216,6 +220,7 @@ describe("useItemCostOverTime", () => {
     expect(mockClient.GET).toHaveBeenCalledWith(
       "/api/reports/item-cost-over-time",
       {
+        signal: expect.any(AbortSignal),
         params: {
           query: {
             description: "Milk",
@@ -265,6 +270,7 @@ describe("useItemCostOverTime", () => {
     expect(mockClient.GET).toHaveBeenCalledWith(
       "/api/reports/item-cost-over-time",
       {
+        signal: expect.any(AbortSignal),
         params: {
           query: {
             description: undefined,

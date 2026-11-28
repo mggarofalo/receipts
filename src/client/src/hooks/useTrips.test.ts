@@ -45,7 +45,7 @@ describe("useTripByReceiptId", () => {
 
     expect(client.GET).toHaveBeenCalledWith(
       "/api/trips",
-      { middleware: expect.any(Array), params: { query: { receiptId: "r1" } } },
+      { signal: expect.any(AbortSignal), middleware: expect.any(Array), params: { query: { receiptId: "r1" } } },
     );
     expect(result.current.data).toEqual(mockTrip);
   });

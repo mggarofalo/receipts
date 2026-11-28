@@ -81,7 +81,7 @@ describe("useAcceptedDuplicates", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(acceptedGroupsResponse);
     expect(mockClient.GET).toHaveBeenCalledWith(
-      "/api/reports/duplicates/accepted",
+      "/api/reports/duplicates/accepted", { signal: expect.any(AbortSignal) },
     );
   });
 

@@ -25,8 +25,9 @@ export function useDuplicateDetectionReport(
   return useQuery({
     queryKey: queryKeys.duplicatesReport(params),
     placeholderData: keepPreviousData,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/reports/duplicates", {
+        signal,
         params: {
           query: {
             matchOn: params.matchOn,

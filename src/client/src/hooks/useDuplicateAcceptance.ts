@@ -19,9 +19,9 @@ function repairDuplicateAcceptance(queryClient: ReturnType<typeof useQueryClient
 export function useAcceptedDuplicates() {
   return useQuery({
     queryKey: queryKeys.acceptedDuplicates,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
-        "/api/reports/duplicates/accepted",
+        "/api/reports/duplicates/accepted", { signal },
       );
       if (error) throw error;
       return data;

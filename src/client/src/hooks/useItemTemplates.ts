@@ -73,8 +73,9 @@ export function useDeletedItemTemplates(
       sortBy,
       sortDirection,
     ),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/item-templates/deleted", {
+        signal,
         params: {
           query: {
             offset,

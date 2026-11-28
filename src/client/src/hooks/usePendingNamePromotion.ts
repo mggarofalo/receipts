@@ -14,9 +14,9 @@ function plural(count: number, one: string, many: string) {
 export function usePendingNamePromotionPreview() {
   return useQuery({
     queryKey: queryKeys.promotionPreview,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
-        "/api/normalized-descriptions/promotions/preview",
+        "/api/normalized-descriptions/promotions/preview", { signal },
       );
       // Admin-gated: a bodiless 403 must not read as "nothing to promote".
       if (error) throw error;
@@ -28,9 +28,9 @@ export function usePendingNamePromotionPreview() {
 export function usePendingNamePromotions() {
   return useQuery({
     queryKey: queryKeys.promotionHistory,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
-        "/api/normalized-descriptions/promotions",
+        "/api/normalized-descriptions/promotions", { signal },
       );
       if (error) throw error;
       return data;

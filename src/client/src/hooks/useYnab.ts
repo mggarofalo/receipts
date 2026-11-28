@@ -574,12 +574,13 @@ export function useYnabSplitComparison(
   return useQuery({
     ...localErrorPolicy.query,
     queryKey: queryKeys.ynabSplitComparisonFor(receiptId, categoryView),
-    queryFn: async (): Promise<ReceiptYnabSplitComparisonResponse> => {
+    queryFn: async ({ signal }): Promise<ReceiptYnabSplitComparisonResponse> => {
       if (!receiptId) throw new Error("Receipt ID is required");
       const { data, error } = await client.GET(
         "/api/ynab/receipts/{receiptId}/split-comparison",
         {
           ...localErrorPolicy.request,
+          signal,
           params: {
             path: { receiptId },
             ...(categoryView === "currentHierarchy"
@@ -753,10 +754,11 @@ export function useReceiptYnabSyncStatuses(
   const query = useQuery({
     ...localErrorPolicy.query,
     queryKey: queryKeys.ynabReceiptSyncStatusesFor(receiptIds),
-    queryFn: async (): Promise<ReceiptYnabSyncStatusListResponse> => {
+    queryFn: async ({ signal }): Promise<ReceiptYnabSyncStatusListResponse> => {
       if (receiptIds.length === 0) return { data: [] };
       const res = await client.GET("/api/ynab/receipt-sync-statuses", {
         ...localErrorPolicy.request,
+        signal,
         params: { query: { receiptIds } },
       });
       if ("error" in res) throw res.error;

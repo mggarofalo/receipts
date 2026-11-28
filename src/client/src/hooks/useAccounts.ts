@@ -28,8 +28,9 @@ export function useAccounts(
       search,
     ),
     enabled,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/accounts", {
+        signal,
         params: {
           query: {
             offset,

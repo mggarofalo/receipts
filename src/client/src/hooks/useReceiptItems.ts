@@ -29,8 +29,9 @@ export function useReceiptItems(
       trimmedQ,
     ),
     enabled,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/receipt-items", {
+        signal,
         params: {
           query: {
             offset,
@@ -75,8 +76,9 @@ export function useLinkedReceiptItems(
       limit,
     ),
     enabled: !!normalizedDescriptionId,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/receipt-items", {
+        signal,
         params: {
           query: {
             normalizedDescriptionId: normalizedDescriptionId!,
@@ -254,8 +256,9 @@ export function useDeletedReceiptItems(
       sortBy,
       sortDirection,
     ),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/receipt-items/deleted", {
+        signal,
         params: {
           query: {
             offset,

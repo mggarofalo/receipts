@@ -17,8 +17,8 @@ export interface CreateApiKeyInput {
 export function useApiKeys(userId: string | undefined) {
   return useQuery({
     queryKey: queryKeys.apiKeysFor(userId),
-    queryFn: async () => {
-      const { data, error } = await client.GET("/api/apikeys");
+    queryFn: async ({ signal }) => {
+      const { data, error } = await client.GET("/api/apikeys", { signal });
       if (error) throw error;
       return data ?? [];
     },

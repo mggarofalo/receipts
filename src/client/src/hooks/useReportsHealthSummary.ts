@@ -14,8 +14,8 @@ export function useReportsHealthSummary() {
     // navigation surface rather than a live monitor — a short freshness window
     // keeps repeat visits from refetching on every mount.
     staleTime: 60_000,
-    queryFn: async () => {
-      const { data, error } = await client.GET("/api/reports/health-summary");
+    queryFn: async ({ signal }) => {
+      const { data, error } = await client.GET("/api/reports/health-summary", { signal });
       if (error) throw error;
       return data;
     },

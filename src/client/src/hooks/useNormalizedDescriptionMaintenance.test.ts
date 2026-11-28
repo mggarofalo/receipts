@@ -46,7 +46,7 @@ describe("useRequeuePendingPreview", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(previewBody);
     expect(mockClient.GET).toHaveBeenCalledWith(
-      "/api/normalized-descriptions/requeue-pending/preview",
+      "/api/normalized-descriptions/requeue-pending/preview", { signal: expect.any(AbortSignal) },
     );
   });
 

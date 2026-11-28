@@ -64,7 +64,7 @@ describe("useEnumMetadata", () => {
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    expect(client.GET).toHaveBeenCalledWith("/api/metadata/enums");
+    expect(client.GET).toHaveBeenCalledWith("/api/metadata/enums", { signal: expect.any(AbortSignal) });
     expect(result.current.adjustmentTypes).toEqual(mockResponse.adjustmentTypes);
     expect(result.current.authEventTypes).toEqual(mockResponse.authEventTypes);
     expect(result.current.auditActions).toEqual(mockResponse.auditActions);

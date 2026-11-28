@@ -92,6 +92,7 @@ describe("useReceipts", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(receipts);
     expect(client.GET).toHaveBeenCalledWith("/api/receipts", {
+      signal: expect.any(AbortSignal),
       params: { query: { offset: 0, limit: 50 } },
     });
   });
@@ -186,6 +187,7 @@ describe("useReceipts", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(deleted);
     expect(client.GET).toHaveBeenCalledWith("/api/receipts/deleted", {
+      signal: expect.any(AbortSignal),
       params: { query: { offset: 0, limit: 50 } },
     });
   });
@@ -410,6 +412,7 @@ describe("useReceipts", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(client.GET).toHaveBeenCalledWith("/api/receipts", {
+      signal: expect.any(AbortSignal),
       params: { query: { offset: 0, limit: 50, sortBy: "location", sortDirection: "desc" } },
     });
   });
@@ -423,6 +426,7 @@ describe("useReceipts", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(client.GET).toHaveBeenCalledWith("/api/receipts", {
+      signal: expect.any(AbortSignal),
       params: { query: { offset: 0, limit: 50, q: "Walmart" } },
     });
   });
@@ -451,6 +455,7 @@ describe("useReceipts", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(client.GET).toHaveBeenCalledWith("/api/receipts", {
+      signal: expect.any(AbortSignal),
       params: { query: { offset: 0, limit: 50, location: "  Target  " } },
     });
   });

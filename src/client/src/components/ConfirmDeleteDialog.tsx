@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -30,12 +31,19 @@ export function ConfirmDeleteDialog({
   isPending,
   onConfirm,
 }: ConfirmDeleteDialogProps) {
+  // Keep the text the person was asked to confirm. Callers build it from a live
+  // selection they clear on confirm, so during the close animation it would
+  // otherwise read "delete 0 item(s)". Only an open dialog takes new text.
+  const [shownDescription, setShownDescription] = useState(description);
+  if (open && description !== shownDescription) {
+    setShownDescription(description);
+  }
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
+          <AlertDialogDescription>{shownDescription}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>

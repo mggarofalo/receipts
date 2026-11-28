@@ -30,6 +30,29 @@ describe("useApiKeys", () => {
     expect(result.current.data).toEqual([]);
     expect(cache.getQueryData(queryKeys.apiKeysFor("user-1"))).toEqual([]);
   });
+
+  it("aborts the in-flight request when the query is cancelled", async () => {
+    let requestSignal: AbortSignal | undefined;
+    mockClient.GET.mockImplementation(
+      (_path: string, init?: { signal?: AbortSignal }) => {
+        requestSignal = init?.signal;
+        // Like fetch: stay pending until the signal aborts, then reject.
+        return new Promise((_, reject) => {
+          requestSignal?.addEventListener("abort", () =>
+            reject(requestSignal?.reason),
+          );
+        });
+      },
+    );
+    const { unmount } = renderHook(() => useApiKeys("user-1"), { wrapper });
+    await waitFor(() => expect(requestSignal).toBeDefined());
+    expect(requestSignal?.aborted).toBe(false);
+
+    await cache.cancelQueries({ queryKey: queryKeys.apiKeysFor("user-1") });
+
+    expect(requestSignal?.aborted).toBe(true);
+    unmount();
+  });
 });
 
 describe("useCreateApiKey", () => {

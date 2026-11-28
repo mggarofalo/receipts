@@ -14,8 +14,9 @@ export function useMyAuthAuditLog(
   const { user } = useAuth();
   const query = useQuery({
     queryKey: queryKeys.myAuthAudit(user?.userId, offset, limit, sortBy, sortDirection),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/auth/audit/me", {
+        signal,
         params: {
           query: {
             offset,
@@ -44,8 +45,9 @@ export function useRecentAuthAuditLogs(
   const query = useQuery({
     queryKey: queryKeys.recentAuthAudit(offset, limit, sortBy, sortDirection),
     enabled,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/auth/audit/recent", {
+        signal,
         params: {
           query: {
             offset,
@@ -74,8 +76,9 @@ export function useFailedAuthAttempts(
   const query = useQuery({
     queryKey: queryKeys.failedAuthAttempts(offset, limit, sortBy, sortDirection),
     enabled,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/auth/audit/failed", {
+        signal,
         params: {
           query: {
             offset,

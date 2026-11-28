@@ -42,8 +42,9 @@ export function useReceipts(
   const query = useQuery({
     queryKey: queryKeys.receiptList(offset, limit, sortBy, sortDirection, accountId, cardId, trimmedQ, exactLocation),
     enabled,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/receipts", {
+        signal,
         params: {
           query: {
             offset,
@@ -166,8 +167,9 @@ export function useDeleteReceipts() {
 export function useDeletedReceipts(offset = 0, limit = 50, sortBy?: string | null, sortDirection?: string | null) {
   const query = useQuery({
     queryKey: queryKeys.deletedReceipts(offset, limit, sortBy, sortDirection),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/receipts/deleted", {
+        signal,
         params: { query: { offset, limit, sortBy: sortBy ?? undefined, sortDirection: (sortDirection ?? undefined) as "asc" | "desc" | undefined } },
       });
       if (error) throw error;

@@ -64,6 +64,7 @@ describe("useCards", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(cards);
     expect(client.GET).toHaveBeenCalledWith("/api/cards", {
+      signal: expect.any(AbortSignal),
       params: { query: { offset: 0, limit: 50 } },
     });
   });
@@ -83,6 +84,7 @@ describe("useCards", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(client.GET).toHaveBeenCalledWith("/api/cards", {
+      signal: expect.any(AbortSignal),
       params: { query: { offset: 0, limit: 50, isActive: true } },
     });
   });
@@ -102,6 +104,7 @@ describe("useCards", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(client.GET).toHaveBeenCalledWith("/api/cards", {
+      signal: expect.any(AbortSignal),
       params: { query: { offset: 0, limit: 50 } },
     });
   });
@@ -116,11 +119,13 @@ describe("useCards", () => {
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(client.GET).toHaveBeenLastCalledWith("/api/cards", {
+      signal: expect.any(AbortSignal),
       params: { query: { offset: 0, limit: 50, q: "visa" } },
     });
     rerender({ q: "mastercard" });
     await waitFor(() => expect(client.GET).toHaveBeenCalledTimes(2));
     expect(client.GET).toHaveBeenLastCalledWith("/api/cards", {
+      signal: expect.any(AbortSignal),
       params: { query: { offset: 0, limit: 50, q: "mastercard" } },
     });
   });
