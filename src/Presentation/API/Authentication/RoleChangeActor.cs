@@ -11,7 +11,7 @@ internal static class RoleChangeActor
 	{
 		ClaimsIdentity[] identities = principal.Identities.Where(identity => identity.IsAuthenticated).ToArray();
 		string[] subjects = identities
-			.Select(identity => identity.FindFirst(ClaimTypes.NameIdentifier)?.Value)
+			.Select(identity => identity.FindUserId())
 			.Where(subject => !string.IsNullOrEmpty(subject))
 			.Cast<string>()
 			.Distinct(StringComparer.Ordinal)
@@ -24,7 +24,7 @@ internal static class RoleChangeActor
 		}
 
 		return identities.Any(identity =>
-			identity.FindFirst(ClaimTypes.NameIdentifier)?.Value == subjects[0] &&
+			identity.FindUserId() == subjects[0] &&
 			identity.HasClaim(identity.RoleClaimType, AppRoles.Admin)) ? subjects[0] : null;
 	}
 }

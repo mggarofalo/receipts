@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Common;
 using Infrastructure.Entities;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -25,7 +24,7 @@ public static class JwtSecurityStampValidator
 		UserManager<ApplicationUser> userManager = context.HttpContext.RequestServices
 			.GetRequiredService<UserManager<ApplicationUser>>();
 
-		string? userId = context.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+		string? userId = context.Principal.FindUserId();
 		string? tokenStamp = context.Principal?.FindFirst(AuthClaimTypes.SecurityStamp)?.Value;
 
 		SecurityStampRevalidationResult result = await EvaluateAsync(userManager, userId, tokenStamp);

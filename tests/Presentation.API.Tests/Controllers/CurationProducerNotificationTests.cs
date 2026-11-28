@@ -47,6 +47,7 @@ public class CurationProducerNotificationTests
 	{
 		ServiceCollection services = new();
 		services.AddSingleton(_mediator.Object);
+		services.AddSingleton(TimeProvider.System);
 		services.AddSingleton(_notifier.Object);
 		using ServiceProvider provider = services.BuildServiceProvider();
 		// DI activation lets this regression compile against both the old constructor

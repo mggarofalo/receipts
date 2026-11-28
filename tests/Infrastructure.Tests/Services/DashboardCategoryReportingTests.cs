@@ -53,7 +53,7 @@ public class DashboardCategoryReportingTests
 		db.ReceiptItems.Add(ReceiptItemEntityGenerator.Generate(outside.Id));
 		db.ReceiptItems.Add(ReceiptItemEntityGenerator.Generate(trashed.Id));
 		await db.SaveChangesAsync();
-		DashboardService service = new(factory);
+		DashboardService service = new(factory, TimeProvider.System);
 		var actual = await service.GetSpendingByCategoryAsync(receipt.Date, receipt.Date, 2, CancellationToken.None);
 		actual.Items.Should().HaveCount(2);
 		actual.Items[0].Amount.Should().Be(30.3702m);
@@ -69,7 +69,7 @@ public class DashboardCategoryReportingTests
 	public async Task Report_RejectsUnknownCapturedRevision()
 	{
 		var factory = DbContextHelpers.CreateInMemoryContextFactory();
-		DashboardService service = new(factory);
+		DashboardService service = new(factory, TimeProvider.System);
 		Func<Task> action = () => service.GetSpendingByCategoryAsync(new(2020, 1, 1), new(2020, 12, 31), 10,
 			CancellationToken.None, new(CategoryReportView.CurrentHierarchy, CapturedCurrentRevisionId: Guid.NewGuid()));
 		await action.Should().ThrowAsync<ArgumentException>().WithParameterName("capturedCurrentRevisionId");
@@ -99,7 +99,7 @@ public class DashboardCategoryReportingTests
 		Assign(db, AddItem(db, receipt.Id, "Legacy favourite"), revision, null);
 		await db.SaveChangesAsync();
 
-		var summary = await new DashboardService(factory).GetSummaryAsync(receipt.Date, receipt.Date, CategoryReportView.CurrentHierarchy, CancellationToken.None);
+		var summary = await new DashboardService(factory, TimeProvider.System).GetSummaryAsync(receipt.Date, receipt.Date, CategoryReportView.CurrentHierarchy, CancellationToken.None);
 
 		summary.MostUsedCategory.Should().Be(new NameCountResult("Food", 3));
 	}
@@ -123,7 +123,7 @@ public class DashboardCategoryReportingTests
 		Assign(db, AddItem(db, tied.Id, "Beta"), revision, alpha);
 		AddItem(db, untyped.Id, "Groceries");
 		await db.SaveChangesAsync();
-		DashboardService service = new(factory);
+		DashboardService service = new(factory, TimeProvider.System);
 
 		var tie = await service.GetSummaryAsync(tied.Date, tied.Date, CategoryReportView.CurrentHierarchy, CancellationToken.None);
 		var none = await service.GetSummaryAsync(untyped.Date, untyped.Date, CategoryReportView.CurrentHierarchy, CancellationToken.None);
@@ -157,7 +157,7 @@ public class DashboardCategoryReportingTests
 			Assign(db, AddItem(db, receipt.Id, "Legacy"), recorded, category);
 		}
 		await db.SaveChangesAsync();
-		DashboardService service = new(factory);
+		DashboardService service = new(factory, TimeProvider.System);
 
 		var asClassified = await service.GetSummaryAsync(receipt.Date, receipt.Date, CategoryReportView.AsClassified, CancellationToken.None);
 		var currentHierarchy = await service.GetSummaryAsync(receipt.Date, receipt.Date, CategoryReportView.CurrentHierarchy, CancellationToken.None);

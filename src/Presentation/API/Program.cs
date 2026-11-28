@@ -1,5 +1,6 @@
 using System.Net;
 using System.Security.Claims;
+using API.Authentication;
 using API.Configuration;
 using API.Hubs;
 using API.Middleware;
@@ -117,7 +118,7 @@ app.Use(async (context, next) =>
 		{
 			scope.User = new SentryUser
 			{
-				Id = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value,
+				Id = context.User.FindUserId(),
 				Email = context.User.FindFirst(ClaimTypes.Email)?.Value,
 			};
 		});

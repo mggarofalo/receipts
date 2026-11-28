@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using API.Authentication;
 using API.Generated.Dtos;
 using Application.Interfaces.Services;
 using Asp.Versioning;
@@ -163,7 +164,7 @@ public class AuthController(
 	[EndpointSummary("Logout and invalidate refresh token")]
 	public async Task<Results<NoContent, UnauthorizedHttpResult>> Logout()
 	{
-		string? userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+		string? userId = User.FindUserId();
 		if (userId is null)
 		{
 			return TypedResults.Unauthorized();
@@ -178,7 +179,7 @@ public class AuthController(
 			return TypedResults.NoContent();
 		}
 
-		string? sessionUserId = sessionIdentity.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+		string? sessionUserId = sessionIdentity.FindUserId();
 		string? familyClaim = sessionIdentity.FindFirst(AuthClaimTypes.RefreshSessionId)?.Value;
 		Guid? familyId = null;
 		if (sessionUserId is null || (familyClaim is not null && !Guid.TryParse(familyClaim, out _)))
@@ -206,7 +207,7 @@ public class AuthController(
 	[ProducesResponseType<OAuthErrorResponse>(StatusCodes.Status400BadRequest)]
 	public async Task<Results<Ok<TokenResponse>, JsonHttpResult<OAuthErrorResponse>, UnauthorizedHttpResult>> ChangePassword([FromBody] ChangePasswordRequest request)
 	{
-		string? userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+		string? userId = User.FindUserId();
 		if (userId is null)
 		{
 			return TypedResults.Unauthorized();

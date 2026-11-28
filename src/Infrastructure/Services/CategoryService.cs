@@ -3,10 +3,10 @@ using Application.Interfaces.Services;
 using Application.Models;
 using Domain.Core;
 using Infrastructure.Entities.Core;
+using Infrastructure.Extensions;
 using Infrastructure.Interfaces.Repositories;
 using Infrastructure.Mapping;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace Infrastructure.Services;
 
@@ -20,7 +20,7 @@ public class CategoryService(ICategoryRepository repository, CategoryMapper mapp
 			List<CategoryEntity> createdCategoryEntities = await repository.CreateAsync(categoryEntities, cancellationToken);
 			return [.. createdCategoryEntities.Select(mapper.ToDomain)];
 		}
-		catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+		catch (DbUpdateException ex) when (ex.IsUniqueViolation())
 		{
 			throw new DuplicateEntityException("A category with this name already exists.", ex);
 		}
@@ -82,7 +82,7 @@ public class CategoryService(ICategoryRepository repository, CategoryMapper mapp
 		{
 			return await repository.RestoreAsync(id, cancellationToken);
 		}
-		catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+		catch (DbUpdateException ex) when (ex.IsUniqueViolation())
 		{
 			// Lost a race: an active row with the same name appeared between the pre-check and
 			// SaveChanges. Still map to 409 rather than letting a 500 escape.

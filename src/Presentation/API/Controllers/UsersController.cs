@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using API.Authentication;
 using API.Generated.Dtos;
 using Application.Interfaces.Services;
@@ -161,7 +160,7 @@ public class UsersController(
 	[EndpointSummary("Deactivate a user (admin only)")]
 	public async Task<Results<NoContent, BadRequestProblem, NotFound>> DeactivateUser(string userId)
 	{
-		string? currentUserId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+		string? currentUserId = User.FindUserId();
 		if (userId == currentUserId)
 		{
 			return ApiProblem.BadRequest("Cannot deactivate your own account.");

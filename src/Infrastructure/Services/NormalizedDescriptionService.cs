@@ -10,6 +10,7 @@ using Domain.NormalizedDescriptions;
 using Infrastructure.Configurations;
 using Infrastructure.Entities.Audit;
 using Infrastructure.Entities.Core;
+using Infrastructure.Extensions;
 using Infrastructure.Mapping;
 using Infrastructure.Utilities;
 using Microsoft.EntityFrameworkCore;
@@ -485,8 +486,7 @@ public class NormalizedDescriptionService(
 			{
 				await context.SaveChangesAsync(cancellationToken);
 			}
-			catch (DbUpdateException exception) when (exception.InnerException is Npgsql.PostgresException
-			{ SqlState: Npgsql.PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_NormalizedDescriptions_CanonicalName_Lower" })
+			catch (DbUpdateException exception) when (exception.IsUniqueViolation("IX_NormalizedDescriptions_CanonicalName_Lower"))
 			{
 				// SaveChanges rolled back its savepoint and detached unsuccessful automatic audits.
 				// Reuse only the exact active winner; never retry the insert or commit a partial split.

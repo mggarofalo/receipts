@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using API.Authentication;
 using API.Generated.Dtos;
 using API.Http;
 using API.Mapping.Core;
@@ -49,7 +49,7 @@ public class ReceiptItemsController(IMediator mediator, ReceiptItemMapper mapper
 		[FromServices] Application.Normalization.IReceiptNormalizationCandidates candidates,
 		string location, string description, string? itemCode = null, CancellationToken cancellationToken = default)
 	{
-		var result = await candidates.GetCandidatesAsync(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty,
+		var result = await candidates.GetCandidatesAsync(User.ActorId(),
 			new(location, description, itemCode), cancellationToken);
 		return TypedResults.Ok(result.Select(candidate => new ReceiptNormalizationSuggestionResponse
 		{

@@ -8,6 +8,7 @@ using FluentAssertions;
 using Mediator;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Moq;
+using Presentation.API.Tests.Fixtures;
 
 namespace Presentation.API.Tests.Controllers.Aggregates;
 
@@ -19,7 +20,7 @@ public class DashboardControllerTests
 	public DashboardControllerTests()
 	{
 		_mediatorMock = new Mock<IMediator>();
-		_controller = new DashboardController(_mediatorMock.Object);
+		_controller = new DashboardController(_mediatorMock.Object, LocalDateTestClock.Create());
 	}
 
 	#region GetDashboardSummary
@@ -62,7 +63,7 @@ public class DashboardControllerTests
 	public async Task GetDashboardSummary_UsesDefaultDates_WhenNullDatesProvided()
 	{
 		// Arrange
-		DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+		DateOnly today = LocalDateTestClock.LocalToday;
 		DateOnly expectedStart = DateOnly.MinValue;
 
 		DashboardSummaryResult summaryResult = new(
@@ -549,7 +550,7 @@ public class DashboardControllerTests
 	public async Task GetSpendingByAccount_UsesDefaultDates_WhenNullDatesProvided()
 	{
 		// Arrange
-		DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+		DateOnly today = LocalDateTestClock.LocalToday;
 		DateOnly expectedStart = DateOnly.MinValue;
 
 		SpendingByAccountResult accountResult = new([]);
@@ -646,7 +647,7 @@ public class DashboardControllerTests
 	public async Task GetSpendingByStore_UsesDefaultDates_WhenNullDatesProvided()
 	{
 		// Arrange
-		DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+		DateOnly today = LocalDateTestClock.LocalToday;
 		DateOnly expectedStart = DateOnly.MinValue;
 
 		SpendingByStoreResult storeResult = new([]);

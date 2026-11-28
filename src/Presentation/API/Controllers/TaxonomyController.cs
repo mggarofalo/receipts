@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using API.Authentication;
 using API.Generated.Dtos;
 using API.Http;
@@ -43,7 +42,7 @@ public sealed class TaxonomyController(ITaxonomyService service) : ControllerBas
 		{ return ApiProblem.BadRequest("Changes must contain non-null taxonomy changes."); }
 		try
 		{
-			TaxonomyRevision revision = await service.ChangeAsync(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "",
+			TaxonomyRevision revision = await service.ChangeAsync(User.ActorId(),
 				new(request.ExpectedRevisionId, request.OperationId, request.Reason, request.Changes.Select(change =>
 					new TaxonomyEdit(change.Kind.ToString().ToLowerInvariant(), change.CategoryId, change.ParentId, change.Name, change.Definition)).ToArray()), cancellationToken);
 			return TypedResults.Ok(Map(revision));

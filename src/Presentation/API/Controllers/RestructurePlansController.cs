@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using API.Authentication;
 using API.Http;
 using Application.Taxonomy;
@@ -38,7 +37,7 @@ public sealed class RestructurePlansController(IRestructurePlanService service) 
 		[FromBody] RestructureBeginBody body, CancellationToken ct) => Run(async () =>
 		body.ApplicationId == Guid.Empty || body.Plan is null
 			? ApiProblem.BadRequest("An application ID and a restructure plan are required.")
-			: TypedResults.Ok(await service.BeginAsync(Actor(), body.ApplicationId, body.Plan, ct)));
+			: TypedResults.Ok(await service.BeginAsync(User.ActorId(), body.ApplicationId, body.Plan, ct)));
 
 	[HttpGet]
 	[ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -74,12 +73,12 @@ public sealed class RestructurePlansController(IRestructurePlanService service) 
 		Guid id, [FromBody] RestructureChunkBody body, CancellationToken ct) => Run(async () =>
 		body.Limit is < 1 or > MaximumChunk
 			? ApiProblem.BadRequest("Use a chunk limit of 1 to 100.")
-			: TypedResults.Ok(await service.ApplyChunkAsync(Actor(), id, body.Limit, ct)));
+			: TypedResults.Ok(await service.ApplyChunkAsync(User.ActorId(), id, body.Limit, ct)));
 
 	[HttpPost("{id:guid}/cancel")]
 	[EndpointSummary("Stop reassigning purchases; reassigned purchases stay until undone")]
 	public Task<Results<Ok<RestructureApplicationSummary>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> Cancel(
-		Guid id, CancellationToken ct) => Run(async () => TypedResults.Ok(await service.CancelAsync(Actor(), id, ct)));
+		Guid id, CancellationToken ct) => Run(async () => TypedResults.Ok(await service.CancelAsync(User.ActorId(), id, ct)));
 
 	[HttpPost("{id:guid}/undo")]
 	[EndpointSummary("Undo a restructure: categories first, then the next chunk of purchases")]
@@ -87,9 +86,8 @@ public sealed class RestructurePlansController(IRestructurePlanService service) 
 		Guid id, [FromBody] RestructureChunkBody body, CancellationToken ct) => Run(async () =>
 		body.Limit is < 1 or > MaximumChunk
 			? ApiProblem.BadRequest("Use a chunk limit of 1 to 100.")
-			: TypedResults.Ok(await service.UndoChunkAsync(Actor(), id, body.Limit, ct)));
+			: TypedResults.Ok(await service.UndoChunkAsync(User.ActorId(), id, body.Limit, ct)));
 
-	private string Actor() => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
 
 	private static async Task<Results<Ok<RestructureApplicationSummary>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> Run(
 		Func<Task<Results<Ok<RestructureApplicationSummary>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>>> action)

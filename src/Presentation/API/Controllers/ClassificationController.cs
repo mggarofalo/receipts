@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using API.Authentication;
 using API.Generated.Dtos;
 using API.Http;
 using Application.Taxonomy;
@@ -23,7 +23,7 @@ public sealed class ClassificationController(IClassificationService service) : C
 	{
 		try
 		{
-			PurchaseClassification result = await service.AssignAsync(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "", id,
+			PurchaseClassification result = await service.AssignAsync(User.ActorId(), id,
 				new(request.CategoryId, request.TaxonomyRevisionId, request.ExpectedAssignmentId, request.OperationId, request.Reason), cancellationToken);
 			return TypedResults.Ok(Map(result));
 		}

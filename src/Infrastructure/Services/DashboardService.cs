@@ -1,12 +1,13 @@
 using Application.Interfaces.Services;
 using Application.Models.Dashboard;
 using Application.Models.Reports;
+using Common;
 using Infrastructure.Entities.Core;
 using Microsoft.EntityFrameworkCore;
 
 namespace Infrastructure.Services;
 
-public class DashboardService(IDbContextFactory<ApplicationDbContext> contextFactory) : IDashboardService
+public class DashboardService(IDbContextFactory<ApplicationDbContext> contextFactory, TimeProvider timeProvider) : IDashboardService
 {
 	public async Task<DashboardSummaryResult> GetSummaryAsync(DateOnly startDate, DateOnly endDate, CategoryReportView view, CancellationToken cancellationToken)
 	{
@@ -246,6 +247,6 @@ public class DashboardService(IDbContextFactory<ApplicationDbContext> contextFac
 			.Select(r => (DateOnly?)r.Date)
 			.FirstOrDefaultAsync(cancellationToken);
 
-		return earliestDate?.Year ?? DateTime.Today.Year;
+		return earliestDate?.Year ?? timeProvider.LocalToday().Year;
 	}
 }

@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using API.Authentication;
 using API.Http;
 using Application.Classification;
@@ -59,7 +58,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 			bool autoApply = request.AutoApply ?? (await settingsStore.GetAsync(ct)).AutoApply;
 			var proposed = new CategoryAssistanceSettings(request.Enabled, request.Provider, request.Model,
 				request.DailyLimit, request.PendingLimit, request.ExpectedRevision, autoApply);
-			var saved = await settingsStore.UpdateAsync(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "",
+			var saved = await settingsStore.UpdateAsync(User.ActorId(),
 				request.ExpectedRevision, proposed, ct);
 			return TypedResults.Ok(saved);
 		}
@@ -92,7 +91,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 			return TypedResults.Ok(new CategoryAssistanceSuggestionPage(0, offset, limit, []));
 		}
 
-		var actor = User?.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+		var actor = User.ActorId();
 		return TypedResults.Ok(await readStore.ListSuggestionsAsync(actor, review, offset, limit, ct));
 	}
 
@@ -115,7 +114,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 			return ApiProblem.NotFound("Suggestion does not exist.");
 		}
 
-		var actor = User?.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+		var actor = User.ActorId();
 		var suggestion = await readStore.GetSuggestionAsync(actor, attemptId, ct);
 		return suggestion is null
 				? ApiProblem.NotFound("Suggestion does not exist.")
@@ -131,7 +130,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 		try
 		{
 			return TypedResults.Ok(await decisionStore.ListEligibleItemsAsync(
-			User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "", attemptId, offset, limit, ct));
+			User.ActorId(), attemptId, offset, limit, ct));
 		}
 		catch (TaxonomyException error) { return error.Status == 404 ? ApiProblem.NotFound(error) : ApiProblem.BadRequest(error); }
 	}
@@ -144,7 +143,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 		try
 		{
 			return TypedResults.Ok(await reviewPreferenceStore.ListSavedAsync(
-				User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "", offset, limit, ct));
+				User.ActorId(), offset, limit, ct));
 		}
 		catch (TaxonomyException error)
 		{
@@ -161,7 +160,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 		try
 		{
 			return TypedResults.Ok(await reviewPreferenceStore.UpdateSavedAsync(
-				User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "", attemptId, request, ct));
+				User.ActorId(), attemptId, request, ct));
 		}
 		catch (TaxonomyException error) { return ReviewError(error); }
 	}
@@ -174,7 +173,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 		try
 		{
 			return TypedResults.Ok(await reviewPreferenceStore.GetAsync(
-			User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "", attemptId, ct));
+			User.ActorId(), attemptId, ct));
 		}
 		catch (TaxonomyException error) { return ReviewError(error); }
 	}
@@ -188,7 +187,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 		try
 		{
 			return TypedResults.Ok(await reviewPreferenceStore.UpdateAsync(
-			User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "", attemptId, request, ct));
+			User.ActorId(), attemptId, request, ct));
 		}
 		catch (TaxonomyException error) { return ReviewError(error); }
 	}
@@ -211,7 +210,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 		try
 		{
 			return TypedResults.Ok(await decisionStore.AcceptAsync(
-			User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "", attemptId, request, ct));
+			User.ActorId(), attemptId, request, ct));
 		}
 		catch (TaxonomyException error) { return DecisionError(error); }
 	}
@@ -225,7 +224,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 		try
 		{
 			return TypedResults.Ok(await decisionStore.DismissAsync(
-			User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "", attemptId, request.OperationId, ct));
+			User.ActorId(), attemptId, request.OperationId, ct));
 		}
 		catch (TaxonomyException error) { return DecisionError(error); }
 	}

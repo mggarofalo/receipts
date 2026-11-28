@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using API.Authentication;
 using API.Generated.Dtos;
 using API.Http;
@@ -21,27 +20,26 @@ namespace API.Controllers;
 [Authorize(Policy = AuthPolicies.RequireAdmin)]
 public class NormalizationAiController(INormalizationAiService service) : ControllerBase
 {
-	private string Actor => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
 
 	[HttpGet("connection")]
 	[EndpointSummary("Get ChatGPT credential and model status")]
 	public Task<Results<Ok<NormalizationAiConnectionResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem, ServiceUnavailableProblem>> GetConnection(CancellationToken cancellationToken) =>
-		Execute(async () => { NormalizationAiConnection value = await service.GetConnectionAsync(Actor, cancellationToken); return new NormalizationAiConnectionResponse { Busy = value.Busy, Configured = value.Configured, IsOwner = value.IsOwner, CredentialsPresent = value.CredentialsPresent, Generation = value.Generation, Models = value.Models.ToList() }; });
+		Execute(async () => { NormalizationAiConnection value = await service.GetConnectionAsync(User.ActorId(), cancellationToken); return new NormalizationAiConnectionResponse { Busy = value.Busy, Configured = value.Configured, IsOwner = value.IsOwner, CredentialsPresent = value.CredentialsPresent, Generation = value.Generation, Models = value.Models.ToList() }; });
 
 	[HttpGet("runs")]
 	[EndpointSummary("List recent normalization runs")]
 	public Task<Results<Ok<List<NormalizationAiRunResponse>>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem, ServiceUnavailableProblem>> ListRuns(CancellationToken cancellationToken) =>
-		Execute(async () => (await service.ListRunsAsync(Actor, cancellationToken)).Select(Map).ToList());
+		Execute(async () => (await service.ListRunsAsync(User.ActorId(), cancellationToken)).Select(Map).ToList());
 
 	[HttpGet("runs/{id:guid}")]
 	[EndpointSummary("Get a resumable normalization run")]
 	public Task<Results<Ok<NormalizationAiRunResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem, ServiceUnavailableProblem>> GetRun(Guid id, CancellationToken cancellationToken) =>
-		Execute(async () => Map(await service.GetRunAsync(Actor, id, cancellationToken) ?? throw new NormalizationAiException(404, "not_found", "Normalization run not found.")));
+		Execute(async () => Map(await service.GetRunAsync(User.ActorId(), id, cancellationToken) ?? throw new NormalizationAiException(404, "not_found", "Normalization run not found.")));
 
 	[HttpPost("source-runs")]
 	[EndpointSummary("Request suggestions for distinct scoped source descriptions")]
 	public Task<Results<Ok<NormalizationAiRunResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem, ServiceUnavailableProblem>> StartSources([FromBody] StartNormalizationAiSourcesRequest request, CancellationToken cancellationToken) =>
-		Execute(async () => Map(await service.StartSourcesAsync(Actor, request.ClientRequestId,
+		Execute(async () => Map(await service.StartSourcesAsync(User.ActorId(), request.ClientRequestId,
 			request.Sources.Select(selection => new Application.NormalizationAi.NormalizationAiSourceSelection(
 				new(selection.Source.Location, selection.Source.Description, selection.Source.ItemCode), selection.IncludeLegacyUnknown, selection.LabelOnly)).ToArray(),
 			request.Model, cancellationToken)));
@@ -49,17 +47,17 @@ public class NormalizationAiController(INormalizationAiService service) : Contro
 	[HttpPost("runs/{id:guid}/cancel")]
 	[EndpointSummary("Cancel a normalization run")]
 	public Task<Results<Ok<NormalizationAiRunResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem, ServiceUnavailableProblem>> Cancel(Guid id, CancellationToken cancellationToken) =>
-		Execute(async () => Map(await service.CancelAsync(Actor, id, cancellationToken)));
+		Execute(async () => Map(await service.CancelAsync(User.ActorId(), id, cancellationToken)));
 
 	[HttpPost("runs/{id:guid}/retry")]
 	[EndpointSummary("Explicitly retry a normalization run")]
 	public Task<Results<Ok<NormalizationAiRunResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem, ServiceUnavailableProblem>> Retry(Guid id, [FromBody] RetryNormalizationAiRunRequest request, CancellationToken cancellationToken) =>
-		Execute(async () => Map(await service.RetryAsync(Actor, id, request.ClientRequestId, cancellationToken)));
+		Execute(async () => Map(await service.RetryAsync(User.ActorId(), id, request.ClientRequestId, cancellationToken)));
 
 	[HttpPost("runs/{id:guid}/apply")]
 	[EndpointSummary("Atomically apply reviewed suggestions")]
 	public Task<Results<Ok<NormalizationAiRunResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem, ServiceUnavailableProblem>> Apply(Guid id, [FromBody] ApplyNormalizationAiRunRequest request, CancellationToken cancellationToken) =>
-		Execute(async () => Map(await service.ApplyAsync(Actor, id, request.ProposalIds.ToList(), request.ExpectedRevision, cancellationToken)));
+		Execute(async () => Map(await service.ApplyAsync(User.ActorId(), id, request.ProposalIds.ToList(), request.ExpectedRevision, cancellationToken)));
 
 	private async Task<Results<Ok<T>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem, ServiceUnavailableProblem>> Execute<T>(Func<Task<T>> action)
 	{

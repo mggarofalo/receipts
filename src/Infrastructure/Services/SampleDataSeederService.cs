@@ -71,7 +71,7 @@ public static class SampleDataSeederService
 		logger.LogInformation("Generating sample dataset ({Years} years of history)...", YearsOfHistory);
 
 		Random rng = new(RandomSeed);
-		GeneratedData data = GenerateDataset(rng);
+		GeneratedData data = GenerateDataset(rng, scope.ServiceProvider.GetRequiredService<TimeProvider>().LocalToday());
 
 		// Bulk insert — AutoDetectChanges is needlessly expensive for a write-only seed, and
 		// auditing is disabled so this one-time import does not emit a per-row audit-log entry
@@ -103,7 +103,7 @@ public static class SampleDataSeederService
 
 	#region Dataset generation
 
-	private static GeneratedData GenerateDataset(Random rng)
+	private static GeneratedData GenerateDataset(Random rng, DateOnly today)
 	{
 		// Mappers are stateless — one instance each is enough for the whole run.
 		AccountMapper accountMapper = new();
@@ -132,7 +132,6 @@ public static class SampleDataSeederService
 		}
 
 		// --- Receipts over the history window -----------------------------------
-		DateOnly today = DateOnly.FromDateTime(DateTime.Today);
 		DateOnly start = today.AddYears(-YearsOfHistory);
 		int storeWeightTotal = Stores.Sum(s => s.Weight);
 
@@ -195,7 +194,8 @@ public static class SampleDataSeederService
 				unitPrice = 0.01m;
 			}
 
-			decimal total = Math.Round(quantity * unitPrice, 2, MidpointRounding.AwayFromZero);
+			Money unitPriceMoney = new(unitPrice);
+			decimal total = ReceiptItem.ComputeTotal(quantity, unitPriceMoney).Amount;
 
 			// Keep the receipt within the target spend ceiling.
 			if (subtotal + total > MaxReceiptTotal && items.Count >= store.MinItems)
@@ -208,7 +208,7 @@ public static class SampleDataSeederService
 				catalog.Code,
 				catalog.Description,
 				quantity,
-				new Money(unitPrice),
+				unitPriceMoney,
 				new Money(total),
 				catalog.Category,
 				catalog.Subcategory));

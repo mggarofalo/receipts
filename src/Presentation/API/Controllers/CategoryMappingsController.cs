@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using API.Authentication;
 using API.Generated.Dtos;
 using API.Http;
@@ -66,7 +65,7 @@ public sealed class CategoryMappingsController(ICategoryMappingService service) 
 	{
 		try
 		{
-			CategoryMappingRevision revision = await service.ChangeAsync(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "",
+			CategoryMappingRevision revision = await service.ChangeAsync(User.ActorId(),
 				new(Normalize(request.Source), request.SourceFingerprint, request.ExpectedMappingRevisionId,
 					request.ExpectedTaxonomyRevisionId, request.Category?.Id, request.OperationId, request.Reason), ct);
 			return TypedResults.Ok(Map(revision));

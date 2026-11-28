@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using API.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 
@@ -16,7 +16,7 @@ public class AuthorizationLoggingHandler(ILogger<AuthorizationLoggingHandler> lo
 	{
 		if (authorizeResult.Forbidden)
 		{
-			string? userId = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+			string? userId = context.User.FindUserId();
 			logger.LogWarning(
 				"Authorization denied for user {UserId}. Method: {Method}, Path: {Path}, IP: {IP}",
 				userId, context.Request.Method, context.Request.Path, context.Connection.RemoteIpAddress);

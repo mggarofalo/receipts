@@ -44,7 +44,7 @@ public class CardAccountOwnershipTests(PostgresFixture fixture) : IClassFixture<
 		Guid expected = reassign ? replacement : original;
 		string expectedName = reassign ? replacementName : originalName;
 		Factory factory = new(fixture.CreateOptions());
-		DashboardService dashboard = new(factory);
+		DashboardService dashboard = new(factory, TimeProvider.System);
 		TransactionService transactions = new(new TransactionRepository(factory), new TransactionMapper(), new AccountMapper(), factory, new ReceiptMapper(), new ReceiptItemMapper(), new AdjustmentMapper());
 		AccountRepository accounts = new(factory);
 		ReceiptRepository receipts = new(factory);

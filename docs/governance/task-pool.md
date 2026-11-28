@@ -16,10 +16,10 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 | B3 | Dead code | `IService<T>.GetCountAsync` (0 callers), unfiltered `GetAllAsync` on 7 services, `ICategoryService.GetSubcategoryCountAsync`, `ICardService.GetByTransactionIdAsync`. | done (round 2) |
 | B6 | Auth | `"RequireAdmin"` (~36), `"ApiKeyId"`, `"must_reset_password"` as string literals; `AuthClaimTypes` exists. | done (round 2) |
 | B12 | Audit | `AccountMergeService` hand-builds audit rows, skipping the `AuditingEnabled` switch that `AddSemanticAuditEntry` honours. | done (round 2) |
-| B13 | Persistence | Postgres unique-violation catch inlined 7 times; `IsViolation` helper exists in `EnvelopeServices`. | open |
-| B14 | Persistence | LIKE escaping copied 3 times. | open |
-| B20 | Domain | API `ReceiptItemMapper` recomputes line totals with its own rounding and hard-coded USD. | open |
-| B22 | Misc | Unused `IConfiguration` parameter; namespace/folder mismatch in `OrganizationDiscoveryTriggers.cs`; redundant `NullCommittedChangePublisher` fallbacks. | partly done (round 2): unused parameter removed, migration-partial namespace documented; `NullCommittedChangePublisher` fallbacks open |
+| B13 | Persistence | Postgres unique-violation catch inlined 7 times; `IsViolation` helper exists in `EnvelopeServices`. | done (round 4) |
+| B14 | Persistence | LIKE escaping copied 3 times. | done (round 4) |
+| B20 | Domain | API `ReceiptItemMapper` recomputes line totals with its own rounding and hard-coded USD. | done (round 4) |
+| B22 | Misc | Unused `IConfiguration` parameter; namespace/folder mismatch in `OrganizationDiscoveryTriggers.cs`; redundant `NullCommittedChangePublisher` fallbacks; `HealthController` injects `ApplicationDbContext` and duplicates ServiceDefaults health checks. | partly done (round 2): unused parameter removed, migration-partial namespace documented; `NullCommittedChangePublisher` fallbacks open |
 | X1 | Build | `Directory.Build.targets` hook target used cmd syntax and wrote `nul` on Unix. | done (round 1) |
 | X0 | Tests | Orphan `tests/Common.Tests` and `tests/Presentation.Shared.Tests` (referenced a deleted project). | done (round 1) |
 | X4 | Config | Config keys read as literals outside `ConfigurationVariables`; OTLP endpoint key duplicated. | done (round 2) |
@@ -41,18 +41,19 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 | B7 | API errors | Four status-carrying exception types mapped to ProblemDetails in ~18 controller switches plus the middleware, which disagree (403 labelled Conflict, extensions dropped, `NormalizationAiException` unmapped → 500). | batch 1 done (round 3, [ADR](../decisions/2026-11-27-rejection-exceptions.md)); collapses and 403 codes → P11 |
 | B9 | API | Delete-in-use checks done in 4 controllers, separate from the delete (race). | open |
 | B10 | YNAB | `YnabController` mixes Mediator, services and the YNAB client; catches an Infrastructure exception. | open |
-| B11 | Auth | Current-user id resolved ~30 ways; `Actor` property copied into 8 controllers. | open |
+| B11 | Auth | Current-user id resolved ~30 ways; `Actor` property copied into 8 controllers. | done (round 4) |
 | B17 | Realtime | Controllers notify with 56 string entity names; Infrastructure uses `CommittedEntityType`. | open |
 | B18 | Persistence | Soft-delete query filter repeated in 11 configurations. | open |
 | B21 | Layering | `YnabSplitCalculator` is pure logic living in Infrastructure. | open |
 | X5 | Config | Options bound four different ways; `YnabClientOptions` never bound. | open |
 | X7 | Workers | ~12 background services hand-roll the same delay loop, bypassing `TimeProvider`. | open |
-| X9 | Time | `DateTime.Today` defaults in Dashboard/Reports controllers use server-local zone. | open |
-| X10 | Time | `DateTimeOffset.UtcNow` direct use (~74) alongside injected `TimeProvider` (~75). | open |
+| X9 | Time | `DateTime.Today` defaults in Dashboard/Reports controllers use server-local zone. | done (round 4) |
+| X10 | Time | `DateTimeOffset.UtcNow` direct use (~74) alongside injected `TimeProvider` (~75). | open: 65 `DateTimeOffset.UtcNow` + 3 `DateTime.UtcNow` in src; ban once migrated (round 4 banned `Now`/`Today`) |
 | X13 | Build | Each csproj repeats TFM/Nullable/ImplicitUsings; warnings-as-errors only on CLI. | open |
+| X19 | Client format | `src/client/.prettierrc.json` sets `endOfLine: "crlf"` while committed client files are LF, and the tree is not Prettier-clean; `format:check` runs nowhere. Pick one formatter contract and enforce it. | open |
 | X18 | Scripts | `GetRepoRoot`/`LoadEnvFile` copied into 9/4 file-based scripts. | open |
-| C3 | Client format | Currency formatting reimplemented ~14 times. | open |
-| C4 | Client format | Relative-time and date helpers duplicated; local `formatDate` shadows the shared one. | open |
+| C3 | Client format | Currency formatting reimplemented ~14 times. | done (round 4) |
+| C4 | Client format | Relative-time and date helpers duplicated; local `formatDate` shadows the shared one. | done (round 4) |
 | C5 | Client queries | ~86 raw query-key arrays; several duplicate factory entries. | partly done (round 3): factory duplicates replaced; ~80 raw keys open |
 | C6 | Client taxonomy | Taxonomy change implemented twice; both skip the shared invalidation policy (stale category trends). | done (round 3) |
 | C7 | Client | Category-assistance status query copied 4 times. | done (round 3) |
@@ -71,12 +72,12 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 
 | ID | Rule | Status |
 |----|------|--------|
-| E1 | Architecture tests: API uses Infrastructure only from composition roots (allowlist current exceptions). | open |
-| E2 | BannedSymbols: `DateTime.Now/Today/UtcNow`, raw `TypedResults.BadRequest(string)`/`Conflict(object)`/`StatusCode(int)` in controllers. | open |
+| E1 | Architecture tests: API uses Infrastructure only from composition roots (allowlist current exceptions). | done (round 4) |
+| E2 | BannedSymbols: `DateTime.Now/Today/UtcNow`, raw `TypedResults.BadRequest(string)`/`Conflict(object)`/`StatusCode(int)` in controllers. | done (round 4) |
 | E3 | Sort-allowlist parity test (B1). | done (round 2) |
 | E4 | Every problem-exception type has a central mapping (B7). | done (round 3): reflection test |
 | E5 | Client ESLint restricted imports/globals (C2), named exports (C21). | partly done (round 2): restricted fetch/useMutation/axios; named exports open |
-| E6 | Run `audit:dead-code`, `check:drift`, `lint:spec` and script tests in CI. | partly done (round 2): `audit:dead-code` passes and fails on unused exports; CI wiring open |
+| E6 | Run `audit:dead-code`, `check:drift`, `lint:spec` and script tests in CI. | done (round 4) |
 
 ## Pending confirmation
 

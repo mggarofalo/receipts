@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using API.Authentication;
 using API.Generated.Dtos;
 using API.Http;
@@ -19,12 +18,11 @@ namespace API.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class ChatGptConnectionController(IChatGptDeviceSignIn signIn, IOptions<NormalizationAiOptions> options) : ControllerBase
 {
-	private string Actor => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
 
 	[HttpPost("sign-in")]
 	[EndpointSummary("Start explicit owner sign-in")]
 	public Task<Results<Ok<ChatGptSignInResponse>, BadRequestProblem, ForbiddenProblem, ConflictProblem, ServiceUnavailableProblem>> Start([FromBody] ChatGptSignInRequest request) =>
-		Execute(() => Task.FromResult(Map(signIn.Start(Actor, request.OwnerConsent))));
+		Execute(() => Task.FromResult(Map(signIn.Start(User.ActorId(), request.OwnerConsent))));
 
 	[HttpPost("reconnect")]
 	[EndpointSummary("Start fresh explicit owner sign-in")]
@@ -33,18 +31,18 @@ public sealed class ChatGptConnectionController(IChatGptDeviceSignIn signIn, IOp
 	[HttpGet("sign-in/{id:guid}")]
 	[EndpointSummary("Get sign-in attempt")]
 	public Task<Results<Ok<ChatGptSignInResponse>, BadRequestProblem, ForbiddenProblem, ConflictProblem, ServiceUnavailableProblem>> Get(Guid id) =>
-		Execute(() => Task.FromResult(Map(signIn.Get(Actor, id))));
+		Execute(() => Task.FromResult(Map(signIn.Get(User.ActorId(), id))));
 
 	[HttpPost("sign-in/{id:guid}/cancel")]
 	[EndpointSummary("Cancel sign-in without logout")]
 	public Task<Results<Ok<ChatGptSignInResponse>, BadRequestProblem, ForbiddenProblem, ConflictProblem, ServiceUnavailableProblem>> Cancel(Guid id, CancellationToken cancellationToken) =>
-		Execute(async () => Map(await signIn.CancelAsync(Actor, id, cancellationToken)));
+		Execute(async () => Map(await signIn.CancelAsync(User.ActorId(), id, cancellationToken)));
 
 	[HttpPost("disconnect")]
 	[EndpointSummary("Disconnect ChatGPT")]
 	public async Task<Results<NoContent, BadRequestProblem, ForbiddenProblem, ConflictProblem, ServiceUnavailableProblem>> Disconnect(CancellationToken cancellationToken)
 	{
-		var result = await Execute(async () => { await signIn.DisconnectAsync(Actor, cancellationToken); return true; });
+		var result = await Execute(async () => { await signIn.DisconnectAsync(User.ActorId(), cancellationToken); return true; });
 		return result.Result switch
 		{
 			Ok<bool> => TypedResults.NoContent(),
@@ -67,7 +65,7 @@ public sealed class ChatGptConnectionController(IChatGptDeviceSignIn signIn, IOp
 			return new ServiceUnavailableProblem("ChatGPT is not configured for this deployment.", "not_configured");
 		}
 
-		if (!string.Equals(Actor, options.Value.OwnerUserId, StringComparison.Ordinal))
+		if (!string.Equals(User.ActorId(), options.Value.OwnerUserId, StringComparison.Ordinal))
 		{
 			return new ForbiddenProblem("Only the designated ChatGPT connection owner can manage sign-in.", "owner_required");
 		}

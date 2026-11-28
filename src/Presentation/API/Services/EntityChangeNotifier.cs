@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Security.Claims;
 using API.Authentication;
 using API.Hubs;
 using Microsoft.AspNetCore.SignalR;
@@ -93,7 +92,7 @@ public sealed class EntityChangeNotifier : IEntityChangeNotifier, IDisposable
 			return new NotificationOrigin(null, null, null);
 		}
 
-		var userId = httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier);
+		var userId = httpContext.User.FindUserId();
 		var authType = httpContext.User.Identity?.AuthenticationType;
 		var authMethod = authType == ApiKeyAuthenticationDefaults.AuthenticationScheme
 			? "apikey"

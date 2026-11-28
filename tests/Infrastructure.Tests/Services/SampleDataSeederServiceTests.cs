@@ -4,6 +4,7 @@ using Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Infrastructure.Tests.Services;
 
@@ -16,7 +17,8 @@ public class SampleDataSeederServiceTests
 	/// <paramref name="dbOptions"/> can be reused to open additional contexts against the
 	/// same database for assertions.
 	/// </summary>
-	private static ServiceProvider BuildServiceProvider(out DbContextOptions<ApplicationDbContext> dbOptions)
+	private static ServiceProvider BuildServiceProvider(out DbContextOptions<ApplicationDbContext> dbOptions,
+		TimeProvider? clock = null)
 	{
 		dbOptions = new DbContextOptionsBuilder<ApplicationDbContext>()
 			.UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -26,6 +28,7 @@ public class SampleDataSeederServiceTests
 		ServiceCollection services = new();
 		services.AddSingleton<ILoggerFactory>(new LoggerFactory());
 		services.AddScoped(_ => new ApplicationDbContext(options));
+		services.AddSingleton(clock ?? new FakeTimeProvider(new DateTimeOffset(2040, 5, 6, 12, 0, 0, TimeSpan.Zero)));
 		return services.BuildServiceProvider();
 	}
 
@@ -113,6 +116,26 @@ public class SampleDataSeederServiceTests
 		// Assert — the second call is a no-op
 		await using ApplicationDbContext db = new(dbOptions);
 		(await db.Receipts.CountAsync()).Should().Be(receiptsAfterFirst);
+	}
+
+	[Fact]
+	public async Task SeedAsync_EndsHistoryOnTheClocksLocalToday()
+	{
+		// Arrange — 02:00 UTC on 6 May is still 5 May five hours west of UTC.
+		FakeTimeProvider clock = new(new DateTimeOffset(2040, 5, 6, 2, 0, 0, TimeSpan.Zero));
+		clock.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("UTC-5", TimeSpan.FromHours(-5), "UTC-5", "UTC-5"));
+		DateOnly expectedToday = new(2040, 5, 5);
+		using ServiceProvider serviceProvider = BuildServiceProvider(out DbContextOptions<ApplicationDbContext> dbOptions, clock);
+
+		// Act
+		await SampleDataSeederService.SeedAsync(serviceProvider);
+
+		// Assert
+		await using ApplicationDbContext db = new(dbOptions);
+		DateOnly actualLatest = await db.Receipts.MaxAsync(r => r.Date);
+		DateOnly actualEarliest = await db.Receipts.MinAsync(r => r.Date);
+		actualLatest.Should().BeOnOrBefore(expectedToday).And.BeAfter(expectedToday.AddDays(-14));
+		actualEarliest.Should().BeOnOrAfter(expectedToday.AddYears(-3)).And.BeBefore(expectedToday.AddYears(-3).AddDays(14));
 	}
 
 	[Fact]

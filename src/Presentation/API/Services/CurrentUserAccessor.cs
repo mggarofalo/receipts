@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using API.Authentication;
 using Application.Interfaces.Services;
 using Common;
 
@@ -7,7 +7,7 @@ namespace API.Services;
 public class CurrentUserAccessor(IHttpContextAccessor httpContextAccessor) : ICurrentUserAccessor
 {
 	public string? UserId =>
-		httpContextAccessor.HttpContext?.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+		httpContextAccessor.HttpContext?.User.FindUserId();
 
 	public Guid? ApiKeyId
 	{

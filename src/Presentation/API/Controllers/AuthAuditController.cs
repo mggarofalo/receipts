@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using API.Authentication;
 using Application.Interfaces.Services;
 using Application.Models;
@@ -34,7 +33,7 @@ public class AuthAuditController(IAuthAuditService authAuditService) : Controlle
 			return ApiProblem.BadRequest("limit must be between 1 and 500");
 		}
 
-		string? userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+		string? userId = User.FindUserId();
 		if (userId is null)
 		{
 			return TypedResults.Unauthorized();

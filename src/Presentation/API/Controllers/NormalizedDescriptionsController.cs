@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using API.Authentication;
 using API.Generated.Dtos;
 using API.Services;
@@ -482,7 +481,7 @@ public class NormalizedDescriptionsController(IMediator mediator) : ControllerBa
 		}
 
 		PendingNamePromotionResult? result = await mediator.Send(
-			new PromotePendingNamesCommand(Actor, request.ExpectedFingerprint), cancellationToken);
+			new PromotePendingNamesCommand(User.ActorId(), request.ExpectedFingerprint), cancellationToken);
 		if (result is null)
 		{
 			return ApiProblem.Conflict(PromotableSetChanged);
@@ -502,7 +501,7 @@ public class NormalizedDescriptionsController(IMediator mediator) : ControllerBa
 		[FromRoute] Guid id,
 		CancellationToken cancellationToken)
 	{
-		PendingNamePromotionUndo undo = await mediator.Send(new UndoPendingNamePromotionCommand(Actor, id), cancellationToken);
+		PendingNamePromotionUndo undo = await mediator.Send(new UndoPendingNamePromotionCommand(User.ActorId(), id), cancellationToken);
 		return undo.Outcome switch
 		{
 			PendingNamePromotionUndoOutcome.NotFound => TypedResults.NotFound(),
@@ -511,7 +510,6 @@ public class NormalizedDescriptionsController(IMediator mediator) : ControllerBa
 		};
 	}
 
-	private string Actor => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
 
 	private static NormalizedDescriptionResponse ToResponse(NormalizedDescriptionDetail detail)
 	{

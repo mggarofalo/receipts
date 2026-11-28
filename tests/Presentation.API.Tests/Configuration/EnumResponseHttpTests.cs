@@ -33,6 +33,7 @@ public class EnumResponseHttpTests
 		builder.Services.AddAuthorization();
 		builder.Services.AddControllers().AddApplicationPart(typeof(ReceiptsController).Assembly);
 		builder.Services.AddSingleton(mediator.Object);
+		builder.Services.AddSingleton(TimeProvider.System);
 		builder.Services.AddSingleton(Mock.Of<IYnabApiClient>());
 		builder.Services.AddSingleton(Mock.Of<IYnabBudgetSelectionService>());
 		WebApplication app = builder.Build();

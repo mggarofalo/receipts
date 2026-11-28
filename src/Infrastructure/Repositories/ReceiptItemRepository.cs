@@ -164,7 +164,7 @@ public class ReceiptItemRepository(IDbContextFactory<ApplicationDbContext> conte
 			return query;
 		}
 
-		string pattern = "%" + q.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+		string pattern = LikePattern.Contains(q.Trim());
 		// Walk descendants of matching nodes in each recorded revision. The assignment's
 		// leaf is stable across later renames and moves; the current taxonomy is not.
 		// UNION (rather than UNION ALL) also bounds malformed cycles in historical data.
@@ -190,8 +190,8 @@ public class ReceiptItemRepository(IDbContextFactory<ApplicationDbContext> conte
              AND node."CategoryId" = assignment."CategoryId"
             """);
 		return query.Where(ri =>
-			EF.Functions.ILike(ri.Description, pattern, @"\")
-			|| (ri.ReceiptItemCode != null && EF.Functions.ILike(ri.ReceiptItemCode, pattern, @"\"))
+			EF.Functions.ILike(ri.Description, pattern, LikePattern.EscapeCharacter)
+			|| (ri.ReceiptItemCode != null && EF.Functions.ILike(ri.ReceiptItemCode, pattern, LikePattern.EscapeCharacter))
 						|| recordedMatches.Contains(ri.Id));
 	}
 

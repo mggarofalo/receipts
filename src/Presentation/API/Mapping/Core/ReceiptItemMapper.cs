@@ -22,7 +22,7 @@ public partial class ReceiptItemMapper
 		decimal quantity = (decimal)source.Quantity;
 		decimal unitPrice = (decimal)source.UnitPrice;
 		Money unitPriceMoney = new(unitPrice, Currency.USD);
-		Money totalAmount = new(Math.Round(quantity * unitPrice, 2, MidpointRounding.AwayFromZero), Currency.USD);
+		Money totalAmount = ReceiptItem.ComputeTotal(quantity, unitPriceMoney);
 
 		return new ReceiptItem(
 			Guid.Empty,
@@ -48,7 +48,7 @@ public partial class ReceiptItemMapper
 		decimal quantity = (decimal)source.Quantity;
 		decimal unitPrice = (decimal)source.UnitPrice;
 		Money unitPriceMoney = new(unitPrice, Currency.USD);
-		Money totalAmount = new(Math.Round(quantity * unitPrice, 2, MidpointRounding.AwayFromZero), Currency.USD);
+		Money totalAmount = ReceiptItem.ComputeTotal(quantity, unitPriceMoney);
 
 		return new ReceiptItem(
 			source.Id,

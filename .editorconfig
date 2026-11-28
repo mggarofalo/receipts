@@ -243,3 +243,6 @@ indent_size = 2
 indent_style = space
 end_of_line = crlf
 insert_final_newline = true
+# EF Core migrations are generated snapshots, not production logic; banned-API checks do not apply.
+[src/Infrastructure/Migrations/**.cs]
+dotnet_diagnostic.RS0030.severity = none

@@ -168,8 +168,8 @@ public class ReceiptRepository(IDbContextFactory<ApplicationDbContext> contextFa
 			return query;
 		}
 
-		string pattern = "%" + EscapeLikePattern(q.Trim()) + "%";
-		return query.Where(r => EF.Functions.ILike(r.Location, pattern, LikeEscapeCharacter));
+		string pattern = LikePattern.Contains(q.Trim());
+		return query.Where(r => EF.Functions.ILike(r.Location, pattern, LikePattern.EscapeCharacter));
 	}
 
 	// Literal equality on Location, as opposed to ApplySearchFilter's case-insensitive substring
@@ -193,16 +193,6 @@ public class ReceiptRepository(IDbContextFactory<ApplicationDbContext> contextFa
 
 		return query.Where(r => r.Location == location);
 	}
-
-	// MUST be passed to every EF.Functions.ILike call alongside an escaped pattern. The two-argument
-	// overload makes Npgsql emit `ESCAPE ''`, which disables backslash escaping outright — the
-	// backslashes EscapeLikePattern inserts are then ignored and a literal '%' or '_' in user input
-	// still behaves as a SQL wildcard. The three-argument overload emits `ESCAPE '\'` and makes the
-	// escaping actually take effect.
-	private const string LikeEscapeCharacter = "\\";
-
-	private static string EscapeLikePattern(string value)
-		=> value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 
 	// Filter receipts down to those with at least one transaction matching the supplied
 	// accountId / cardId. Account filter matches transactions through Card.AccountId.
@@ -360,8 +350,8 @@ public class ReceiptRepository(IDbContextFactory<ApplicationDbContext> contextFa
 
 		if (!string.IsNullOrWhiteSpace(query))
 		{
-			string pattern = EscapeLikePattern(query) + "%";
-			receipts = receipts.Where(r => EF.Functions.ILike(r.Location, pattern, LikeEscapeCharacter));
+			string pattern = LikePattern.StartsWith(query);
+			receipts = receipts.Where(r => EF.Functions.ILike(r.Location, pattern, LikePattern.EscapeCharacter));
 		}
 
 		List<string> locations = await receipts

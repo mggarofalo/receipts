@@ -7,6 +7,7 @@ using FluentAssertions;
 using Mediator;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Moq;
+using Presentation.API.Tests.Fixtures;
 using AppReports = Application.Models.Reports;
 
 namespace Presentation.API.Tests.Controllers.Aggregates;
@@ -19,7 +20,7 @@ public class ReportsControllerTests
 	public ReportsControllerTests()
 	{
 		_mediatorMock = new Mock<IMediator>();
-		_controller = new ReportsController(_mediatorMock.Object, Mock.Of<global::API.Services.IEntityChangeNotifier>());
+		_controller = new ReportsController(_mediatorMock.Object, Mock.Of<global::API.Services.IEntityChangeNotifier>(), LocalDateTestClock.Create());
 	}
 
 	[Theory]
@@ -723,7 +724,7 @@ public class ReportsControllerTests
 		response.Buckets.First().Amounts.Should().Equal(12.34, 5.5);
 		_mediatorMock.Verify(m => m.Send(
 			It.Is<GetBudgetTrendsReportQuery>(q =>
-				q.StartDate == DateOnly.MinValue && q.EndDate == DateOnly.FromDateTime(DateTime.Today)
+				q.StartDate == DateOnly.MinValue && q.EndDate == LocalDateTestClock.LocalToday
 				&& q.Granularity == "monthly" && q.TopN == 7 && q.Dimension == AppReports.BudgetTrendsDimension.Envelope
 				&& q.EnvelopeId == null && q.OccasionId == null),
 			It.IsAny<CancellationToken>()), Times.Once);

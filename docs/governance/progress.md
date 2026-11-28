@@ -97,3 +97,30 @@ Client:
   revision shares its cache entry with category mapping (same endpoint and type). (C5, partly)
 - A React render-cycle review found that the first version of the hook dropped the old
   cancel-before-invalidate step; fixed, with tests that fail without it.
+
+### Round 4 — shared helpers, time, and enforcement in CI
+
+Backend:
+- One claim lookup: `UserClaims.FindUserId()` (nullable) and `ActorId()` (empty when missing)
+  replace ~35 copies, including eight private `Actor` members; `CurrentUserAccessor` delegates to
+  it. Every replaced read used `NameIdentifier`, and each site kept its null handling. (B11)
+- `PostgresErrorExtensions.IsUniqueViolation` replaces nine inline catches and a private helper. (B13)
+- `LikePattern` replaces three copies of LIKE escaping. (B14)
+- `ReceiptItem.ComputeTotal` is the one line-total rule; the API mapper and sample seeder use it. (B20)
+- Dashboard and report date defaults, the earliest-year fallback and the sample seeder read
+  "today" from the injected `TimeProvider` (`LocalToday`), so tests can control it. (X9)
+
+Enforcement:
+- `BannedApiAnalyzers` bans `DateTime.Now` and `DateTime.Today` in every `src/` project (RS0030,
+  an error under warnings-as-errors). (E2)
+- `ApiInfrastructureDependencyTests`: the API may use Infrastructure only from `Program.cs` and
+  `Configuration/`, plus a ratcheting allowlist of nine files, each with its reason. (E1)
+- CI now runs what only pre-commit ran: spec drift and problem contract, Spectral, the script and
+  runner tests, and the client dead-code audit. (E6)
+
+Client:
+- `lib/format.ts` owns currency (`formatCurrency`, `formatCurrencyWhole`, `formatMilliunits`),
+  date (`formatTimestampDate`, `formatDateTime`) and relative time; ~20 local copies are gone. (C3, C4)
+- Visible fixes: YNAB split comparison and recycle-bin amounts gain thousands separators, and
+  recycle-bin negatives read `-$5.00` (was `$-5.00`). Two views that used the browser locale now
+  use en-US like the rest of the app.

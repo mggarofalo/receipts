@@ -66,6 +66,7 @@ public class ProblemMediaHttpTests
 		Mock<ICardService> cards = new();
 		cards.Setup(service => service.GetTransactionCountByCardIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(3);
 		builder.Services.AddSingleton(mediator.Object);
+		builder.Services.AddSingleton(TimeProvider.System);
 		builder.Services.AddSingleton(cards.Object);
 		builder.Services.AddSingleton(Mock.Of<IAccountService>());
 		builder.Services.AddSingleton<CardMapper>();

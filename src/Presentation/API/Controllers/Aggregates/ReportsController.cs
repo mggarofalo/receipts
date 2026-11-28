@@ -5,6 +5,7 @@ using API.Services;
 using Application.Commands.Reports;
 using Application.Queries.Aggregates.Reports;
 using Asp.Versioning;
+using Common;
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -17,7 +18,7 @@ namespace API.Controllers.Aggregates;
 [ApiController]
 [Route("api/reports")]
 [Authorize]
-public class ReportsController(IMediator mediator, IEntityChangeNotifier notifier) : ControllerBase
+public class ReportsController(IMediator mediator, IEntityChangeNotifier notifier, TimeProvider timeProvider) : ControllerBase
 {
 	[HttpGet("health-summary")]
 	[EndpointSummary("Get data-quality health summary")]
@@ -398,7 +399,7 @@ public class ReportsController(IMediator mediator, IEntityChangeNotifier notifie
 		[FromQuery] Guid? occasionId = null)
 	{
 		DateOnly start = startDate ?? DateOnly.MinValue;
-		DateOnly end = endDate ?? DateOnly.FromDateTime(DateTime.Today);
+		DateOnly end = endDate ?? timeProvider.LocalToday();
 		string gran = granularity ?? "monthly";
 		int top = topN ?? 7;
 
@@ -506,7 +507,7 @@ public class ReportsController(IMediator mediator, IEntityChangeNotifier notifie
 		CancellationToken cancellationToken)
 	{
 		DateOnly start = startDate ?? DateOnly.MinValue;
-		DateOnly end = endDate ?? DateOnly.FromDateTime(DateTime.Today);
+		DateOnly end = endDate ?? timeProvider.LocalToday();
 		string gran = granularity ?? "monthly";
 		int top = topN ?? 7;
 		if (start > end)

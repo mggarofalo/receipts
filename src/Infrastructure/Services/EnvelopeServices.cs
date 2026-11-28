@@ -5,8 +5,8 @@ using Application.Models.CommittedChanges;
 using Application.Models.Ynab;
 using Domain.Envelopes;
 using Infrastructure.Entities.Envelopes;
+using Infrastructure.Extensions;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace Infrastructure.Services;
 
@@ -232,7 +232,7 @@ public class YnabEnvelopeMappingService(IDbContextFactory<ApplicationDbContext> 
 		{
 			await db.SaveChangesAsync(cancellationToken);
 		}
-		catch (DbUpdateException exception) when (created && UniqueWrite.IsViolation(exception))
+		catch (DbUpdateException exception) when (created && exception.IsUniqueViolation())
 		{
 			throw new DuplicateEntityException("This envelope was linked to YNAB concurrently. Refresh and retry.");
 		}
@@ -291,16 +291,13 @@ public class YnabEnvelopeMappingService(IDbContextFactory<ApplicationDbContext> 
 /// <summary>Turns a lost check-then-insert race on a unique index into the same 409 the check gives.</summary>
 internal static class UniqueWrite
 {
-	public static bool IsViolation(DbUpdateException exception)
-		=> exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
-
 	public static async Task SaveAsync(ApplicationDbContext db, string duplicateMessage, CancellationToken ct)
 	{
 		try
 		{
 			await db.SaveChangesAsync(ct);
 		}
-		catch (DbUpdateException exception) when (IsViolation(exception))
+		catch (DbUpdateException exception) when (exception.IsUniqueViolation())
 		{
 			throw new DuplicateEntityException(duplicateMessage);
 		}
