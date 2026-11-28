@@ -6,7 +6,7 @@ import type {
   RestructurePreview,
   RestructureReport,
 } from "@/hooks/useRestructurePlans";
-import RestructureCategories from "./RestructureCategories";
+import { RestructureCategories } from "./RestructureCategories";
 
 vi.mock("@/hooks/usePageTitle", () => ({ usePageTitle: vi.fn() }));
 

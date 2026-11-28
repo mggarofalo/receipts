@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/msw/server";
 import { renderWithQueryClient } from "@/test/test-utils";
-import PurchaseSearch from "./PurchaseSearch";
+import { PurchaseSearch } from "./PurchaseSearch";
 import { taxonomyFixture } from "@/test/taxonomy-fixture";
 
 beforeEach(() => {

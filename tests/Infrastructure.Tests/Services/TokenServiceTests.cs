@@ -23,7 +23,7 @@ public class TokenServiceTests
 			.AddInMemoryCollection(config)
 			.Build();
 
-		_tokenService = new TokenService(configuration);
+		_tokenService = new TokenService(configuration, TimeProvider.System);
 	}
 
 	[Fact]
@@ -72,7 +72,7 @@ public class TokenServiceTests
 		IConfiguration otherConfiguration = new ConfigurationBuilder()
 			.AddInMemoryCollection(otherConfig)
 			.Build();
-		TokenService otherService = new(otherConfiguration);
+		TokenService otherService = new(otherConfiguration, TimeProvider.System);
 		string token = otherService.GenerateAccessToken("user-123", "test@example.com", new List<string> { "Admin" }, false, "stamp-abc");
 
 		// Act

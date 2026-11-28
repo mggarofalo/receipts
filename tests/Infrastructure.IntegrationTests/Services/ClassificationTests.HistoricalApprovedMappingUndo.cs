@@ -104,7 +104,7 @@ public abstract partial class ClassificationTestBase
 		var executor = new HistoricalApprovedMappingExecutor(new HistoricalRaceFactory(fixture, manualFirst ? loser : winner), TimeProvider.System,
 				Options.Create(new ClassificationOptions { WritesEnabled = true }));
 		var manual = new ClassificationService(new HistoricalRaceFactory(fixture, manualFirst ? winner : loser), TimeProvider.System,
-				Options.Create(new ClassificationOptions { WritesEnabled = true }));
+				Options.Create(new ClassificationOptions { WritesEnabled = true }), new NullCommittedChangePublisher());
 		var correction = new ClassificationCommand(captured.Category, captured.Request.TaxonomyRevisionId, applied.Id, Guid.NewGuid(), "Manual same category");
 		var undo = new HistoricalUndoCommand(captured.Request.TaxonomyRevisionId, "Undo mapping");
 		Task<PurchaseClassification>? edit = null;

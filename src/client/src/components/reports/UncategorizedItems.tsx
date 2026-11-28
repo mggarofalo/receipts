@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useCategorizeReceiptItems } from "@/hooks/useCategorizeReceiptItems";
 import {
+  fetchUncategorizedItemsReportPage,
   useUncategorizedItemsReport,
   type UncategorizedItemsParams,
 } from "@/hooks/useUncategorizedItemsReport";
@@ -31,7 +32,6 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SortableTableHead } from "@/components/SortableTableHead";
-import client from "@/lib/api-client";
 import { toast } from "sonner";
 
 type SortColumn = "description" | "total" | "itemCode";
@@ -79,7 +79,7 @@ function parseUncategorizedItemsParams(
   };
 }
 
-export default function UncategorizedItems() {
+export function UncategorizedItems() {
   const navigate = useNavigate();
   const [urlParams, updateParams] = useReportSearchParams(
     parseUncategorizedItemsParams,
@@ -121,21 +121,13 @@ export default function UncategorizedItems() {
       rows: async () => {
         const items = await fetchAllReportPages(
           async (exportPage, exportPageSize) => {
-            const { data: pageData, error } = await client.GET(
-              "/api/reports/uncategorized-items",
-              {
-                params: {
-                  query: {
-                    sortBy,
-                    sortDirection,
-                    page: exportPage,
-                    pageSize: exportPageSize,
-                    suggestion,
-                  },
-                },
-              },
-            );
-            if (error) throw error;
+            const pageData = await fetchUncategorizedItemsReportPage({
+              sortBy,
+              sortDirection,
+              page: exportPage,
+              pageSize: exportPageSize,
+              suggestion,
+            });
             return {
               items: pageData?.items ?? [],
               totalCount: Number(pageData?.totalCount ?? 0),

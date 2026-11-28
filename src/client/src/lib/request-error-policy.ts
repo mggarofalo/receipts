@@ -52,3 +52,11 @@ export const toastErrorPolicy = {
   request: { middleware: [toastRequestMiddleware] },
   mutation: { meta: toastMetadata },
 };
+
+/**
+ * Mutations awaited imperatively by a page (`await mutateAsync()` inside its own
+ * try/finally) must fail fast offline like a direct client call would. TanStack's
+ * default `networkMode: "online"` pauses them until reconnect, which leaves the
+ * page's busy state stuck and replays a stale intent later.
+ */
+export const failFastOffline = { networkMode: "always" as const };

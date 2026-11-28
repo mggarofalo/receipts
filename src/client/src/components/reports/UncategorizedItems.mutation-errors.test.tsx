@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { createAppQueryClient } from "@/lib/query-client";
 import { clearTokens, setTokens } from "@/lib/auth";
-import UncategorizedItems from "./UncategorizedItems";
+import { UncategorizedItems } from "./UncategorizedItems";
 import "@/test/setup-combobox-polyfills";
 import { taxonomyFixture } from "@/test/taxonomy-fixture";
 import { chooseCategoryOption } from "@/test/category-picker";

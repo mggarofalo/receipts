@@ -1,8 +1,8 @@
 using System.IO.Compression;
-using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
+using API.Authentication;
 using API.Filters;
 using API.Http;
 using API.Hubs;
@@ -168,7 +168,7 @@ public static class ApplicationConfiguration
 				{
 					IAuthAuditService auditService = context.HttpContext.RequestServices
 						.GetRequiredService<IAuthAuditService>();
-					string? userId = context.HttpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+					string? userId = context.HttpContext.User.FindUserId();
 					await auditService.LogAsync(new AuthAuditEntryDto(
 						Guid.NewGuid(),
 						nameof(Common.AuthEventType.RateLimitExceeded),
@@ -179,7 +179,7 @@ public static class ApplicationConfiguration
 						$"Rate limit exceeded on {path}",
 						ip,
 						userAgent,
-						DateTimeOffset.UtcNow,
+						context.HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow(),
 						JsonSerializer.Serialize(new { path, policy = context.Lease.TryGetMetadata(MetadataName.ReasonPhrase, out string? reason) ? reason : null })),
 						cancellationToken);
 				}
@@ -219,7 +219,7 @@ public static class ApplicationConfiguration
 
 	private static string GetIdentityRateLimitKey(HttpContext context)
 	{
-		string? userId = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+		string? userId = context.User.FindUserId();
 		return !string.IsNullOrWhiteSpace(userId)
 			? $"user:{userId}"
 			: $"ip:{context.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
@@ -234,7 +234,7 @@ public static class ApplicationConfiguration
 			{
 				diagnosticContext.Set("RequestHost", httpContext.Request.Host.Value);
 				diagnosticContext.Set("UserAgent", httpContext.Request.Headers.UserAgent.ToString());
-				string? userId = httpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+				string? userId = httpContext.User.FindUserId();
 				if (userId is not null)
 				{
 					diagnosticContext.Set("UserId", userId);

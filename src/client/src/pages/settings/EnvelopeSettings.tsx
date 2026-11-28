@@ -16,7 +16,7 @@ import {
 } from "@/hooks/useEnvelopes";
 import { useYnabEnvelopeMappings } from "@/hooks/useYnab";
 
-export default function EnvelopeSettings() {
+export function EnvelopeSettings() {
   usePageTitle("Envelopes");
   const envelopes = useEnvelopes();
   const createEnvelope = useCreateEnvelope();

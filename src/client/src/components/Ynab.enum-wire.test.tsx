@@ -32,7 +32,7 @@ import {
   LineItemsSection,
   type ReceiptLineItem,
 } from "@/pages/new-receipt/LineItemsSection";
-import Receipts from "@/pages/Receipts";
+import { Receipts } from "@/pages/Receipts";
 import "@/test/setup-combobox-polyfills";
 import { taxonomyFixture } from "@/test/taxonomy-fixture";
 

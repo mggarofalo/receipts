@@ -14,7 +14,7 @@ import { mockQueryResult } from "@/test/mock-hooks";
 import { usePurchaseSearch } from "@/hooks/usePurchaseSearch";
 import { useCategoryTaxonomy } from "@/hooks/useCategoryTaxonomy";
 import { taxonomyFixture } from "@/test/taxonomy-fixture";
-import PurchaseSearch from "./PurchaseSearch";
+import { PurchaseSearch } from "./PurchaseSearch";
 import { chooseCategoryOption } from "@/test/category-picker";
 vi.mock("@/hooks/usePurchaseSearch", () => ({ usePurchaseSearch: vi.fn() }));
 vi.mock("@/hooks/useCategoryTaxonomy", () => ({

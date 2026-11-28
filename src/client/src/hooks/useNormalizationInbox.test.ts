@@ -2,16 +2,16 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "@/test/test-utils";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-invalidation";
 import {
-  normalizationInboxKey,
   useNormalizationInbox,
   useNormalizationInboxActions,
   useNormalizationInboxPreferences,
 } from "./useNormalizationInbox";
 
 vi.mock("@/lib/api-client", () => ({
-  default: { GET: vi.fn(), PUT: vi.fn(), POST: vi.fn() },
+  client: { GET: vi.fn(), PUT: vi.fn(), POST: vi.fn() },
 }));
 function setup() {
   const cache = createQueryClient();
@@ -44,7 +44,7 @@ it("uses server pagination and search while passing cancellation to the request"
 
 it("retains failed preference reads as errors rather than silently treating them as disabled consent", async () => {
   vi.mocked(client.GET).mockResolvedValue({
-    error: { detail: "Settings unavailable" },
+    error: { status: 503, detail: "Settings unavailable" },
     response: new Response(null, { status: 503 }),
   } as never);
   const { result } = renderHook(
@@ -61,11 +61,11 @@ it("retains failed preference reads as errors rather than silently treating them
 
 it("saves the observed preference revision and invalidates both inbox and preferences only on success", async () => {
   const { cache, wrapper } = setup();
-  cache.setQueryDefaults(normalizationInboxKey, { gcTime: Infinity });
-  cache.setQueryData([...normalizationInboxKey, "preferences"], {
+  cache.setQueryDefaults(queryKeys.normalizationInbox, { gcTime: Infinity });
+  cache.setQueryData([...queryKeys.normalizationInbox, "preferences"], {
     enabled: false,
   });
-  cache.setQueryData([...normalizationInboxKey, "sources", "", 0, 25], {
+  cache.setQueryData([...queryKeys.normalizationInbox, "sources", "", 0, 25], {
     items: [],
   });
   const body = {
@@ -76,7 +76,7 @@ it("saves the observed preference revision and invalidates both inbox and prefer
   };
   vi.mocked(client.PUT)
     .mockResolvedValueOnce({
-      error: { detail: "Consent changed" },
+      error: { status: 409, detail: "Consent changed" },
       response: new Response(null, { status: 409 }),
     } as never)
     .mockResolvedValueOnce({
@@ -92,7 +92,7 @@ it("saves the observed preference revision and invalidates both inbox and prefer
     ).rejects.toMatchObject({ status: 409, detail: "Consent changed" });
   });
   expect(
-    cache.getQueryState([...normalizationInboxKey, "preferences"])
+    cache.getQueryState([...queryKeys.normalizationInbox, "preferences"])
       ?.isInvalidated,
   ).toBe(false);
   await act(async () => {
@@ -103,11 +103,11 @@ it("saves the observed preference revision and invalidates both inbox and prefer
     { body, middleware: expect.any(Array) },
   );
   expect(
-    cache.getQueryState([...normalizationInboxKey, "preferences"])
+    cache.getQueryState([...queryKeys.normalizationInbox, "preferences"])
       ?.isInvalidated,
   ).toBe(true);
   expect(
-    cache.getQueryState([...normalizationInboxKey, "sources", "", 0, 25])
+    cache.getQueryState([...queryKeys.normalizationInbox, "sources", "", 0, 25])
       ?.isInvalidated,
   ).toBe(true);
 });

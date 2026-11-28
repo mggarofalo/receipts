@@ -2,10 +2,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createQueryWrapper } from "@/test/test-utils";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { JevConnection } from "./JevConnection";
 vi.mock("@/lib/api-client", () => ({
-  default: { GET: vi.fn(), POST: vi.fn() },
+  client: { GET: vi.fn(), POST: vi.fn() },
 }));
 describe("JevConnection", () => {
   beforeEach(() => {

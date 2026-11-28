@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using API.Authentication;
 using API.Generated.Dtos;
 using API.Http;
 using Application.Normalization;
@@ -17,22 +17,21 @@ namespace API.Controllers;
 [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
 [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
 [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
-[Authorize(Policy = "RequireAdmin")]
+[Authorize(Policy = AuthPolicies.RequireAdmin)]
 public class NormalizationCatalogController(INormalizationCatalogService service) : ControllerBase
 {
-	private string Actor => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
 
 	[HttpPost("targets/{id:guid}/preview-label")]
 	[EndpointSummary("Preview a global display label change and affected purchases")]
 	public Task<Results<Ok<NormalizationCatalogLabelReviewResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> PreviewLabel(
 		Guid id, [FromBody] NormalizationCatalogLabelPreviewRequest request, CancellationToken cancellationToken) =>
-		Execute(async () => Map(await service.PreviewLabelAsync(Actor, id, request.DisplayLabel, cancellationToken)));
+		Execute(async () => Map(await service.PreviewLabelAsync(User.ActorId(), id, request.DisplayLabel, cancellationToken)));
 
 	[HttpPost("targets/{id:guid}/approve-label")]
 	[EndpointSummary("Approve a global display label change at the reviewed revision")]
 	public Task<Results<Ok<NormalizationCatalogLabelReviewResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> ApproveLabel(
 		Guid id, [FromBody] NormalizationCatalogLabelApprovalRequest request, CancellationToken cancellationToken) =>
-		Execute(async () => Map(await service.ApproveLabelAsync(Actor, id,
+		Execute(async () => Map(await service.ApproveLabelAsync(User.ActorId(), id,
 			new(request.DisplayLabel, request.ExpectedTargetRevision, request.ExpectedAffectedItemCount,
 				request.SuggestionRunId, request.SuggestionProposalId, request.SuggestionRunRevision), cancellationToken)));
 
@@ -52,7 +51,7 @@ public class NormalizationCatalogController(INormalizationCatalogService service
 		string? q = null, string disposition = "needs-review", int offset = 0, int limit = 25, CancellationToken cancellationToken = default) =>
 		Execute(async () =>
 		{
-			NormalizationSourcePage page = await service.ListSourcesAsync(Actor, q, disposition, offset, limit, cancellationToken);
+			NormalizationSourcePage page = await service.ListSourcesAsync(User.ActorId(), q, disposition, offset, limit, cancellationToken);
 			return new NormalizationSourcePageResponse
 			{
 				Total = page.Total,
@@ -87,7 +86,7 @@ public class NormalizationCatalogController(INormalizationCatalogService service
 	public Task<Results<Ok<NormalizationCatalogCoverageResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> GetCoverage(CancellationToken cancellationToken) =>
 		Execute(async () =>
 		{
-			NormalizationCatalogCoverage value = await service.GetCoverageAsync(Actor, cancellationToken);
+			NormalizationCatalogCoverage value = await service.GetCoverageAsync(User.ActorId(), cancellationToken);
 			return new NormalizationCatalogCoverageResponse
 			{
 				TotalItems = value.TotalItems,
@@ -111,7 +110,7 @@ public class NormalizationCatalogController(INormalizationCatalogService service
 	[EndpointSummary("Get matching candidates and approved source examples")]
 	public Task<Results<Ok<List<NormalizationCatalogCandidateResponse>>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> GetCandidates(
 		string location, string description, string? itemCode = null, CancellationToken cancellationToken = default) =>
-		Execute(async () => (await service.GetCandidatesAsync(Actor, new(location, description, itemCode), cancellationToken))
+		Execute(async () => (await service.GetCandidatesAsync(User.ActorId(), new(location, description, itemCode), cancellationToken))
 			.Select(candidate => new NormalizationCatalogCandidateResponse
 			{
 				Id = candidate.Id,
@@ -126,13 +125,13 @@ public class NormalizationCatalogController(INormalizationCatalogService service
 	[EndpointSummary("Get mapping history for a scoped source description")]
 	public Task<Results<Ok<List<NormalizationSourceMappingResponse>>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> ListMappings(
 		string location, string description, string? itemCode = null, CancellationToken cancellationToken = default) =>
-		Execute(async () => (await service.ListMappingsAsync(Actor, new(location, description, itemCode), cancellationToken)).Select(Map).ToList());
+		Execute(async () => (await service.ListMappingsAsync(User.ActorId(), new(location, description, itemCode), cancellationToken)).Select(Map).ToList());
 
 	[HttpPost("operations")]
 	[EndpointSummary("Preview a scoped mapping and historical changes without applying them")]
 	public Task<Results<Ok<NormalizationCatalogOperationResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> Preview(
 		[FromBody] NormalizationCatalogPreviewRequest request, CancellationToken cancellationToken) =>
-		Execute(async () => Map(await service.PreviewAsync(Actor,
+		Execute(async () => Map(await service.PreviewAsync(User.ActorId(),
 			new(request.ClientRequestId, Map(request.Source), request.TargetId, request.TargetRevision,
 								request.NewCanonicalName, request.IncludeLegacyUnknown, request.Exclude,
 								request.SuggestionRunId, request.SuggestionProposalId, request.SuggestionRunRevision), cancellationToken)));
@@ -140,55 +139,54 @@ public class NormalizationCatalogController(INormalizationCatalogService service
 	[HttpGet("operations")]
 	[EndpointSummary("List recent historical normalization operations")]
 	public Task<Results<Ok<List<NormalizationCatalogOperationResponse>>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> ListOperations(CancellationToken cancellationToken) =>
-		Execute(async () => (await service.ListOperationsAsync(Actor, cancellationToken)).Select(Map).ToList());
+		Execute(async () => (await service.ListOperationsAsync(User.ActorId(), cancellationToken)).Select(Map).ToList());
 
 	[HttpGet("operations/{id:guid}")]
 	[EndpointSummary("Get historical normalization progress")]
 	public Task<Results<Ok<NormalizationCatalogOperationResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> GetOperation(Guid id, CancellationToken cancellationToken) =>
-		Execute(async () => Map(await service.GetOperationAsync(Actor, id, cancellationToken)
+		Execute(async () => Map(await service.GetOperationAsync(User.ActorId(), id, cancellationToken)
 			?? throw new NormalizationCatalogException(404, "not_found", "Normalization operation not found.")));
 
 	[HttpPost("operations/{id:guid}/approve")]
 	[EndpointSummary("Approve the preview and apply a bounded historical batch")]
 	public Task<Results<Ok<NormalizationCatalogOperationResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> Approve(
 		Guid id, [FromBody] NormalizationCatalogRevisionRequest request, CancellationToken cancellationToken) =>
-		Execute(async () => Map(await service.ApproveAsync(Actor, id, request.ExpectedRevision, cancellationToken)));
+		Execute(async () => Map(await service.ApproveAsync(User.ActorId(), id, request.ExpectedRevision, cancellationToken)));
 
 	[HttpPost("operations/{id:guid}/resume")]
 	[EndpointSummary("Continue an approved historical operation")]
 	public Task<Results<Ok<NormalizationCatalogOperationResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> Resume(Guid id, CancellationToken cancellationToken) =>
-		Execute(async () => Map(await service.ResumeAsync(Actor, id, cancellationToken)));
+		Execute(async () => Map(await service.ResumeAsync(User.ActorId(), id, cancellationToken)));
 
 	[HttpPost("operations/{id:guid}/cancel")]
 	[EndpointSummary("Stop propagation and revoke the operation mapping")]
 	public Task<Results<Ok<NormalizationCatalogOperationResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> Cancel(
 		Guid id, [FromBody] NormalizationCatalogRevisionRequest request, CancellationToken cancellationToken) =>
-		Execute(async () => Map(await service.CancelAsync(Actor, id, request.ExpectedRevision, cancellationToken)));
+		Execute(async () => Map(await service.CancelAsync(User.ActorId(), id, request.ExpectedRevision, cancellationToken)));
 
 	[HttpPost("operations/{id:guid}/undo")]
 	[EndpointSummary("Undo changes still owned by this operation")]
 	public Task<Results<Ok<NormalizationCatalogOperationResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> Undo(
 		Guid id, [FromBody] NormalizationCatalogRevisionRequest request, CancellationToken cancellationToken) =>
-		Execute(async () => Map(await service.UndoAsync(Actor, id, request.ExpectedRevision, cancellationToken)));
+		Execute(async () => Map(await service.UndoAsync(User.ActorId(), id, request.ExpectedRevision, cancellationToken)));
 
 	[HttpPost("mappings/{id:guid}/revoke")]
 	[EndpointSummary("Revoke a source mapping to stop future reuse")]
 	public Task<Results<Ok<NormalizationSourceMappingResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> Revoke(
 		Guid id, [FromBody] NormalizationCatalogRevisionRequest request, CancellationToken cancellationToken) =>
-		Execute(async () => Map(await service.RevokeAsync(Actor, id, request.ExpectedRevision, cancellationToken)));
+		Execute(async () => Map(await service.RevokeAsync(User.ActorId(), id, request.ExpectedRevision, cancellationToken)));
 
 	private async Task<Results<Ok<T>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> Execute<T>(Func<Task<T>> action)
 	{
 		try { return TypedResults.Ok(await action()); }
 		catch (NormalizationCatalogException exception)
 		{
-			Response.OnStarting(() => { Response.ContentType = "application/problem+json"; return Task.CompletedTask; });
-			return exception.StatusCode switch
+			return exception.Status switch
 			{
-				400 => ApiProblem.BadRequest(exception.Message),
-				403 => new ForbiddenProblem(exception.Message, exception.Code),
-				404 => ApiProblem.NotFound(exception.Message),
-				_ => ApiProblem.Conflict(exception.Message, new Dictionary<string, object?>(exception.Extensions) { ["code"] = exception.Code }),
+				400 => ApiProblem.BadRequest(exception),
+				403 => ApiProblem.Forbidden(exception),
+				404 => ApiProblem.NotFound(exception),
+				_ => ApiProblem.Conflict(exception),
 			};
 		}
 	}

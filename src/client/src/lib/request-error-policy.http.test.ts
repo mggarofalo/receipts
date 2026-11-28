@@ -12,7 +12,7 @@ let server: Server;
 let requests: Received[];
 let finalStatus: number;
 let gate: { promise: Promise<void>; resolve: () => void } | undefined;
-let client: typeof import("./api-client").default;
+let client: typeof import("./api-client").client;
 let auth: typeof import("./auth");
 let localErrorPolicy: typeof import("./request-error-policy").localErrorPolicy;
 let unsubscribe: () => void;
@@ -75,7 +75,7 @@ beforeEach(async () => {
   if (!address || typeof address === "string")
     throw new Error("TCP listener required");
   vi.stubEnv("VITE_API_URL", `http://127.0.0.1:${address.port}`);
-  ({ default: client } = await import("./api-client"));
+  ({ client } = await import("./api-client"));
   auth = await import("./auth");
   ({ localErrorPolicy } = await import("./request-error-policy"));
   unsubscribe = (await import("./server-error-bus")).addServerErrorListener(

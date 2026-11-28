@@ -48,48 +48,6 @@ public class CardRepositoryTests
 	}
 
 	[Fact]
-	public async Task GetByTransactionIdAsync_ExistingTransactionId_ReturnsCorrectAccount()
-	{
-		// Arrange
-		using ApplicationDbContext context = _contextFactory.CreateDbContext();
-		AccountEntity parentAccount = AccountEntityGenerator.Generate();
-		await context.Accounts.AddAsync(parentAccount);
-		CardEntity accountEntity = CardEntityGenerator.Generate();
-		accountEntity.AccountId = parentAccount.Id;
-		accountEntity.Id = parentAccount.Id;
-		await context.Cards.AddAsync(accountEntity);
-		TransactionEntity transactionEntity = TransactionEntityGenerator.Generate(accountId: parentAccount.Id);
-		await context.Transactions.AddAsync(transactionEntity);
-		await context.SaveChangesAsync(CancellationToken.None);
-
-		CardRepository repository = new(_contextFactory);
-
-		// Act
-		CardEntity? actual = await repository.GetByTransactionIdAsync(transactionEntity.Id, CancellationToken.None);
-
-		// Assert
-		Assert.NotNull(actual);
-		actual.Should().BeEquivalentTo(accountEntity, opt => opt.Excluding(x => x.ParentAccount));
-
-		_contextFactory.ResetDatabase();
-	}
-
-	[Fact]
-	public async Task GetByTransactionIdAsync_NonExistingTransactionId_ReturnsNull()
-	{
-		// Arrange
-		CardRepository repository = new(_contextFactory);
-
-		// Act
-		CardEntity? result = await repository.GetByTransactionIdAsync(Guid.NewGuid(), CancellationToken.None);
-
-		// Assert
-		Assert.Null(result);
-
-		_contextFactory.ResetDatabase();
-	}
-
-	[Fact]
 	public async Task GetAllAsync_ReturnsAllAccounts()
 	{
 		// Arrange

@@ -18,10 +18,10 @@ import { AppearanceProvider } from "@/contexts/AppearanceContext";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { RootLayout } from "@/components/RootLayout";
 import { CardForm } from "./CardForm";
-import Cards from "@/pages/Cards";
+import { Cards } from "@/pages/Cards";
 import { TransactionsSection } from "@/pages/new-receipt/TransactionsSection";
 import { ReceiptTransactionsCard } from "./ReceiptTransactionsCard";
-import YnabSettings from "@/pages/settings/YnabSettings";
+import { YnabSettings } from "@/pages/settings/YnabSettings";
 import { createAppQueryClient } from "@/lib/query-client";
 import { clearTokens, setTokens } from "@/lib/auth";
 import { clearServerErrorPageFlag } from "@/lib/server-error-bus";
@@ -99,7 +99,7 @@ const server = setupServer(
   ...["receipts", "ynab/categories"].map((path) =>
     http.get(`*/api/${path}`, () => page([])),
   ),
-  ...["envelopes", "ynab/envelope-mappings", "ynab/envelope-mappings/unmapped"].map(
+  ...["envelopes", "ynab/envelope-mappings"].map(
     (path) => http.get(`*/api/${path}`, () => HttpResponse.json({ data: [] })),
   ),
   http.get("*/api/ynab/rate-limit-status", () =>

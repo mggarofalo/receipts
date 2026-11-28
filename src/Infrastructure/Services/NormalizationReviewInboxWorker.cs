@@ -1,10 +1,11 @@
+using Infrastructure.Utilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Services;
 
-public sealed class NormalizationReviewInboxWorker(IServiceScopeFactory scopes, ILogger<NormalizationReviewInboxWorker> logger) : BackgroundService
+public sealed class NormalizationReviewInboxWorker(IServiceScopeFactory scopes, ILogger<NormalizationReviewInboxWorker> logger, TimeProvider clock) : BackgroundService
 {
 	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 	{
@@ -19,8 +20,7 @@ public sealed class NormalizationReviewInboxWorker(IServiceScopeFactory scopes, 
 			}
 			catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
 			catch (Exception exception) { logger.LogWarning("Review inbox reconciliation deferred ({ExceptionType})", exception.GetType().Name); }
-			try { await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken); }
-			catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+			if (!await PollingDelay.WaitAsync(clock, TimeSpan.FromSeconds(30), stoppingToken)) { break; }
 		}
 	}
 }

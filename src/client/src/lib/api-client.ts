@@ -93,7 +93,7 @@ async function fetchWithTokenRefresh(request: Request): Promise<Response> {
   }
 }
 
-const client = createClient<paths>({ baseUrl: apiBaseUrl, fetch: fetchWithTokenRefresh });
+export const client = createClient<paths>({ baseUrl: apiBaseUrl, fetch: fetchWithTokenRefresh });
 
 const authMiddleware: Middleware = {
   async onRequest({ request }) {
@@ -203,14 +203,15 @@ const errorNormalizationMiddleware: Middleware = {
 
     // Shape 1: already ProblemDetails. Leave the response untouched so the
     // server's own `status`, `errors` map and `detail` survive verbatim.
-    // The status must be a *number*: `handleGlobalError` keys off that, so a
-    // body carrying `status: "error"` would otherwise pass through and still
-    // toast nothing. Stamping the real HTTP status over it is the fix.
+    // Its `status` must equal the HTTP status: `handleGlobalError` and callers'
+    // `onError` key off it, so a body carrying `status: "error"` (or a stale
+    // number) gets the real HTTP status stamped over it below. Callers can
+    // therefore rely on `error.status` without consulting the response.
     if (
       body &&
       typeof body === "object" &&
       !Array.isArray(body) &&
-      typeof (body as Record<string, unknown>).status === "number"
+      (body as Record<string, unknown>).status === response.status
     ) {
       return undefined;
     }
@@ -231,5 +232,3 @@ client.use(errorNormalizationMiddleware);
 client.use(authMiddleware);
 client.use(signalRConnectionMiddleware);
 client.use(serverErrorMiddleware);
-
-export default client;

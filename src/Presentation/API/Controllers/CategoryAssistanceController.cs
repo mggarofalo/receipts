@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using API.Authentication;
 using API.Http;
 using Application.Classification;
 using Application.Taxonomy;
@@ -40,14 +40,14 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 	}
 
 	[HttpGet("settings")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[ProducesResponseType(StatusCodes.Status403Forbidden)]
 	[EndpointSummary("Read deployment-wide category assistance settings")]
 	public async Task<Ok<CategoryAssistanceSettings>> Settings(CancellationToken ct) =>
 		TypedResults.Ok(await settingsStore.GetAsync(ct));
 
 	[HttpPut("settings")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[EndpointSummary("Update audited category assistance consent and limits")]
 	public async Task<Results<Ok<CategoryAssistanceSettings>, BadRequestProblem, ForbiddenProblem, ConflictProblem>>
 		UpdateSettings([FromBody] CategoryAssistanceSettingsRequest request, CancellationToken ct)
@@ -58,7 +58,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 			bool autoApply = request.AutoApply ?? (await settingsStore.GetAsync(ct)).AutoApply;
 			var proposed = new CategoryAssistanceSettings(request.Enabled, request.Provider, request.Model,
 				request.DailyLimit, request.PendingLimit, request.ExpectedRevision, autoApply);
-			var saved = await settingsStore.UpdateAsync(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "",
+			var saved = await settingsStore.UpdateAsync(User.ActorId(),
 				request.ExpectedRevision, proposed, ct);
 			return TypedResults.Ok(saved);
 		}
@@ -66,9 +66,9 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 		{
 			return error.Status switch
 			{
-				403 => new ForbiddenProblem(error.Message, "admin_required"),
-				409 => ApiProblem.Conflict(error.Message),
-				_ => ApiProblem.BadRequest(error.Message)
+				403 => ApiProblem.Forbidden(error, "admin_required"),
+				409 => ApiProblem.Conflict(error),
+				_ => ApiProblem.BadRequest(error)
 			};
 		}
 	}
@@ -91,12 +91,12 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 			return TypedResults.Ok(new CategoryAssistanceSuggestionPage(0, offset, limit, []));
 		}
 
-		var actor = User?.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+		var actor = User.ActorId();
 		return TypedResults.Ok(await readStore.ListSuggestionsAsync(actor, review, offset, limit, ct));
 	}
 
 	[HttpGet("activity")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[ProducesResponseType(StatusCodes.Status403Forbidden)]
 	[EndpointSummary("Read aggregate category assistance activity")]
 	public async Task<Ok<CategoryAssistanceActivity>> Activity(CancellationToken ct) =>
@@ -114,7 +114,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 			return ApiProblem.NotFound("Suggestion does not exist.");
 		}
 
-		var actor = User?.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+		var actor = User.ActorId();
 		var suggestion = await readStore.GetSuggestionAsync(actor, attemptId, ct);
 		return suggestion is null
 				? ApiProblem.NotFound("Suggestion does not exist.")
@@ -130,9 +130,9 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 		try
 		{
 			return TypedResults.Ok(await decisionStore.ListEligibleItemsAsync(
-			User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "", attemptId, offset, limit, ct));
+			User.ActorId(), attemptId, offset, limit, ct));
 		}
-		catch (TaxonomyException error) { return error.Status == 404 ? ApiProblem.NotFound(error.Message) : ApiProblem.BadRequest(error.Message); }
+		catch (TaxonomyException error) { return error.Status == 404 ? ApiProblem.NotFound(error) : ApiProblem.BadRequest(error); }
 	}
 
 	[HttpGet("review-preferences")]
@@ -143,11 +143,11 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 		try
 		{
 			return TypedResults.Ok(await reviewPreferenceStore.ListSavedAsync(
-				User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "", offset, limit, ct));
+				User.ActorId(), offset, limit, ct));
 		}
 		catch (TaxonomyException error)
 		{
-			return error.Status == 403 ? new ForbiddenProblem(error.Message, "writer_required") : ApiProblem.BadRequest(error.Message);
+			return error.Status == 403 ? ApiProblem.Forbidden(error, "writer_required") : ApiProblem.BadRequest(error);
 		}
 	}
 
@@ -160,7 +160,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 		try
 		{
 			return TypedResults.Ok(await reviewPreferenceStore.UpdateSavedAsync(
-				User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "", attemptId, request, ct));
+				User.ActorId(), attemptId, request, ct));
 		}
 		catch (TaxonomyException error) { return ReviewError(error); }
 	}
@@ -173,7 +173,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 		try
 		{
 			return TypedResults.Ok(await reviewPreferenceStore.GetAsync(
-			User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "", attemptId, ct));
+			User.ActorId(), attemptId, ct));
 		}
 		catch (TaxonomyException error) { return ReviewError(error); }
 	}
@@ -187,7 +187,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 		try
 		{
 			return TypedResults.Ok(await reviewPreferenceStore.UpdateAsync(
-			User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "", attemptId, request, ct));
+			User.ActorId(), attemptId, request, ct));
 		}
 		catch (TaxonomyException error) { return ReviewError(error); }
 	}
@@ -195,10 +195,10 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 	private static Results<Ok<CategoryAssistanceReviewPreference>, BadRequestProblem, ForbiddenProblem,
 		NotFoundProblem, ConflictProblem> ReviewError(TaxonomyException error) => error.Status switch
 		{
-			403 => new ForbiddenProblem(error.Message, "writer_required"),
-			404 => ApiProblem.NotFound(error.Message),
-			409 => ApiProblem.Conflict(error.Message),
-			_ => ApiProblem.BadRequest(error.Message)
+			403 => ApiProblem.Forbidden(error, "writer_required"),
+			404 => ApiProblem.NotFound(error),
+			409 => ApiProblem.Conflict(error),
+			_ => ApiProblem.BadRequest(error)
 		};
 
 	[HttpPost("suggestions/{attemptId:guid}/accept")]
@@ -210,7 +210,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 		try
 		{
 			return TypedResults.Ok(await decisionStore.AcceptAsync(
-			User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "", attemptId, request, ct));
+			User.ActorId(), attemptId, request, ct));
 		}
 		catch (TaxonomyException error) { return DecisionError(error); }
 	}
@@ -224,7 +224,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 		try
 		{
 			return TypedResults.Ok(await decisionStore.DismissAsync(
-			User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "", attemptId, request.OperationId, ct));
+			User.ActorId(), attemptId, request.OperationId, ct));
 		}
 		catch (TaxonomyException error) { return DecisionError(error); }
 	}
@@ -232,9 +232,9 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 	private static Results<Ok<CategoryAssistanceDecisionResult>, BadRequestProblem, ForbiddenProblem,
 		NotFoundProblem, ConflictProblem> DecisionError(TaxonomyException error) => error.Status switch
 		{
-			403 => new ForbiddenProblem(error.Message, "writer_required"),
-			404 => ApiProblem.NotFound(error.Message),
-			409 => ApiProblem.Conflict(error.Message),
-			_ => ApiProblem.BadRequest(error.Message)
+			403 => ApiProblem.Forbidden(error, "writer_required"),
+			404 => ApiProblem.NotFound(error),
+			409 => ApiProblem.Conflict(error),
+			_ => ApiProblem.BadRequest(error)
 		};
 }

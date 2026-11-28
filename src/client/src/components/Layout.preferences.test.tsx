@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AppearanceProvider } from "@/contexts/AppearanceContext";
 import { ShortcutsProvider } from "@/contexts/ShortcutsContext";
 import { AuthContext, type AuthContextValue } from "@/contexts/auth-context";
-import Settings from "@/pages/Settings";
+import { Settings } from "@/pages/Settings";
 import { Layout } from "./Layout";
 vi.mock("@/hooks/useSignalR", () => ({
   useSignalR: () => ({ connectionState: "connected" }),

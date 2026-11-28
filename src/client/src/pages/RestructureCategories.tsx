@@ -42,7 +42,7 @@ function progressText(application: RestructureApplication) {
   return `${Number(p.applied)} of ${Number(p.total) - Number(p.conflicted)} purchases reassigned`;
 }
 
-function RestructureCategories() {
+export function RestructureCategories() {
   usePageTitle("Restructure categories");
   const fileInput = useRef<HTMLInputElement>(null);
   const [plan, setPlan] = useState<RestructurePlan>();
@@ -267,5 +267,3 @@ function RestructureCategories() {
     </>
   );
 }
-
-export default RestructureCategories;

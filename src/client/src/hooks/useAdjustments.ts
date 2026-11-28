@@ -2,7 +2,7 @@ import { toastErrorPolicy } from "@/lib/request-error-policy";
 import { invalidateDomainChange, queryKeys } from "@/lib/query-invalidation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { toast } from "sonner";
 
 export function useCreateAdjustment() {
@@ -74,11 +74,11 @@ export function useDeleteAdjustments() {
       if (error) throw error;
     },
     onMutate: async (ids) => {
-      await queryClient.cancelQueries({ queryKey: [...queryKeys.adjustments] });
+      await queryClient.cancelQueries({ queryKey: queryKeys.adjustments });
       const previous = queryClient.getQueriesData<{
         data: { id: string }[];
         total: number;
-      }>({ queryKey: [...queryKeys.adjustments, "list"] });
+      }>({ queryKey: queryKeys.adjustmentLists });
       for (const [key] of previous) {
         queryClient.setQueryData(
           key,

@@ -1,3 +1,4 @@
+using API.Authentication;
 using API.Generated.Dtos;
 using Application.Classification;
 using Asp.Versioning;
@@ -9,7 +10,7 @@ namespace API.Controllers;
 [ApiVersion("1.0")]
 [ApiController]
 [Route("api/jev")]
-[Authorize(Policy = "RequireAdmin")]
+[Authorize(Policy = AuthPolicies.RequireAdmin)]
 public sealed class JevController(IClassificationProviderConnection connection) : ControllerBase
 {
 	[HttpGet("status")]

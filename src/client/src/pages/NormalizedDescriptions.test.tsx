@@ -2,7 +2,7 @@ import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithQueryClient } from "@/test/test-utils";
 import { mockMutationResult, mockQueryResult } from "@/test/mock-hooks";
-import NormalizedDescriptions from "./NormalizedDescriptions";
+import { NormalizedDescriptions } from "./NormalizedDescriptions";
 
 vi.mock("@/hooks/usePageTitle", () => ({
   usePageTitle: vi.fn(),

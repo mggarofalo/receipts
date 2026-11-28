@@ -445,14 +445,14 @@ public sealed partial class CategoryAssistanceAutoWriterTests(PostgresFixture se
 		var monitor = new Mock<IOptionsMonitor<CategoryAutoWriteOptions>>();
 		monitor.SetupGet(x => x.CurrentValue).Returns(options ?? new CategoryAutoWriteOptions());
 		return new(factory ?? new Factory(fixture), capability.Object, Options.Create(new ClassificationOptions { WritesEnabled = true }),
-			monitor.Object, TimeProvider.System, cursor ?? new CategoryAssistanceAutoWriteCursor());
+			monitor.Object, TimeProvider.System, cursor ?? new CategoryAssistanceAutoWriteCursor(), new NullCommittedChangePublisher());
 	}
 
 	private HistoricalReclassificationService Historical() =>
 		new(new Factory(fixture), TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }));
 
 	private ClassificationService Classification() =>
-		new(new Factory(fixture), TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }));
+		new(new Factory(fixture), TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }), new NullCommittedChangePublisher());
 
 	private static NormalizationSourceKey Normalized => NormalizationCatalogPolicy.Normalize(new(Store, Description, null));
 
@@ -504,7 +504,7 @@ public sealed partial class CategoryAssistanceAutoWriterTests(PostgresFixture se
 			await migration.ApplyAsync(LegacyMigrationFreeze.Source(plan));
 			Guid head;
 			await using (var db = fixture.CreateDbContext()) { head = (await db.TaxonomyHeads.SingleAsync()).RevisionId; }
-			taxonomy = (await new TaxonomyService(new Factory(fixture), TimeProvider.System).ChangeAsync(actor, new(head, Guid.NewGuid(),
+			taxonomy = (await new TaxonomyService(new Factory(fixture), TimeProvider.System, new NullCommittedChangePublisher()).ChangeAsync(actor, new(head, Guid.NewGuid(),
 				"Auto-write test taxonomy",
 				[new TaxonomyEdit("create", food, Name: "Food", Definition: "Food purchases"),
 				 new TaxonomyEdit("create", bread, food, "Bread", "Bread purchases"),

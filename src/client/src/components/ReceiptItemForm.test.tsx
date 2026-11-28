@@ -75,29 +75,6 @@ vi.mock("./ReceiptPicker", () => ({
   ),
 }));
 
-vi.mock("@/hooks/useCategories", () => ({
-  useAllCategories: vi.fn(() => ({
-    data: [
-      { id: "cat-1", name: "Groceries" },
-      { id: "cat-2", name: "Electronics" },
-    ],
-    total: 2,
-  })),
-}));
-
-vi.mock("@/hooks/useSubcategories", () => ({
-  useAllSubcategoriesByCategoryId: vi.fn(() => ({
-    data: [
-      { id: "sub-1", name: "Dairy" },
-      { id: "sub-2", name: "Bakery" },
-    ],
-    total: 2,
-  })),
-  useCreateSubcategory: vi.fn(() => ({
-    mutateAsync: vi.fn(),
-  })),
-}));
-
 vi.mock("@/hooks/useItemTemplates", () => ({
   useItemTemplates: vi.fn(() => ({
     data: [

@@ -16,7 +16,7 @@ public class ValidationCompositionTests
 	private static ServiceProvider CreateProvider(Mock<IItemTemplateSimilarityService> similarity, Mock<IItemTemplateHistoryCandidateService> history)
 	{
 		ServiceCollection services = new();
-		services.RegisterApplicationServices(new ConfigurationBuilder().Build());
+		services.RegisterApplicationServices();
 		services.AddSingleton(similarity.Object);
 		services.AddSingleton(history.Object);
 		return services.BuildServiceProvider();

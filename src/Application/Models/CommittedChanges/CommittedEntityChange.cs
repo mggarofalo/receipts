@@ -1,5 +1,9 @@
 namespace Application.Models.CommittedChanges;
 
+/// <summary>
+/// Every kind of entity whose committed changes are broadcast to clients. The API maps each
+/// value to its wire name in exactly one place (<c>API.Services.EntityChangeNames</c>).
+/// </summary>
 public enum CommittedEntityType
 {
 	ReceiptItem,
@@ -10,6 +14,16 @@ public enum CommittedEntityType
 	YnabSyncRecord,
 	YnabSyncEvent,
 	Taxonomy,
+	Receipt,
+	Transaction,
+	Adjustment,
+	Account,
+	Card,
+	Category,
+	Subcategory,
+	ItemTemplate,
+	DuplicateAcceptance,
+	BackupImport,
 }
 
 public enum CommittedChangeType

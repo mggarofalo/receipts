@@ -47,9 +47,13 @@ export function parseProblemDetails(
  *      Still live, and the reason this function cannot be retired.
  *
  * Only shape 1 has a `status`, and `handleGlobalError` keys off `status` to
- * decide whether to toast — so shapes 2 and 3 fail *silently* unless they are
- * normalised here. Shape 3 is worse still: `undefined` is falsy, so a caller
- * writing `if (error) throw error` treats a 403 or 404 as a success.
+ * decide whether to toast — so shapes 2 and 3 would fail silently, and shape 3
+ * (falsy) would make `if (error) throw error` treat a 403 or 404 as success.
+ *
+ * `errorNormalizationMiddleware` in `api-client.ts` applies this to every
+ * failed response, so callers of the shared client can rely on
+ * `if (error) throw error`. Call it directly only for responses that did not
+ * pass through that client.
  *
  * Always pass the real `response.status`; it is authoritative even when the
  * body claims otherwise.

@@ -1,4 +1,5 @@
 import { RequestFailure } from "@/components/RequestFailure";
+import { formatMilliunits } from "@/lib/format";
 import { extractErrorMessage } from "@/lib/problem-details";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
@@ -29,16 +30,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 interface YnabSplitComparisonContentProps {
   receiptId: string;
-}
-
-/**
- * Formats a YNAB milliunit value as a dollar string (e.g. -11000 → "-$11.00").
- * YNAB amounts are stored in signed milliunits — negative for outflows.
- */
-function formatMilliunits(milliunits: number): string {
-  const dollars = milliunits / 1000;
-  const sign = dollars < 0 ? "-" : "";
-  return `${sign}$${Math.abs(dollars).toFixed(2)}`;
 }
 
 export function YnabSplitComparisonContent({

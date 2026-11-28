@@ -1,10 +1,11 @@
 #!/usr/bin/env dotnet
+#:include Shared/ScriptSupport.cs
 
 using System.Diagnostics;
 
-string composeProject = Path.GetFileName(GetRepoRoot()).ToLowerInvariant();
+string composeProject = Path.GetFileName(ScriptSupport.GetRepoRoot()).ToLowerInvariant();
 string volumeName = $"{composeProject}_db-data";
-string repoRoot = GetRepoRoot();
+string repoRoot = ScriptSupport.GetRepoRoot();
 
 Console.WriteLine($"Volume: {volumeName}");
 Console.WriteLine();
@@ -64,18 +65,4 @@ static async Task<int> RunAsync(string command, string[] arguments, string worki
 
     await process.WaitForExitAsync();
     return process.ExitCode;
-}
-
-static string GetRepoRoot()
-{
-    ProcessStartInfo psi = new("git", ["rev-parse", "--show-toplevel"])
-    {
-        RedirectStandardOutput = true,
-        UseShellExecute = false,
-    };
-
-    using Process? proc = Process.Start(psi);
-    string output = proc!.StandardOutput.ReadToEnd().Trim();
-    proc.WaitForExit();
-    return output;
 }

@@ -15,7 +15,7 @@ public partial class BackupImportService
 	private const string LegacyBackupActor = "legacy_backup_import";
 
 	// Capture only the source file. Destination suggestions must never alter imported meaning.
-	private static async Task<LegacyMigrationRequest> CaptureLegacyTaxonomyAsync(
+	private async Task<LegacyMigrationRequest> CaptureLegacyTaxonomyAsync(
 		SqliteConnection sqlite, string path, int version, CancellationToken ct)
 	{
 		await using FileStream file = File.OpenRead(path);
@@ -73,7 +73,7 @@ public partial class BackupImportService
 					product.HasValue && !products.Contains(product.Value) ? "missing_product" : null));
 			}
 		}
-		DateTimeOffset now = DateTimeOffset.UtcNow;
+		DateTimeOffset now = timeProvider.GetUtcNow();
 		DateTimeOffset observed = new(now.Ticks - now.Ticks % 10, TimeSpan.Zero);
 		return new(dataset, operation, LegacyTaxonomyMigrationService.InitialOperationKind, LegacyBackupActor,
 			observed, categories, subcategories, items);

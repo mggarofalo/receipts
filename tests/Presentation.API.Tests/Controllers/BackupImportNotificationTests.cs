@@ -5,6 +5,7 @@ using API.Services;
 using Application.Exceptions;
 using Application.Interfaces.Services;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -30,6 +31,7 @@ public class BackupImportNotificationTests : IDisposable
 		services.AddSingleton(_export.Object);
 		services.AddSingleton(_import.Object);
 		services.AddSingleton(_notifier.Object);
+		services.AddSingleton(TimeProvider.System);
 		services.AddSingleton<ILogger<BackupController>>(NullLogger<BackupController>.Instance);
 		_services = services.BuildServiceProvider();
 		_controller = ActivatorUtilities.CreateInstance<BackupController>(_services);
@@ -60,7 +62,7 @@ public class BackupImportNotificationTests : IDisposable
 
 				return Result(created);
 			});
-		_notifier.Setup(notifier => notifier.NotifyAllChanged("backup-import", "updated"))
+		_notifier.Setup(notifier => notifier.NotifyAllChanged(CommittedEntityType.BackupImport, CommittedChangeType.Updated))
 			.Callback(() => order.Add("notification enqueued"))
 			.Returns(Task.CompletedTask);
 		using MemoryStream contents = new([1, 2, 3]);
@@ -73,7 +75,7 @@ public class BackupImportNotificationTests : IDisposable
 
 		response.Result.Should().BeOfType<Ok<BackupImportResponse>>().Which.Value!.TotalCreated.Should().Be(created);
 		order.Should().Equal("service returned committed result", "notification enqueued");
-		_notifier.Verify(notifier => notifier.NotifyAllChanged("backup-import", "updated"), Times.Once);
+		_notifier.Verify(notifier => notifier.NotifyAllChanged(CommittedEntityType.BackupImport, CommittedChangeType.Updated), Times.Once);
 		_notifier.VerifyNoOtherCalls();
 	}
 

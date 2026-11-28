@@ -1,8 +1,9 @@
 #!/usr/bin/env dotnet
+#:include Shared/ScriptSupport.cs
 
 using System.Diagnostics;
 
-string repoRoot = GetRepoRoot();
+string repoRoot = ScriptSupport.GetRepoRoot();
 string apiProjectDirectory = Path.Combine(repoRoot, "src", "Presentation", "API");
 string generationCache = Path.Combine(apiProjectDirectory, "obj", "API.OpenApiFiles.cache");
 
@@ -35,18 +36,3 @@ if (process is null)
 
 await process.WaitForExitAsync();
 return process.ExitCode;
-
-static string GetRepoRoot()
-{
-	ProcessStartInfo startInfo = new("git", ["rev-parse", "--show-toplevel"])
-	{
-		RedirectStandardOutput = true,
-		UseShellExecute = false,
-	};
-
-	using Process process = Process.Start(startInfo)
-		?? throw new InvalidOperationException("Failed to locate the repository root.");
-	string output = process.StandardOutput.ReadToEnd().Trim();
-	process.WaitForExit();
-	return output;
-}

@@ -70,7 +70,7 @@ public sealed partial class NormalizationAiWorkflowTests
 		Func<Task> approve = () => catalog.ApproveLabelAsync(Owner, target.Id,
 			new(review.ProposedDisplayLabel, review.TargetRevision, review.AffectedItemCount,
 				ready.Id, ready.Proposals.Single().Id, ready.Revision), CancellationToken.None);
-		(await approve.Should().ThrowAsync<NormalizationCatalogException>()).Which.StatusCode.Should().Be(409);
+		(await approve.Should().ThrowAsync<NormalizationCatalogException>()).Which.Status.Should().Be(409);
 		await using var db = fixture.CreateDbContext();
 		(await db.NormalizedDescriptions.SingleAsync(x => x.Id == target.Id)).DisplayLabel.Should().BeNull();
 		(await db.ReceiptItems.SingleAsync(x => x.Id == ids[0])).NormalizedDescriptionId.Should().Be(target.Id);

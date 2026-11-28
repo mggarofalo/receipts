@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Infrastructure.Services;
 
-public class ApiKeyService(IDbContextFactory<ApplicationDbContext> dbContextFactory) : IApiKeyService
+public class ApiKeyService(IDbContextFactory<ApplicationDbContext> dbContextFactory, TimeProvider timeProvider) : IApiKeyService
 {
 	public async Task<CreateApiKeyResult> CreateApiKeyAsync(string userId, string name, DateTimeOffset? expiresAt, bool bypassRateLimit = false, CancellationToken cancellationToken = default)
 	{
@@ -20,7 +20,7 @@ public class ApiKeyService(IDbContextFactory<ApplicationDbContext> dbContextFact
 			Name = name,
 			KeyHash = keyHash,
 			UserId = userId,
-			CreatedAt = DateTimeOffset.UtcNow,
+			CreatedAt = timeProvider.GetUtcNow(),
 			ExpiresAt = expiresAt,
 			IsRevoked = false,
 			BypassRateLimit = bypassRateLimit,
@@ -80,7 +80,7 @@ public class ApiKeyService(IDbContextFactory<ApplicationDbContext> dbContextFact
 	public async Task<ApiKeyValidationResult?> GetUserIdByApiKeyAsync(string rawKey, CancellationToken cancellationToken = default)
 	{
 		string keyHash = HashKey(rawKey);
-		DateTimeOffset now = DateTimeOffset.UtcNow;
+		DateTimeOffset now = timeProvider.GetUtcNow();
 
 		await using ApplicationDbContext context = await dbContextFactory.CreateDbContextAsync(cancellationToken);
 

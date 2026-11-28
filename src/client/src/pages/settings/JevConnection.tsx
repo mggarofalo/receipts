@@ -1,11 +1,9 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSessionMutation } from "@/hooks/useSessionMutation";
-import client from "@/lib/api-client";
+import {
+  useCheckJevConnection,
+  useJevConnectionStatus,
+} from "@/hooks/useJevConnection";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 
-import { localErrorPolicy } from "@/lib/request-error-policy";
-
-const queryKey = ["jev", "connection"];
 const statusLabels = {
   missing: "Not configured",
   disabled: "Disabled",
@@ -15,33 +13,8 @@ const statusLabels = {
   unavailable: "Unavailable",
 };
 export function JevConnection() {
-  const cache = useQueryClient();
-  const status = useQuery({
-    queryKey,
-    ...localErrorPolicy.query,
-    queryFn: async ({ signal }) => {
-      const { data, error } = await client.GET("/api/jev/status", {
-        signal,
-        ...localErrorPolicy.request,
-      });
-      if (error || !data) throw new Error("Connection status unavailable");
-      return data;
-    },
-  });
-  const check = useSessionMutation({
-    ...localErrorPolicy.mutation,
-    mutationFn: async () => {
-      const { data, error } = await client.POST(
-        "/api/jev/check",
-        localErrorPolicy.request,
-      );
-      if (error || !data) throw new Error("Connection check unavailable");
-      return data;
-    },
-    onSuccess: (data) => {
-      cache.setQueryData(queryKey, data);
-    },
-  });
+  const status = useJevConnectionStatus();
+  const check = useCheckJevConnection();
   const data = status.isError || status.isFetching ? undefined : status.data;
   const configured = data && !["missing", "disabled"].includes(data.state);
   return (

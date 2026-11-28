@@ -1,5 +1,6 @@
 import type { AuthAuditLog } from "@/lib/audit-utils";
-import { formatAuditTimestamp, truncateId } from "@/lib/audit-utils";
+import { truncateId } from "@/lib/audit-utils";
+import { formatDateTime } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -74,7 +75,7 @@ function AuthAuditRow({
       <>
         <TableRow className={log.success === false ? "bg-destructive/5" : ""}>
           <TableCell className="text-xs">
-            {formatAuditTimestamp(log.timestamp)}
+            {formatDateTime(log.timestamp)}
           </TableCell>
           <TableCell>
             <Badge variant={eventBadgeVariant(log.eventType, log.success)}>

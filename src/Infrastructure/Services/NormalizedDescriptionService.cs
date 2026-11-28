@@ -10,6 +10,7 @@ using Domain.NormalizedDescriptions;
 using Infrastructure.Configurations;
 using Infrastructure.Entities.Audit;
 using Infrastructure.Entities.Core;
+using Infrastructure.Extensions;
 using Infrastructure.Mapping;
 using Infrastructure.Utilities;
 using Microsoft.EntityFrameworkCore;
@@ -22,18 +23,9 @@ public class NormalizedDescriptionService(
 	IDbContextFactory<ApplicationDbContext> contextFactory,
 	IEmbeddingService embeddingService,
 	NormalizedDescriptionMapper mapper,
-	ICommittedChangePublisher committedChangePublisher) : INormalizedDescriptionService
+	ICommittedChangePublisher committedChangePublisher,
+	TimeProvider timeProvider) : INormalizedDescriptionService
 {
-	// Direct-construction overload for isolated tests and tools that have no connected clients.
-	// Dependency injection resolves the publisher-aware constructor in every configured host.
-	public NormalizedDescriptionService(
-		IDbContextFactory<ApplicationDbContext> contextFactory,
-		IEmbeddingService embeddingService,
-		NormalizedDescriptionMapper mapper)
-		: this(contextFactory, embeddingService, mapper, new NullCommittedChangePublisher())
-	{
-	}
-
 	public const string ReceiptItemNotFound = "Receipt item not found.";
 	private const string PostgreSQL = "Npgsql.EntityFrameworkCore.PostgreSQL";
 
@@ -84,7 +76,7 @@ public class NormalizedDescriptionService(
 						new FieldChange { FieldName = "status", OldValue = NormalizedDescriptionStatus.Rejected.ToString(), NewValue = NormalizedDescriptionStatus.Active.ToString() },
 						new FieldChange { FieldName = "canonicalName", OldValue = null, NewValue = existing.CanonicalName },
 					],
-					DateTimeOffset.UtcNow);
+					timeProvider.GetUtcNow());
 				await context.SaveChangesAsync(cancellationToken);
 				await committedChangePublisher.PublishAsync(new(
 					CommittedEntityType.NormalizedDescription,
@@ -330,7 +322,7 @@ public class NormalizedDescriptionService(
 		// so the trail is findable whether you start from the row that survived or the one that
 		// vanished — the discarded id is about to stop existing, and an entry filed under it is the
 		// only way to answer "what happened to X?" afterwards.
-		DateTimeOffset now = DateTimeOffset.UtcNow;
+		DateTimeOffset now = timeProvider.GetUtcNow();
 		string discardName = discard.CanonicalName;
 		string keepName = keep.CanonicalName;
 
@@ -473,7 +465,7 @@ public class NormalizedDescriptionService(
 			Status = NormalizedDescriptionStatus.Active,
 			Embedding = embeddingVector,
 			EmbeddingModelVersion = embeddingVector is null ? null : OnnxEmbeddingService.EmbeddingSpaceFingerprint,
-			CreatedAt = DateTimeOffset.UtcNow
+			CreatedAt = timeProvider.GetUtcNow()
 		};
 		if (wasInserted)
 		{
@@ -485,8 +477,7 @@ public class NormalizedDescriptionService(
 			{
 				await context.SaveChangesAsync(cancellationToken);
 			}
-			catch (DbUpdateException exception) when (exception.InnerException is Npgsql.PostgresException
-			{ SqlState: Npgsql.PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_NormalizedDescriptions_CanonicalName_Lower" })
+			catch (DbUpdateException exception) when (exception.IsUniqueViolation("IX_NormalizedDescriptions_CanonicalName_Lower"))
 			{
 				// SaveChanges rolled back its savepoint and detached unsuccessful automatic audits.
 				// Reuse only the exact active winner; never retry the insert or commit a partial split.
@@ -542,7 +533,7 @@ public class NormalizedDescriptionService(
 
 		if (anythingMoved)
 		{
-			DateTimeOffset now = DateTimeOffset.UtcNow;
+			DateTimeOffset now = timeProvider.GetUtcNow();
 
 			// The selection can also land on a pre-existing *different* row, which is a re-link
 			// rather than a split into a new description. Recording that distinction keeps the
@@ -670,7 +661,7 @@ public class NormalizedDescriptionService(
 	/// item left pointing at a tombstone would come back from the recycle bin linked to a row the
 	/// reviewer rejected, and no report would ever show it again.
 	/// </remarks>
-	private static async Task DetachItemsForRejectionAsync(
+	private async Task DetachItemsForRejectionAsync(
 		ApplicationDbContext context,
 		NormalizedDescriptionEntity entity,
 		NormalizedDescriptionStatus previous,
@@ -734,7 +725,7 @@ public class NormalizedDescriptionService(
 				new FieldChange { FieldName = "unlinkedTrashedItemCount", OldValue = null, NewValue = (items.Count - unlinkedItemCount).ToString() },
 				new FieldChange { FieldName = "unlinkedTemplateCount", OldValue = null, NewValue = templates.Count.ToString() },
 			],
-			DateTimeOffset.UtcNow);
+			timeProvider.GetUtcNow());
 	}
 
 	public const string RenameTargetNotFound = "Normalized description not found.";
@@ -945,7 +936,7 @@ public class NormalizedDescriptionService(
 				new FieldChange { FieldName = "consolidatedFromId", OldValue = merged ? descriptionId.ToString() : null, NewValue = null },
 				new FieldChange { FieldName = "relinkedItemCount", OldValue = null, NewValue = itemsRelinked.ToString() },
 			],
-			DateTimeOffset.UtcNow);
+			timeProvider.GetUtcNow());
 		await context.SaveChangesAsync(cancellationToken);
 		await committedChangePublisher.PublishAsync(new(
 			CommittedEntityType.NormalizedDescription,
@@ -1142,7 +1133,7 @@ public class NormalizedDescriptionService(
 				new FieldChange { FieldName = "unlinkedItemCount", OldValue = null, NewValue = unlinkedItemCount.ToString() },
 				new FieldChange { FieldName = "unlinkedTrashedItemCount", OldValue = null, NewValue = (items.Count - unlinkedItemCount).ToString() },
 			],
-			DateTimeOffset.UtcNow);
+			timeProvider.GetUtcNow());
 
 		// Single SaveChanges: either the unlink, the delete and the audit entry all
 		// land, or none do. A partial commit would strand items pointing at deleted rows, or record
@@ -1437,7 +1428,7 @@ public class NormalizedDescriptionService(
 			Status = status,
 			Embedding = embedding,
 			EmbeddingModelVersion = embedding is null ? null : OnnxEmbeddingService.EmbeddingSpaceFingerprint,
-			CreatedAt = DateTimeOffset.UtcNow,
+			CreatedAt = timeProvider.GetUtcNow(),
 			NearestNeighbourId = nearestNeighbourId,
 			NearestNeighbourSimilarity = nearestNeighbourSimilarity,
 		};

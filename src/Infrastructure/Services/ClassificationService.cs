@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Infrastructure.Services;
 
-public sealed class ClassificationService(IDbContextFactory<ApplicationDbContext> factory, TimeProvider clock, Microsoft.Extensions.Options.IOptions<ClassificationOptions> options, ICommittedChangePublisher? publisher = null) : IClassificationService
+public sealed class ClassificationService(IDbContextFactory<ApplicationDbContext> factory, TimeProvider clock, Microsoft.Extensions.Options.IOptions<ClassificationOptions> options, ICommittedChangePublisher publisher) : IClassificationService
 {
 	private const string WritesDisabledMessage = "Classification writes are disabled by server configuration. After verifying migration and backup, enable Classification__WritesEnabled and restart the API.";
 
@@ -24,7 +24,7 @@ public sealed class ClassificationService(IDbContextFactory<ApplicationDbContext
 		bool changed = false;
 		PurchaseClassification result = await AssignInTransactionAsync(db, actor, itemId, command, options.Value.WritesEnabled, clock, ct, onChanged: () => changed = true);
 		await transaction.CommitAsync(ct);
-		if (changed && publisher != null)
+		if (changed)
 		{
 			await publisher.PublishAsync(new(CommittedEntityType.ReceiptItem, CommittedChangeType.Updated, itemId));
 		}

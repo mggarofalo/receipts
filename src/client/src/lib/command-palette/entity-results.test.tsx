@@ -170,7 +170,7 @@ describe("useEntityResults", () => {
     const { useUsers } = await import("@/hooks/useUsers");
     vi.mocked(useUsers).mockReturnValue(
       mockQueryResult({
-        data: [{ userId: "u1", email: "bob@example.com" }],
+        data: [{ id: "u1", email: "bob@example.com" }],
       }),
     );
     const { result } = renderHook(() =>
@@ -223,7 +223,7 @@ describe("useEntityResults", () => {
       mockQueryResult({
         data: [
           {
-            userId: "u1",
+            id: "u1",
             email: "bob@example.com",
             firstName: "Bob",
             lastName: "Roy",
@@ -236,6 +236,7 @@ describe("useEntityResults", () => {
     );
     const users = result.current.find((g) => g.id === "users");
     expect(users).toBeDefined();
+    expect(users!.items[0].id).toBe("u1");
     expect(users!.items[0].label).toBe("Bob Roy");
     expect(users!.items[0].meta).toBe("bob@example.com");
   });
@@ -516,7 +517,7 @@ it("discloses bounded users honestly and exposes retry without stale failed acco
   const retry = vi.fn();
   vi.mocked(useUsers).mockReturnValue(
     mockQueryResult({
-      data: [{ userId: "u1", email: "bob@example.com" }],
+      data: [{ id: "u1", email: "bob@example.com" }],
       total: 501,
       isLoading: false,
     }),

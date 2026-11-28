@@ -32,7 +32,7 @@ public sealed class CategoryAssistanceWorkerTests
 				new JevOptions { Enabled = serverEnabled, ApiKey = key });
 		var worker = new CategoryAssistanceWorker(services.GetRequiredService<IServiceScopeFactory>(),
 				services.GetRequiredService<IOptionsMonitor<JevOptions>>(),
-				NullLogger<CategoryAssistanceWorker>.Instance);
+				NullLogger<CategoryAssistanceWorker>.Instance, TimeProvider.System);
 
 		Assert.False(await worker.RunOnceAsync());
 		reconciler.VerifyNoOtherCalls();
@@ -57,7 +57,7 @@ public sealed class CategoryAssistanceWorkerTests
 				new JevOptions { Enabled = true, ApiKey = "key" });
 		var worker = new CategoryAssistanceWorker(services.GetRequiredService<IServiceScopeFactory>(),
 				services.GetRequiredService<IOptionsMonitor<JevOptions>>(),
-				NullLogger<CategoryAssistanceWorker>.Instance);
+				NullLogger<CategoryAssistanceWorker>.Instance, TimeProvider.System);
 
 		Assert.False(await worker.RunOnceAsync());
 		reconciler.VerifyAll();
@@ -74,7 +74,7 @@ public sealed class CategoryAssistanceWorkerTests
 		var autoWrite = new Mock<IOptionsMonitor<CategoryAutoWriteOptions>>();
 		autoWrite.SetupGet(x => x.CurrentValue).Returns(new CategoryAutoWriteOptions { RootAutoWriteThreshold = threshold });
 		var writer = new CategoryAssistanceAutoWriter(factory.Object, Mock.Of<ICategoryAssistanceCapabilitySource>(),
-				Options.Create(new ClassificationOptions { WritesEnabled = writesEnabled }), autoWrite.Object, TimeProvider.System, new CategoryAssistanceAutoWriteCursor());
+				Options.Create(new ClassificationOptions { WritesEnabled = writesEnabled }), autoWrite.Object, TimeProvider.System, new CategoryAssistanceAutoWriteCursor(), new NullCommittedChangePublisher());
 
 		Assert.False(await writer.ApplyNextAsync());
 		factory.VerifyNoOtherCalls();
@@ -101,6 +101,7 @@ public sealed class CategoryAssistanceWorkerTests
 		services.AddSingleton(Mock.Of<IOptionsMonitor<CategoryAutoWriteOptions>>(x => x.CurrentValue == new CategoryAutoWriteOptions()));
 		services.AddSingleton<CategoryAssistanceAutoWriteCursor>();
 		services.AddScoped<CategoryAssistanceAutoWriter>();
+		services.AddSingleton<Application.Interfaces.Services.ICommittedChangePublisher, NullCommittedChangePublisher>();
 		return services.BuildServiceProvider();
 	}
 }

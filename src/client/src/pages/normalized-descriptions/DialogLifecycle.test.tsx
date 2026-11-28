@@ -3,10 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { renderWithQueryClient } from "@/test/test-utils";
 import { mockQueryResult } from "@/test/mock-hooks";
 import { ReviewQueueTab } from "./ReviewQueueTab";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 
 vi.mock("@/lib/api-client", () => ({
-  default: { POST: vi.fn(), GET: vi.fn() },
+  client: { POST: vi.fn(), GET: vi.fn() },
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/hooks/useNormalizedDescriptions", () => ({

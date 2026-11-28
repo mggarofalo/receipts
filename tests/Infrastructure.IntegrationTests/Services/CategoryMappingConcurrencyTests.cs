@@ -36,7 +36,7 @@ public sealed class CategoryMappingConcurrencyTests(PostgresFixture fixture) : I
 			db.UserRoles.Add(new IdentityUserRole<string> { UserId = actor, RoleId = role.Id });
 			await db.SaveChangesAsync();
 		}
-		TaxonomyService taxonomyService = new(new Factory(fixture), TimeProvider.System);
+		TaxonomyService taxonomyService = new(new Factory(fixture), TimeProvider.System, new NullCommittedChangePublisher());
 		taxonomy = (await taxonomyService.ChangeAsync(actor, new(taxonomy, Guid.NewGuid(), "Create mapping test category",
 			new[] { new TaxonomyEdit("create", category, Name: "Mapping test " + category) }))).Id;
 		NormalizationSourceKey source = new("Concurrent mapping store", Guid.NewGuid().ToString(), null);

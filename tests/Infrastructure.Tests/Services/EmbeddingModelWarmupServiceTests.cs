@@ -18,7 +18,7 @@ public class EmbeddingModelWarmupServiceTests
 			.Returns(Task.CompletedTask);
 		EmbeddingModelWarmupService service = new(
 			runtime.Object,
-			NullLogger<EmbeddingModelWarmupService>.Instance);
+			NullLogger<EmbeddingModelWarmupService>.Instance, TimeProvider.System);
 
 		await service.StartAsync(CancellationToken.None);
 		await WaitForAsync(() => runtime.Invocations.Any(
@@ -39,7 +39,7 @@ public class EmbeddingModelWarmupServiceTests
 			.Returns(Task.CompletedTask);
 		EmbeddingModelWarmupService service = new(
 			runtime.Object,
-			NullLogger<EmbeddingModelWarmupService>.Instance);
+			NullLogger<EmbeddingModelWarmupService>.Instance, TimeProvider.System);
 
 		await service.StartAsync(CancellationToken.None);
 		await WaitForAsync(() => runtime.Invocations.Any(
@@ -58,7 +58,7 @@ public class EmbeddingModelWarmupServiceTests
 		runtime.SetupGet(candidate => candidate.IsReady).Returns(true);
 		EmbeddingModelWarmupService service = new(
 			runtime.Object,
-			NullLogger<EmbeddingModelWarmupService>.Instance);
+			NullLogger<EmbeddingModelWarmupService>.Instance, TimeProvider.System);
 
 		await service.StartAsync(CancellationToken.None);
 		await WaitForAsync(() => runtime.Invocations.Any(invocation => invocation.Method.Name == "get_IsReady"));

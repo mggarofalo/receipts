@@ -8,7 +8,7 @@ import {
 import { createElement, type ReactNode } from "react";
 
 vi.mock("@/lib/api-client", () => ({
-  default: {
+  client: {
     GET: vi.fn(),
     POST: vi.fn(),
     PUT: vi.fn(),
@@ -20,7 +20,7 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import createClient, { type Middleware } from "openapi-fetch";
 import { getRequestErrorPresentation } from "@/lib/request-error-policy";
 import { toast } from "sonner";
@@ -36,7 +36,6 @@ import {
   useDeleteYnabAccountMapping,
   useYnabCategories,
   useYnabEnvelopeMappings,
-  useUnmappedEnvelopes,
   useSetYnabEnvelopeMapping,
   useDeleteYnabEnvelopeMapping,
   useSyncYnabMemos,
@@ -646,29 +645,6 @@ describe("useYnab", () => {
 
     expect(result.current.mappings).toEqual([]);
     expect(client.GET).not.toHaveBeenCalled();
-  });
-
-  it("useUnmappedEnvelopes returns the unlinked envelopes on success", async () => {
-    const envelopes = [
-      { id: "env-gifts", name: "Gifts", isActive: true },
-      { id: "env-travel", name: "Travel", isActive: false },
-    ];
-    (client.GET as Mock).mockResolvedValue({
-      data: { data: envelopes },
-      error: undefined,
-    });
-
-    const { result } = renderHook(() => useUnmappedEnvelopes(), {
-      wrapper: createWrapper(),
-    });
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.unmappedEnvelopes).toEqual(envelopes);
-    await expectRequestOwnership(
-      client.GET as Mock,
-      "/api/ynab/envelope-mappings/unmapped",
-      "local",
-    );
   });
 
   it("useSetYnabEnvelopeMapping PUTs the link for the envelope and shows toast on success", async () => {
@@ -1422,6 +1398,7 @@ describe("useYnab", () => {
     expect(result.current.statusMap.get("r2")).toBe("failed");
     expect(result.current.statusMap.get("r3")).toBe("notSynced");
     expect(client.GET).toHaveBeenCalledWith("/api/ynab/receipt-sync-statuses", {
+      signal: expect.any(AbortSignal),
       middleware: expect.any(Array),
       params: { query: { receiptIds: ["r1", "r2", "r3"] } },
     });
@@ -1655,6 +1632,7 @@ describe("useYnab", () => {
     expect(client.GET).toHaveBeenCalledWith(
       "/api/ynab/receipts/{receiptId}/split-comparison",
       {
+        signal: expect.any(AbortSignal),
         middleware: expect.any(Array),
         params: { path: { receiptId: "receipt-1" } },
       },
@@ -1685,6 +1663,7 @@ describe("useYnab", () => {
     expect(client.GET).toHaveBeenCalledWith(
       "/api/ynab/receipts/{receiptId}/split-comparison",
       {
+        signal: expect.any(AbortSignal),
         middleware: expect.any(Array),
         params: {
           path: { receiptId: "receipt-1" },
@@ -1754,7 +1733,6 @@ describe("useYnab", () => {
     const keys = [
       ["ynab", "account-mappings"],
       ["ynab", "envelope-mappings"],
-      ["ynab", "envelope-mappings", "unmapped"],
       ["ynab", "stale-mappings"],
       ["ynab", "split-comparison"],
     ];

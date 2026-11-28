@@ -105,6 +105,7 @@ public static class InfrastructureService
 		// Long-running hosts replace this with a transport adapter before infrastructure is
 		// registered. CLI tools and isolated harnesses have no connected clients to repair.
 		services.TryAddSingleton<ICommittedChangePublisher, NullCommittedChangePublisher>();
+		services.AddSingleton<Application.Interfaces.IDatabaseHealthProbe, DatabaseHealthProbe>();
 
 		services
 			.AddIdentityCore<ApplicationUser>(options =>
@@ -183,25 +184,25 @@ public static class InfrastructureService
 			.AddScoped<IItemTypeEnvelopeDefaultService, ItemTypeEnvelopeDefaultService>()
 			.AddScoped<IBudgetChoiceService, BudgetChoiceService>()
 			.AddScoped<IYnabMemoSyncService, YnabMemoSyncService>()
-			.AddScoped<IYnabResponseContext, YnabResponseContext>()
-			.AddSingleton<IYnabSplitCalculator, YnabSplitCalculator>();
+			.AddScoped<IYnabResponseContext, YnabResponseContext>();
 
-		// Append-only YNAB sync-event log (RECEIPTS-737). TimeProvider is optional in DI, so fall
-		// back to the system clock like YnabRateLimitTracker does.
+		// Append-only YNAB sync-event log (RECEIPTS-737).
 		services.AddScoped<IYnabSyncEventService>(sp => new YnabSyncEventService(
 			sp.GetRequiredService<IDbContextFactory<ApplicationDbContext>>(),
 			sp.GetRequiredService<ICurrentUserAccessor>(),
-			sp.GetService<TimeProvider>() ?? TimeProvider.System,
+			sp.GetRequiredService<TimeProvider>(),
 			sp.GetRequiredService<ICommittedChangePublisher>()));
 
 		services.AddMemoryCache();
 
+		// Deliberately not bound to configuration: no YNAB setting is documented for deployments,
+		// and binding would newly let configuration redirect BaseUrl or change the rate limits.
 		YnabClientOptions ynabOptions = new();
 		services.AddSingleton(ynabOptions);
 		services.AddSingleton<IYnabRateLimitTracker>(sp =>
 			new YnabRateLimitTracker(
 				sp.GetRequiredService<YnabClientOptions>(),
-				sp.GetService<TimeProvider>() ?? TimeProvider.System));
+				sp.GetRequiredService<TimeProvider>()));
 		services.AddHttpClient<IYnabApiClient, YnabApiClient>(client =>
 		{
 			client.BaseAddress = new Uri(ynabOptions.BaseUrl.TrimEnd('/') + "/");
@@ -244,19 +245,22 @@ public static class InfrastructureService
 		// Singleton AI/ML services. The ONNX model is provisioned onto a volume at runtime
 		// rather than shipped in the image (RECEIPTS-929), so this resolves whether or not
 		// the model files are present yet — see OnnxEmbeddingService.IsConfigured.
-		services.Configure<EmbeddingModelOptions>(configuration.GetSection(EmbeddingModelOptions.SectionName));
+		// Options here bind from the configuration this method is given (not DI's IConfiguration,
+		// which BindConfiguration would read), so callers composing Infrastructure alone still bind.
+		services.AddOptions<EmbeddingModelOptions>().Bind(configuration.GetSection(EmbeddingModelOptions.SectionName));
 		services.AddSingleton<OnnxEmbeddingService>();
 		services.AddSingleton<IEmbeddingService>(provider => provider.GetRequiredService<OnnxEmbeddingService>());
 		services.AddSingleton<IEmbeddingModelRuntime>(provider => provider.GetRequiredService<OnnxEmbeddingService>());
 
 		// TryAdd so callers (tests, specific deployments) can override with a FakeTimeProvider.
+		// Registered here as well as in Application because the CLI tools compose Infrastructure alone.
 		services.TryAddSingleton(TimeProvider.System);
 		services.AddScoped<Application.Classification.ICategoryAssistanceSettingsStore, CategoryAssistanceSettingsStore>();
 		services.AddScoped<OrganizationDiscoveryStore>();
 		services.AddScoped<Application.Classification.IOrganizationDiscoveryReader>(sp => sp.GetRequiredService<OrganizationDiscoveryStore>());
 		services.AddScoped<Application.Taxonomy.ITaxonomyService, TaxonomyService>();
 		services.AddScoped<Application.Taxonomy.ICategoryMappingService, CategoryMappingService>();
-		services.Configure<Application.Taxonomy.ClassificationOptions>(configuration.GetSection("Classification"));
+		services.AddOptions<Application.Taxonomy.ClassificationOptions>().Bind(configuration.GetSection(Application.Taxonomy.ClassificationOptions.SectionName));
 		services.AddScoped<Application.Taxonomy.IClassificationService, ClassificationService>();
 		services.AddScoped<HistoricalReclassificationService>();
 		services.AddScoped<Application.Taxonomy.IHistoricalOperationService>(provider => provider.GetRequiredService<HistoricalReclassificationService>());
@@ -292,11 +296,15 @@ public static class InfrastructureService
 	public static IServiceCollection AddInfrastructureBackgroundServices(this IServiceCollection services)
 	{
 		// Long download with no natural retry semantics of its own; the service handles its
-		// own backoff, so keep the handler out of the way and let it manage the deadline.
+		// own backoff, so remove the inherited standard handler (its timeouts and circuit
+		// breaker) and let the service manage the deadline.
+#pragma warning disable EXTEXP0001 // RemoveAllResilienceHandlers is the framework's opt-out.
 		services.AddHttpClient(EmbeddingModelProvisioningService.HttpClientName, client =>
 		{
 			client.Timeout = Timeout.InfiniteTimeSpan;
-		});
+		})
+		.RemoveAllResilienceHandlers();
+#pragma warning restore EXTEXP0001
 
 		services.AddHostedService<EmbeddingModelProvisioningService>();
 		services.AddHostedService<EmbeddingModelWarmupService>();

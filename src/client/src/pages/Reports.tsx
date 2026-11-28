@@ -64,35 +64,51 @@ const REPORT_GROUPS: ReportGroup[] = [
         slug: "spending-by-location",
         name: "Spending by Location",
         description: "Totals, visits, and average per visit.",
-        component: lazy(
-          () => import("@/components/reports/SpendingByLocation"),
+        component: lazy(() =>
+          import("@/components/reports/SpendingByLocation").then((m) => ({
+            default: m.SpendingByLocation,
+          })),
         ),
       },
       {
         slug: "spending-by-normalized-description",
         name: "Spending by Normalized Description",
         description: "Product variants grouped under a canonical name.",
-        component: lazy(
-          () => import("@/components/reports/SpendingByNormalizedDescription"),
+        component: lazy(() =>
+          import("@/components/reports/SpendingByNormalizedDescription").then((m) => ({
+            default: m.SpendingByNormalizedDescription,
+          })),
         ),
       },
       {
         slug: "category-trends",
         name: "Category Trends",
         description: "What you buy, by item type. Smaller categories are grouped into Other.",
-        component: lazy(() => import("@/components/reports/CategoryTrends")),
+        component: lazy(() =>
+          import("@/components/reports/CategoryTrends").then((m) => ({
+            default: m.CategoryTrends,
+          })),
+        ),
       },
       {
         slug: "spending-by-envelope",
         name: "Spending by Envelope",
         description: "The budget view, by envelope or by occasion.",
-        component: lazy(() => import("@/components/reports/BudgetTrends")),
+        component: lazy(() =>
+          import("@/components/reports/BudgetTrends").then((m) => ({
+            default: m.BudgetTrends,
+          })),
+        ),
       },
       {
         slug: "item-cost-over-time",
         name: "Item Cost Over Time",
         description: "Unit prices for one item or category.",
-        component: lazy(() => import("@/components/reports/ItemCostOverTime")),
+        component: lazy(() =>
+          import("@/components/reports/ItemCostOverTime").then((m) => ({
+            default: m.ItemCostOverTime,
+          })),
+        ),
       },
     ],
   },
@@ -105,7 +121,11 @@ const REPORT_GROUPS: ReportGroup[] = [
         name: "Out of Balance",
         description:
           "Items, tax, and adjustments differ from the recorded total.",
-        component: lazy(() => import("@/components/reports/OutOfBalance")),
+        component: lazy(() =>
+          import("@/components/reports/OutOfBalance").then((m) => ({
+            default: m.OutOfBalance,
+          })),
+        ),
         metric: "outOfBalanceCount",
         formatCount: (n) =>
           pluralize(n, "out-of-balance receipt", "out-of-balance receipts"),
@@ -114,8 +134,10 @@ const REPORT_GROUPS: ReportGroup[] = [
         slug: "duplicate-detection",
         name: "Duplicate Detection",
         description: "Potential duplicates by date, location, or total.",
-        component: lazy(
-          () => import("@/components/reports/DuplicateDetection"),
+        component: lazy(() =>
+          import("@/components/reports/DuplicateDetection").then((m) => ({
+            default: m.DuplicateDetection,
+          })),
         ),
         metric: "duplicateGroupCount",
         formatCount: (n) => pluralize(n, "duplicate group", "duplicate groups"),
@@ -124,8 +146,10 @@ const REPORT_GROUPS: ReportGroup[] = [
         slug: "uncategorized-items",
         name: "Uncategorized Items",
         description: "Items without a category, with Jev's suggestions.",
-        component: lazy(
-          () => import("@/components/reports/UncategorizedItems"),
+        component: lazy(() =>
+          import("@/components/reports/UncategorizedItems").then((m) => ({
+            default: m.UncategorizedItems,
+          })),
         ),
         metric: "uncategorizedItemCount",
         formatCount: (n) =>
@@ -252,7 +276,7 @@ function OperationalReportLibrary({
   );
 }
 
-function Reports() {
+export function Reports() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const categoryView = parseCategoryViewParam(searchParams);
@@ -356,6 +380,4 @@ function Reports() {
     </>
   );
 }
-
-export default Reports;
 export { REPORTS, REPORT_GROUPS };

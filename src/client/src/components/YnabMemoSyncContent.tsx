@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { formatMilliunits } from "@/lib/format";
 import {
   useSyncYnabMemos,
   useResolveYnabMemoSync,
@@ -81,13 +82,6 @@ function outcomeBadgeVariant(
     default:
       return "outline";
   }
-}
-
-function formatMilliunits(amount: number): string {
-  return (amount / 1000).toLocaleString(undefined, {
-    style: "currency",
-    currency: "USD",
-  });
 }
 
 export function YnabMemoSyncContent({

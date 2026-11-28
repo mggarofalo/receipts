@@ -48,7 +48,7 @@ export const ReceiptPicker = forwardRef<HTMLButtonElement, ReceiptPickerProps>(f
       date: receipt.date,
       taxAmount: receipt.taxAmount,
     };
-    const detailKey = [...queryKeys.receipts, receipt.id];
+    const detailKey = queryKeys.receipt(receipt.id);
     // A list row is useful as an immediate label/location, but it is not allowed
     // to replace a newer independently cached detail. Mark a new seed stale so
     // useReceipt verifies it instead of inheriting the app's five-minute freshness.

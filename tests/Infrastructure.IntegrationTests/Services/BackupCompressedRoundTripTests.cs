@@ -55,7 +55,7 @@ public class BackupCompressedRoundTripTests(PostgresFixture server) : IClassFixt
 			ctx.ItemTemplates.Add(new ItemTemplateEntity { Id = templateId, Name = "Butter", DefaultUnitPrice = 4.99m, DefaultUnitPriceCurrency = Currency.USD });
 			await ctx.SaveChangesAsync();
 		}
-		BackupService exporter = new(new Factory(source.CreateOptions()), NullLogger<BackupService>.Instance);
+		BackupService exporter = new(new Factory(source.CreateOptions()), NullLogger<BackupService>.Instance, TimeProvider.System);
 		string rawPath = Track(await exporter.ExportToSqliteAsync());
 		string compressedPath = Track(await exporter.ExportCompressedAsync());
 		SqliteConnection.ClearAllPools();
@@ -123,7 +123,7 @@ public class BackupCompressedRoundTripTests(PostgresFixture server) : IClassFixt
 
 	private static async Task<BackupImportResult> ImportAsync(PostgresFixture target, string path)
 	{
-		BackupImportService importer = new(new Factory(target.CreateOptions()), NullLogger<BackupImportService>.Instance);
+		BackupImportService importer = new(new Factory(target.CreateOptions()), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 		await using FileStream stream = File.OpenRead(path);
 		return await importer.ImportFromSqliteAsync(stream, CancellationToken.None);
 	}

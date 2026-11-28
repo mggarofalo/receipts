@@ -9,7 +9,7 @@ namespace Infrastructure.Services;
 
 public class AuditService(IDbContextFactory<ApplicationDbContext> contextFactory) : IAuditService
 {
-	private static readonly Dictionary<string, Expression<Func<AuditLogEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
+	internal static readonly Dictionary<string, Expression<Func<AuditLogEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
 	{
 		["changedAt"] = a => a.ChangedAt,
 		["entityType"] = a => a.EntityType,

@@ -16,7 +16,7 @@ namespace Infrastructure.Services;
 public sealed class ApprovedMappingBackgroundWorker(
 	IDbContextFactory<ApplicationDbContext> factory, TimeProvider clock,
 	IOptions<ClassificationOptions> options, ILogger<ApprovedMappingBackgroundWorker> logger,
-	ICommittedChangePublisher? publisher = null) : BackgroundService
+	ICommittedChangePublisher publisher) : BackgroundService
 {
 	// Vary the first source across restarts; subsequent passes rotate deterministically.
 	private Guid? mappingCursor = Guid.NewGuid();
@@ -37,8 +37,7 @@ public sealed class ApprovedMappingBackgroundWorker(
 			{
 				logger.LogWarning("Approved mapping background pass deferred ({ExceptionType})", exception.GetType().Name);
 			}
-			try { await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken); }
-			catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+			if (!await PollingDelay.WaitAsync(clock, TimeSpan.FromSeconds(5), stoppingToken)) { break; }
 		}
 	}
 
@@ -106,7 +105,7 @@ public sealed class ApprovedMappingBackgroundWorker(
 	{
 		var progress = await new HistoricalApprovedMappingExecutor(factory, clock, options)
 			.ApplyChunkAsync(request.ExpectedRestoreGeneration, request.Actor, operationId, 100, ct);
-		if (progress.Applied > 0 && publisher != null)
+		if (progress.Applied > 0)
 		{
 			await publisher.PublishAsync(new(CommittedEntityType.ReceiptItem, CommittedChangeType.Updated, SuppressToast: true));
 		}

@@ -37,7 +37,7 @@ public sealed partial class NormalizationAiService(
 			{
 				using ChatGptOperatorLease operatorLease = ChatGptOperatorLease.Acquire(runnerOptions!.Value);
 				binding.Invalidate();
-				await FenceForRestoreAsync(context, token);
+				await FenceForRestoreAsync(context, timeProvider.GetUtcNow(), token);
 				await context.SaveChangesAsync(token);
 			}
 			catch (ChatGptRunnerException error) when (error.Code == "operator_busy") { }
@@ -240,7 +240,7 @@ public sealed partial class NormalizationAiService(
 		Binding?.Invalidate();
 		connection.Generation = Guid.NewGuid();
 		connection.Changing = true;
-		await FenceForRestoreAsync(context, cancellationToken);
+		await FenceForRestoreAsync(context, timeProvider.GetUtcNow(), cancellationToken);
 		await context.SaveChangesAsync(cancellationToken);
 		await lease.CommitAsync(cancellationToken);
 		return connection.Generation;
@@ -268,7 +268,7 @@ public sealed partial class NormalizationAiService(
 		}
 		connection.Generation = Guid.NewGuid();
 		connection.Changing = false;
-		await FenceForRestoreAsync(context, cancellationToken);
+		await FenceForRestoreAsync(context, timeProvider.GetUtcNow(), cancellationToken);
 		await context.SaveChangesAsync(cancellationToken);
 		await lease.CommitAsync(cancellationToken);
 		// Failure here leaves an unavailable, unbound session. Never publish before DB finalization.
@@ -289,7 +289,7 @@ public sealed partial class NormalizationAiService(
 				&& context.Roles.Any(role => role.Id == membership.RoleId && role.Name == AppRoles.Admin)), cancellationToken);
 	}
 
-	internal static async Task FenceForRestoreAsync(ApplicationDbContext context, CancellationToken cancellationToken)
+	internal static async Task FenceForRestoreAsync(ApplicationDbContext context, DateTimeOffset now, CancellationToken cancellationToken)
 	{
 		await NormalizationWriteGuard.AcquireWriteGateAsync(context, cancellationToken);
 		// Generation changes only at credential/context fences, never model selection or settings reads.
@@ -297,7 +297,7 @@ public sealed partial class NormalizationAiService(
 		connection.Generation = Guid.NewGuid();
 		var preference = await context.NormalizationAssistancePreferences.SingleOrDefaultAsync(cancellationToken);
 		if (preference is not null) { preference.Enabled = false; preference.Revision = Guid.NewGuid(); }
-		await Infrastructure.Services.NormalizationReviewInboxService.CancelOutstandingAsync(context, "context_changed", DateTimeOffset.UtcNow, cancellationToken);
+		await Infrastructure.Services.NormalizationReviewInboxService.CancelOutstandingAsync(context, "context_changed", now, cancellationToken);
 		foreach (var operation in await context.NormalizationCatalogOperations.Where(operation => operation.State == "preview"
 			|| operation.State == "applying" || operation.State == "undoing" || operation.State == "paused" || operation.State == "undo_paused").ToListAsync(cancellationToken))
 		{
@@ -307,7 +307,7 @@ public sealed partial class NormalizationAiService(
 		foreach (NormalizationAiRunEntity run in await context.NormalizationAiRuns.Where(run => ReservingStates.Contains(run.State)).ToListAsync(cancellationToken))
 		{
 			run.State = "cancelled"; run.Revision = Guid.NewGuid(); run.ClaimToken = null; run.LeaseExpiresAt = null;
-			run.CompletedAt = DateTimeOffset.UtcNow; run.ErrorCode = "context_changed"; run.ErrorDetail = "Data or connection context changed; create a new run.";
+			run.CompletedAt = now; run.ErrorCode = "context_changed"; run.ErrorDetail = "Data or connection context changed; create a new run.";
 		}
 	}
 	private void Finish(NormalizationAiRunEntity run, string state, string? code = null, string? detail = null)

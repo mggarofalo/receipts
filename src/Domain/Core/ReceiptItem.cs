@@ -82,6 +82,13 @@ public class ReceiptItem
 		TotalAmount = Money.Zero;
 	}
 
+	/// <summary>
+	/// The line total: quantity times unit price, rounded to cents with midpoint ties away from zero,
+	/// in the unit price's currency. See docs/receipt-arithmetic.md.
+	/// </summary>
+	public static Money ComputeTotal(decimal quantity, Money unitPrice)
+		=> new(Math.Round(quantity * unitPrice.Amount, 2, MidpointRounding.AwayFromZero), unitPrice.Currency);
+
 	internal void ValidateForWrite()
 		=> ValidateForWrite(Description, Quantity, UnitPrice, TotalAmount, Category);
 
@@ -103,7 +110,7 @@ public class ReceiptItem
 			throw new ArgumentException(UnitPriceMustBePositive, nameof(unitPrice));
 		}
 
-		decimal expectedTotal = Math.Round(quantity * unitPrice.Amount, 2, MidpointRounding.AwayFromZero);
+		decimal expectedTotal = ComputeTotal(quantity, unitPrice).Amount;
 		if (Math.Abs(totalAmount.Amount - expectedTotal) > 0.01m)
 		{
 			throw new ArgumentException(TotalAmountExceedsTolerance, nameof(totalAmount));

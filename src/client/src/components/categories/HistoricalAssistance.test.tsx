@@ -11,7 +11,7 @@ import {
   renderWithQueryClient as renderWithQueryClientBase,
 } from "@/test/test-utils";
 import { QueryClientProvider } from "@tanstack/react-query";
-import mockClient, { resetMockClient } from "@/test/mock-api-client";
+import { mockClient, resetMockClient } from "@/test/mock-api-client";
 import { findStorageMethodOwner } from "@/test/storage-spy";
 import { HistoricalAssistance } from "./HistoricalAssistance";
 import { AuthContext } from "@/contexts/auth-context";
@@ -40,7 +40,7 @@ const savedBody = () => ({
   groups: [row("Original").group],
 });
 
-vi.mock("@/lib/api-client", () => ({ default: mockClient }));
+vi.mock("@/lib/api-client", () => ({ client: mockClient }));
 
 const row = (name: string, purchaseCount = 3) => ({
   group: { store: "Shop", rawDescription: name, itemCode: null },
@@ -632,6 +632,8 @@ it("blocks concurrent initial submissions before acknowledgement", async () => {
     fireEvent.click(button);
     fireEvent.click(button);
   });
+  // The session mutation dispatches after a microtask; the guard is synchronous.
+  await waitFor(() => expect(mockClient.POST).toHaveBeenCalledTimes(1));
   expect(mockClient.POST).toHaveBeenCalledTimes(1);
   expect(button).toBeDisabled();
   await act(async () => resolve(success(progress())));
@@ -899,7 +901,7 @@ it.each(unavailableStatuses)(
     unavailable = true;
     await act(async () => {
       await queryClient.invalidateQueries({
-        queryKey: ["category-assistance", "status", "anonymous"],
+        queryKey: ["category-assistance", "status"],
       });
     });
     expect(

@@ -31,10 +31,10 @@ public abstract class RestructureTestBase(PostgresFixture server) : IsolatedPost
 	protected RestructurePlanService Service()
 	{
 		Factory factory = new(fixture);
-		return new(factory, TimeProvider.System, Enabled, new HistoricalReclassificationService(factory, TimeProvider.System, Enabled));
+		return new(factory, TimeProvider.System, Enabled, new HistoricalReclassificationService(factory, TimeProvider.System, Enabled), new NullCommittedChangePublisher());
 	}
 
-	protected TaxonomyService Tree() => new(new Factory(fixture), TimeProvider.System);
+	protected TaxonomyService Tree() => new(new Factory(fixture), TimeProvider.System, new NullCommittedChangePublisher());
 
 	/// <summary>Groceries {Dairy, N/A}, Event {Dairy} (an envelope root), Household; envelopes with YNAB links.</summary>
 	protected sealed record Seed(Guid Revision, Guid Groceries, Guid Dairy, Guid Placeholder, Guid Event, Guid EventDairy, Guid Household,

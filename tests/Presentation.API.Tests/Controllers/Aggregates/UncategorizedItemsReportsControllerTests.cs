@@ -6,6 +6,7 @@ using FluentAssertions;
 using Mediator;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Moq;
+using Presentation.API.Tests.Fixtures;
 using AppReports = Application.Models.Reports;
 
 namespace Presentation.API.Tests.Controllers.Aggregates;
@@ -18,7 +19,7 @@ public class UncategorizedItemsReportsControllerTests
 	public UncategorizedItemsReportsControllerTests()
 	{
 		_mediatorMock = new Mock<IMediator>();
-		_controller = new ReportsController(_mediatorMock.Object, Mock.Of<global::API.Services.IEntityChangeNotifier>());
+		_controller = new ReportsController(_mediatorMock.Object, Mock.Of<global::API.Services.IEntityChangeNotifier>(), LocalDateTestClock.Create());
 	}
 
 	[Fact]

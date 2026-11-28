@@ -14,7 +14,7 @@ public abstract partial class ClassificationTestBase
 
 	internal async Task<string> LegacyV13WithoutAutomaticHistoryAsync()
 	{
-		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		await using var sqlite = new SqliteConnection($"Data Source={path};Pooling=False");
 		await sqlite.OpenAsync();
 		await using var command = sqlite.CreateCommand();
@@ -46,7 +46,7 @@ public sealed class ClassificationLegacyAutomaticRestoreTests(PostgresFixture se
 		Guid generation = subject.CurrentRestoreGeneration();
 		try
 		{
-			var importer = new BackupImportService(new Factory(isolated), NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(new Factory(isolated), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			await using (var input = File.OpenRead(path)) { await importer.ImportFromSqliteAsync(input, default); }
 			Guid fresh = subject.CurrentRestoreGeneration();
 			fresh.Should().NotBe(generation);
@@ -107,7 +107,7 @@ public sealed class ClassificationLegacyAutomaticRestoreTests(PostgresFixture se
 				command.Parameters.AddWithValue("$payload", "{\"Kind\":1,\"ApprovedMappingRevisionId\":null}");
 				await command.ExecuteNonQueryAsync();
 			}
-			var importer = new BackupImportService(new Factory(isolated), NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(new Factory(isolated), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			await using (var input = File.OpenRead(path))
 			{
 				await Assert.ThrowsAsync<InvalidOperationException>(() => importer.ImportFromSqliteAsync(input, default));

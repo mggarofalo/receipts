@@ -7,8 +7,11 @@ imports. Tests and test infrastructure are not production roots. This finds
 disconnected cycles as well as isolated files; test coverage cannot keep an
 otherwise unreachable application module alive.
 
-The check fails for unreachable production files, missing roots, unresolved
-imports, or unanalysed computed imports, `require` and glob loaders. Existing CSS
+The check fails for unreachable production files, unused exports, missing
+roots, unresolved imports, or unanalysed computed imports, `require` and glob
+loaders. An export kept on purpose without a production consumer goes in
+`retainedExports` in `scripts/audit-dead-code.mjs` with its reason. An entry that
+no longer matches an unused export is reported as stale and also fails the check. Existing CSS
 and image imports are assets. Declaration files and generated API contracts are
 retained. Dynamic module and namespace imports conservatively preserve all of
 their exports, including reexport targets.
@@ -70,6 +73,22 @@ pagination mocks were replaced with data for the actual query. Tests exclusively
 for removed behavior were removed with that behavior.
 
 After removal the report contains no orphan files or unknown edges. The two
-remaining export candidates, `_flushForTesting` and `_resetForTesting` in
-`signalr-toast-buffer.ts`, are intentionally retained test infrastructure used by
-buffer and authentication/session isolation tests.
+remaining export candidates were `_flushForTesting` and `_resetForTesting` in
+`signalr-toast-buffer.ts`. `_resetForTesting` was a deprecated alias of the live
+`clearBufferedToasts`, so its tests now call that directly. `_flushForTesting` is
+the one entry in `retainedExports`.
+
+## Later removals
+
+A later pass removed further code that only tests reached:
+
+- `ActiveFilterBanner` and `usePromoteToTemplate`. The Templates page is retired
+  (`/item-templates` redirects to `/receipts`), and with it went the item-template
+  create, update, delete and hide mutations.
+- `useAllCategories`, `useAllSubcategoriesByCategoryId` and `useUnmappedEnvelopes`,
+  and the cache key that invalidated the unmapped-envelopes query. Component tests
+  that mocked the first two were mocking modules the components no longer import.
+- `buildItemCostDrillDownHref` and `NOT_NORMALIZED_LABEL`, which report links to
+  `/search` replaced, and the unused `subcategoryNameHistory`.
+- Type aliases with no references: `ItemTypeEnvelopeDefault`, `CatalogGroup`,
+  `CatalogCandidate` and `YnabEnvelopeMapping`.

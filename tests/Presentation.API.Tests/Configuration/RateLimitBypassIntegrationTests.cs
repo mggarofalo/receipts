@@ -315,7 +315,7 @@ public class RateLimitBypassIntegrationTests
 		IConfiguration configuration = new ConfigurationBuilder()
 			.AddInMemoryCollection(TestConfig)
 			.Build();
-		return new TokenService(configuration)
+		return new TokenService(configuration, TimeProvider.System)
 			.GenerateAccessToken(userId, $"{userId}@test.com", ["User"], false, TestSecurityStamp);
 	}
 

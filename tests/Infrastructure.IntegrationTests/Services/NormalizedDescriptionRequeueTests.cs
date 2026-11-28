@@ -233,7 +233,7 @@ public class NormalizedDescriptionRequeueTests(PostgresFixture fixture) : IClass
 	private NormalizedDescriptionService CreateService() => new(
 		new FixtureContextFactory(fixture),
 		new UnconfiguredEmbeddingService(),
-		new NormalizedDescriptionMapper());
+		new NormalizedDescriptionMapper(), new NullCommittedChangePublisher(), TimeProvider.System);
 
 	private static NormalizedDescriptionEntity BuildNormalized(Guid id, string canonicalName, DomainStatus status) => new()
 	{

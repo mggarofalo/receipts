@@ -59,17 +59,9 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { formatUnitPrice, formatCurrency } from "@/lib/format";
 import { Loader2 } from "lucide-react";
+import type { components } from "@/generated/api";
 
-interface ItemTemplate {
-  id: string;
-  name: string;
-  description?: string | null;
-  defaultCategory?: string | null;
-  defaultSubcategory?: string | null;
-  defaultUnitPrice?: number | null;
-  defaultUnitPriceCurrency?: string | null;
-  defaultItemCode?: string | null;
-}
+type ItemTemplate = components["schemas"]["ItemTemplateResponse"];
 
 const receiptItemSchema = receiptItemDraftSchema.extend({
   receiptId: z.string().min(1, "Receipt is required"),
@@ -147,7 +139,7 @@ export function ReceiptItemForm({
   const templatesQuery = useItemTemplates();
   const { data: itemTemplatesData } = templatesQuery;
   const templates = useMemo(
-    () => (itemTemplatesData as ItemTemplate[] | undefined) ?? [],
+    () => itemTemplatesData ?? [],
     [itemTemplatesData],
   );
 

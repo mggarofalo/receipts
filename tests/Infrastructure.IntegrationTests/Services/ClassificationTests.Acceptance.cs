@@ -162,7 +162,7 @@ public sealed class ClassificationAcceptanceTests(PostgresFixture server) : Clas
 	{
 		var seed = await SeedAsync();
 		var barrier = new CommitBarrier();
-		var edit = new TaxonomyService(new BarrierFactory(fixture, barrier), TimeProvider.System).ChangeAsync(Actor,
+		var edit = new TaxonomyService(new BarrierFactory(fixture, barrier), TimeProvider.System, new NullCommittedChangePublisher()).ChangeAsync(Actor,
 			new(seed.Revision, Guid.NewGuid(), "Controlled archive", [new TaxonomyEdit("archive", seed.Root)]));
 		int blocker = await barrier.Entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
 		Task<PurchaseClassification> assignment = Service().AssignAsync(Actor, seed.Item,

@@ -21,7 +21,7 @@ public sealed class OrganizationDiscoveryWorkerTests
 			return CategoryAssistanceSettings.Default;
 		});
 		using var services = new ServiceCollection().AddSingleton(settings.Object).BuildServiceProvider();
-		using var worker = new OrganizationDiscoveryWorker(services.GetRequiredService<IServiceScopeFactory>(), Mock.Of<ILogger<OrganizationDiscoveryWorker>>());
+		using var worker = new OrganizationDiscoveryWorker(services.GetRequiredService<IServiceScopeFactory>(), Mock.Of<ILogger<OrganizationDiscoveryWorker>>(), TimeProvider.System);
 		await worker.StartAsync(default);
 		try { await canceled.Task.WaitAsync(TimeSpan.FromSeconds(20)); }
 		finally { await worker.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(3)); }
@@ -37,7 +37,7 @@ public sealed class OrganizationDiscoveryWorkerTests
 		var settings = new Mock<ICategoryAssistanceSettingsStore>();
 		settings.Setup(x => x.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new CategoryAssistanceSettings(enabled, provider, model, limit, 3, Guid.NewGuid()));
 		using var services = new ServiceCollection().AddSingleton(settings.Object).BuildServiceProvider();
-		using var worker = new OrganizationDiscoveryWorker(services.GetRequiredService<IServiceScopeFactory>(), Mock.Of<ILogger<OrganizationDiscoveryWorker>>());
+		using var worker = new OrganizationDiscoveryWorker(services.GetRequiredService<IServiceScopeFactory>(), Mock.Of<ILogger<OrganizationDiscoveryWorker>>(), TimeProvider.System);
 		(await worker.RunOnceAsync()).Should().Be(0);
 	}
 
@@ -64,7 +64,7 @@ public sealed class OrganizationDiscoveryWorkerTests
 				invocation.Arguments[3].Should().BeNull("exception messages can contain private source data");
 			}));
 		using var services = new ServiceCollection().AddSingleton(settings.Object).BuildServiceProvider();
-		using var worker = new OrganizationDiscoveryWorker(services.GetRequiredService<IServiceScopeFactory>(), logger.Object);
+		using var worker = new OrganizationDiscoveryWorker(services.GetRequiredService<IServiceScopeFactory>(), logger.Object, TimeProvider.System);
 		await worker.StartAsync(default);
 		try { await entered.Task.WaitAsync(TimeSpan.FromSeconds(10)); }
 		finally { await worker.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(3)); }

@@ -8,13 +8,9 @@ namespace Infrastructure.Services;
 
 public class YnabAccountMappingService(
 	IYnabAccountMappingRepository repository,
-	ICommittedChangePublisher committedChangePublisher) : IYnabAccountMappingService
+	ICommittedChangePublisher committedChangePublisher,
+	TimeProvider timeProvider) : IYnabAccountMappingService
 {
-	public YnabAccountMappingService(IYnabAccountMappingRepository repository)
-		: this(repository, new NullCommittedChangePublisher())
-	{
-	}
-
 	public async Task<List<YnabAccountMappingDto>> GetAllAsync(CancellationToken cancellationToken)
 	{
 		List<YnabAccountMappingEntity> entities = await repository.GetAllAsync(cancellationToken);
@@ -35,7 +31,7 @@ public class YnabAccountMappingService(
 
 	public async Task<YnabAccountMappingDto> CreateAsync(Guid receiptsAccountId, string ynabAccountId, string ynabAccountName, string ynabBudgetId, CancellationToken cancellationToken)
 	{
-		DateTimeOffset now = DateTimeOffset.UtcNow;
+		DateTimeOffset now = timeProvider.GetUtcNow();
 		YnabAccountMappingEntity entity = new()
 		{
 			ReceiptsAccountId = receiptsAccountId,
@@ -68,7 +64,7 @@ public class YnabAccountMappingService(
 
 		entity.YnabAccountId = ynabAccountId;
 		entity.YnabAccountName = ynabAccountName;
-		entity.UpdatedAt = DateTimeOffset.UtcNow;
+		entity.UpdatedAt = timeProvider.GetUtcNow();
 
 		if (await repository.UpdateAsync(entity, cancellationToken))
 		{

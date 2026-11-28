@@ -1,4 +1,5 @@
 #!/usr/bin/env dotnet
+#:include Shared/ScriptSupport.cs
 
 // Extract the (Transaction.Id, Transaction.AccountId) mapping from a pre-IntroduceAccountAggregate
 // backup — used as the backfill source for RECEIPTS-553's Transaction.CardId column.
@@ -28,7 +29,7 @@ string backupPath = args.Length > 0
     ? args[0]
     : "C:/Users/mggar/Downloads/receipts_db-data_2026-04-18.tar";
 
-string repoRoot = GetRepoRoot();
+string repoRoot = ScriptSupport.GetRepoRoot();
 string dataDir = Path.Combine(repoRoot, "scripts", "data");
 string csvPath = Path.Combine(dataDir, "transaction-card-backfill.csv");
 string sqlPath = Path.Combine(dataDir, "transaction-card-backfill.generated.sql");
@@ -188,16 +189,6 @@ Console.WriteLine("Done.");
 return 0;
 
 // ─────────────────────────────────────────────────────────────────────────────
-
-static string GetRepoRoot()
-{
-    string d = Directory.GetCurrentDirectory();
-    while (d is not null && !Directory.Exists(Path.Combine(d, ".git")) && !File.Exists(Path.Combine(d, ".git")))
-    {
-        d = Path.GetDirectoryName(d)!;
-    }
-    return d ?? Directory.GetCurrentDirectory();
-}
 
 static bool DockerAvailable()
 {

@@ -53,7 +53,5 @@ public class ItemTemplateEntityConfiguration : IEntityTypeConfiguration<ItemTemp
 			new ItemTemplateEntity { Id = new Guid("3d11bbb7-ee69-4701-a45c-58bfc6458158"), Name = "Coffee (Medium)", DefaultCategory = "Dining", DefaultSubcategory = "Coffee Shop", DefaultUnitPrice = 4.50m, DefaultUnitPriceCurrency = Currency.USD, DefaultItemCode = "COFFEE-M" },
 			new ItemTemplateEntity { Id = new Guid("a2de7840-ef72-42d5-b90f-9c25eb63f502"), Name = "Regular Unleaded Gas", DefaultCategory = "Transportation", DefaultSubcategory = "Gas", DefaultItemCode = "GAS-REG" }
 		);
-
-		builder.HasQueryFilter(e => e.DeletedAt == null);
 	}
 }

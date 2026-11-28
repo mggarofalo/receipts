@@ -9,6 +9,7 @@ import {
   useDeleteAccount,
 } from "@/hooks/useAccounts";
 import { usePermission } from "@/hooks/usePermission";
+import { usePersistedChoice } from "@/hooks/usePersistedChoice";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useEntityLinkParams } from "@/hooks/useEntityLinkParams";
 import { useOpenNewItem } from "@/hooks/useOpenNewItem";
@@ -46,19 +47,17 @@ import {
 import { TableSkeleton } from "@/components/ui/table-skeleton";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ChevronDown, ChevronRight, Info, Pencil } from "lucide-react";
+import type { components } from "@/generated/api";
 
-interface AccountRow {
-  id: string;
-  name: string;
-  isActive: boolean;
-}
+type AccountRow = components["schemas"]["AccountResponse"];
 
 const SEARCH_CONFIG: FuseSearchConfig<AccountRow> = {
   keys: [{ name: "name", weight: 1 }],
 };
 
 const STATUS_STORAGE_KEY = "accounts-status-filter";
-type StatusFilter = "all" | "true" | "false";
+const STATUS_FILTERS = ["all", "true", "false"] as const;
+type StatusFilter = (typeof STATUS_FILTERS)[number];
 
 const HIGHLIGHT_PARAMS = ["highlight"] as const;
 
@@ -112,15 +111,12 @@ function AccountCardsRow({ accountId }: { accountId: string }) {
   );
 }
 
-function Accounts() {
+export function Accounts() {
   usePageTitle("Accounts");
   const { params: linkParams } = useEntityLinkParams(HIGHLIGHT_PARAMS);
   const { sortBy, sortDirection, toggleSort } = useServerSort({ defaultSortBy: "name", defaultSortDirection: "asc" });
   const { offset, limit, currentPage, pageSize, totalPages, setPage, setPageSize, resetPage } = useServerPagination({ tableId: "accounts", sortBy, sortDirection });
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>(() => {
-    const saved = localStorage.getItem(STATUS_STORAGE_KEY);
-    return saved === "all" || saved === "true" || saved === "false" ? saved : "true";
-  });
+  const [statusFilter, setStatusFilter] = usePersistedChoice<StatusFilter>(STATUS_STORAGE_KEY, STATUS_FILTERS, "true");
   const isActiveParam = statusFilter === "all" ? undefined : statusFilter === "true";
   const { data: accountsData, total: serverTotal, isLoading } = useAccounts(offset, limit, sortBy, sortDirection, isActiveParam);
   const createAccount = useCreateAccount();
@@ -164,15 +160,13 @@ function Accounts() {
 
   const handleOpen = useCallback((a: AccountRow) => setEditAccount(a), []);
 
-  const data = useMemo(() => (accountsData as AccountRow[] | undefined) ?? [], [accountsData]);
+  const data = useMemo(() => accountsData ?? [], [accountsData]);
 
   const { search, setSearch, results, totalCount, clearSearch } =
     useFuzzySearch({ data, config: SEARCH_CONFIG });
 
   function handleStatusChange(value: string) {
-    const v = value as StatusFilter;
-    setStatusFilter(v);
-    localStorage.setItem(STATUS_STORAGE_KEY, v);
+    setStatusFilter(value as StatusFilter);
     resetPage();
   }
 
@@ -436,5 +430,3 @@ function Accounts() {
     </>
   );
 }
-
-export default Accounts;

@@ -28,7 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Spinner } from "@/components/ui/spinner";
+import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import {
   Table,
   TableBody,
@@ -309,36 +309,19 @@ export function ReceiptTransactionsCard({
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete Transactions</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            Are you sure you want to delete {selectedTxns.size} transaction(s)?
-            This action can be undone by restoring.
-          </p>
-          <div className="flex justify-end gap-2 pt-4">
-            <Button variant="outline" onClick={() => setDeleteOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={deleteTransactions.isPending}
-              onClick={() => {
-                const ids = [...selectedTxns];
-                setSelectedTxns(new Set());
-                setDeleteOpen(false);
-                deleteTransactions.mutate(ids);
-              }}
-            >
-              {deleteTransactions.isPending && <Spinner size="sm" />}
-              {deleteTransactions.isPending ? "Deleting..." : "Delete"}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDeleteDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title="Delete Transactions"
+        description={`Are you sure you want to delete ${selectedTxns.size} transaction(s)? This action can be undone by restoring.`}
+        isPending={deleteTransactions.isPending}
+        onConfirm={() => {
+          const ids = [...selectedTxns];
+          setSelectedTxns(new Set());
+          setDeleteOpen(false);
+          deleteTransactions.mutate(ids);
+        }}
+      />
     </>
   );
 }

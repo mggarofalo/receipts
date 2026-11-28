@@ -5,7 +5,7 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 let server: Server;
 let requests: { url: string; authorization?: string }[];
 let finalStatus: number;
-let client: typeof import("./api-client").default;
+let client: typeof import("./api-client").client;
 let auth: typeof import("./auth");
 let localPolicy: typeof import("./request-error-policy").localErrorPolicy;
 let queryClient: ReturnType<
@@ -51,7 +51,7 @@ beforeEach(async () => {
   if (!address || typeof address === "string")
     throw new Error("TCP listener required");
   vi.stubEnv("VITE_API_URL", `http://127.0.0.1:${address.port}`);
-  ({ default: client } = await import("./api-client"));
+  ({ client } = await import("./api-client"));
   auth = await import("./auth");
   ({ localErrorPolicy: localPolicy } = await import("./request-error-policy"));
   auth.setTokens("expired", "refresh");

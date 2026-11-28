@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ReactNode } from "react";
 
 vi.mock("@/lib/api-client", () => ({
-  default: {
+  client: {
     GET: vi.fn(),
     POST: vi.fn(),
     PUT: vi.fn(),
@@ -16,7 +16,7 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { toast } from "sonner";
 import {
   useReceiptItems,
@@ -132,6 +132,7 @@ describe("useReceiptItems", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(items);
     expect(client.GET).toHaveBeenCalledWith("/api/receipt-items", {
+      signal: expect.any(AbortSignal),
       params: { query: { offset: 0, limit: 50 } },
     });
   });
@@ -151,6 +152,7 @@ describe("useReceiptItems", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(client.GET).toHaveBeenCalledWith("/api/receipt-items", {
+      signal: expect.any(AbortSignal),
       params: { query: { offset: 0, limit: 50, q: "Apples" } },
     });
   });
@@ -265,6 +267,7 @@ describe("useReceiptItems", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(deleted);
     expect(client.GET).toHaveBeenCalledWith("/api/receipt-items/deleted", {
+      signal: expect.any(AbortSignal),
       params: { query: { offset: 0, limit: 50 } },
     });
   });
@@ -448,6 +451,7 @@ describe("useReceiptItems", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(client.GET).toHaveBeenCalledWith("/api/receipt-items", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           offset: 0,

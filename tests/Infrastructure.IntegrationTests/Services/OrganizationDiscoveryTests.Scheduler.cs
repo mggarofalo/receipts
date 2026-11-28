@@ -17,7 +17,7 @@ public sealed partial class OrganizationDiscoveryTests
 		.AddScoped<OrganizationDiscoveryStore>().BuildServiceProvider();
 
 	private static OrganizationDiscoveryWorker Worker(ServiceProvider services) => new(
-		services.GetRequiredService<IServiceScopeFactory>(), NullLogger<OrganizationDiscoveryWorker>.Instance);
+		services.GetRequiredService<IServiceScopeFactory>(), NullLogger<OrganizationDiscoveryWorker>.Instance, TimeProvider.System);
 
 	private static async Task Eventually(Func<Task<bool>> assertion)
 	{

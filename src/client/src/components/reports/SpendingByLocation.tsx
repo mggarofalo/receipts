@@ -4,12 +4,12 @@ import { isPageSize } from "@/lib/page-size";
 import { useCallback, useMemo } from "react";
 import { Link } from "react-router";
 import {
+  fetchSpendingByLocationReportPage,
   useSpendingByLocationReport,
   type SpendingByLocationParams,
 } from "@/hooks/useSpendingByLocationReport";
 import { useCsvExport } from "@/hooks/useCsvExport";
 import { useReportSearchParams } from "@/hooks/useReportSearchParams";
-import client from "@/lib/api-client";
 import { csvFilename } from "@/lib/export-csv";
 import { fetchAllReportPages } from "@/lib/fetch-all-report-pages";
 import { formatCurrency } from "@/lib/format";
@@ -69,7 +69,7 @@ function parseSpendingByLocationParams(
   };
 }
 
-export default function SpendingByLocation() {
+export function SpendingByLocation() {
   const [urlParams, updateParams] = useReportSearchParams(
     parseSpendingByLocationParams,
   );
@@ -106,22 +106,14 @@ export default function SpendingByLocation() {
       rows: async () => {
         const items = await fetchAllReportPages(
           async (exportPage, exportPageSize) => {
-            const { data: pageData, error } = await client.GET(
-              "/api/reports/spending-by-location",
-              {
-                params: {
-                  query: {
-                    startDate: dateRange.startDate,
-                    endDate: dateRange.endDate,
-                    sortBy,
-                    sortDirection,
-                    page: exportPage,
-                    pageSize: exportPageSize,
-                  },
-                },
-              },
-            );
-            if (error) throw error;
+            const pageData = await fetchSpendingByLocationReportPage({
+              startDate: dateRange.startDate,
+              endDate: dateRange.endDate,
+              sortBy,
+              sortDirection,
+              page: exportPage,
+              pageSize: exportPageSize,
+            });
             return {
               items: pageData?.items ?? [],
               totalCount: Number(pageData?.totalCount ?? 0),

@@ -37,7 +37,7 @@ public sealed partial class NormalizationCatalogTests
 		(await ReadAsync(original)).Single().NormalizedDescriptionId.Should().Be(target.Id);
 		var future = await ItemsAsync(key, 1);
 		using var provider = OfflineProvider();
-		using var resolver = new NormalizedDescriptionResolutionService(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IDescriptionChangeSignal>(), NullLogger<NormalizedDescriptionResolutionService>.Instance);
+		using var resolver = new NormalizedDescriptionResolutionService(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IDescriptionChangeSignal>(), NullLogger<NormalizedDescriptionResolutionService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System);
 		await resolver.ProcessPendingResolutionsAsync(CancellationToken.None);
 		(await ReadAsync(future)).Single().NormalizedDescriptionId.Should().Be(target.Id);
 		(await ReadAsync(decoy)).Single().NormalizedDescriptionId.Should().BeNull();

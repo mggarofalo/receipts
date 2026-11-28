@@ -1,7 +1,10 @@
 import { RequestFailure } from "@/components/RequestFailure";
 import { useState, useCallback, useRef } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSessionMutation } from "@/hooks/useSessionMutation";
+import {
+  useApiKeys,
+  useCreateApiKey,
+  useRevokeApiKey,
+} from "@/hooks/useApiKeys";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePermission } from "@/hooks/usePermission";
 import { useAuth } from "@/hooks/useAuth";
@@ -9,9 +12,8 @@ import { useOpenNewItem } from "@/hooks/useOpenNewItem";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import client from "@/lib/api-client";
 import { showSuccess, showError } from "@/lib/toast";
-import { capitalize } from "@/lib/format";
+import { capitalize, formatTimestampDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Icon, PageHead } from "@/components/primitives";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -107,14 +109,8 @@ function statusBadgeVariant(
   }
 }
 
-function formatDate(dateStr: string | null | undefined): string {
-  if (!dateStr) return "-";
-  return new Date(dateStr).toLocaleDateString();
-}
-
-function ApiKeys() {
+export function ApiKeys() {
   usePageTitle("API Keys");
-  const queryClient = useQueryClient();
   const { isAdmin } = usePermission();
   const { user } = useAuth();
   const [createOpen, setCreateOpen] = useState(false);
@@ -140,14 +136,7 @@ function ApiKeys() {
     isSuccess,
     isFetching,
     refetch,
-  } = useQuery({
-    queryKey: ["apiKeys", user?.userId],
-    queryFn: async () => {
-      const { data, error } = await client.GET("/api/apikeys");
-      if (error) throw error;
-      return data ?? [];
-    },
-  });
+  } = useApiKeys(user?.userId);
 
   const filterKey = useCallback(
     (key: ApiKey) =>
@@ -210,20 +199,8 @@ function ApiKeys() {
   const isEmpty = isSuccess && !isLoading && !isError && apiKeys.length === 0;
   const hasFilters = nameFilter !== "" || statusFilter !== "all";
 
-  const createMutation = useSessionMutation({
-    mutationFn: async (values: CreateKeyFormValues) => {
-      const { data, error } = await client.POST("/api/apikeys", {
-        body: {
-          name: values.name,
-          expiresAt: values.expiresAt || undefined,
-          bypassRateLimit: values.bypassRateLimit,
-        },
-      });
-      if (error) throw error;
-      return data;
-    },
+  const createMutation = useCreateApiKey({
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ["apiKeys"] });
       if (data) {
         setCreatedKey(data.rawKey);
       }
@@ -234,15 +211,8 @@ function ApiKeys() {
     },
   });
 
-  const revokeMutation = useSessionMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await client.DELETE("/api/apikeys/{id}", {
-        params: { path: { id } },
-      });
-      if (error) throw error;
-    },
+  const revokeMutation = useRevokeApiKey({
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["apiKeys"] });
       showSuccess("API key revoked.");
       setRevokeId(null);
     },
@@ -392,9 +362,15 @@ function ApiKeys() {
                           <TableCell className="font-medium">
                             {key.name}
                           </TableCell>
-                          <TableCell>{formatDate(key.createdAt)}</TableCell>
-                          <TableCell>{formatDate(key.lastUsedAt)}</TableCell>
-                          <TableCell>{formatDate(key.expiresAt)}</TableCell>
+                          <TableCell>
+                            {formatTimestampDate(key.createdAt, "-")}
+                          </TableCell>
+                          <TableCell>
+                            {formatTimestampDate(key.lastUsedAt, "-")}
+                          </TableCell>
+                          <TableCell>
+                            {formatTimestampDate(key.expiresAt, "-")}
+                          </TableCell>
                           <TableCell>
                             <Badge variant={statusBadgeVariant(status)}>
                               {capitalize(status)}
@@ -582,5 +558,3 @@ function ApiKeys() {
     </>
   );
 }
-
-export default ApiKeys;

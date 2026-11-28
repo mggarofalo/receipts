@@ -1,20 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import client from "@/lib/api-client";
-import { useSessionMutation } from "@/hooks/useSessionMutation";
-import { localErrorPolicy } from "@/lib/request-error-policy";
+import {
+  useTaxonomyChange,
+  type TaxonomyChangeRequest,
+} from "@/hooks/useTaxonomyChange";
+import { queryKeys } from "@/lib/query-invalidation";
+import { fetchCurrentTaxonomy } from "@/hooks/useCategoryTaxonomy";
 import { extractErrorMessage } from "@/lib/problem-details";
 import {
   categoryPaths,
   type CategoryChoice,
   type CategoryRevision,
 } from "@/lib/category-paths";
-import type { components } from "@/generated/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-
-type Request = components["schemas"]["TaxonomyChangeRequest"];
 
 /** Kept inside the picker so the receipt form and its unsaved values stay mounted. */
 export function CategoryCreation({
@@ -39,38 +39,15 @@ export function CategoryCreation({
   const [latest, setLatest] = useState(revision);
   const [parentId, setParentId] = useState(suggestedParentId ?? "");
   const [name, setName] = useState(initialName);
-  const [request, setRequest] = useState<Request>();
+  const [request, setRequest] = useState<TaxonomyChangeRequest>();
   const [review, setReview] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState(false);
   const rows = useMemo(() => categoryPaths(latest.nodes), [latest.nodes]);
   const parentAvailable =
     !parentId || rows.some((row) => row.node.id === parentId);
-  const mutation = useSessionMutation({
-    ...localErrorPolicy.mutation,
-    mutationFn: async (body: Request) => {
-      const { data, error, response } = await client.POST(
-        "/api/taxonomy/changes",
-        {
-          ...localErrorPolicy.request,
-          body,
-        },
-      );
-      if (error || !data || !response.ok)
-        throw {
-          status: response.status,
-          detail:
-            extractErrorMessage(error) ??
-            "Category could not be created. Try again.",
-        };
-      return data;
-    },
-    onSuccess: async (saved, body) => {
-      await cache.cancelQueries({
-        queryKey: ["taxonomy", "current"],
-        exact: true,
-      });
-      cache.setQueryData(["taxonomy", "current"], saved);
+  const mutation = useTaxonomyChange({
+    onSuccess: (saved, body) => {
       const row = categoryPaths(saved.nodes).find(
         (entry) => entry.node.id === body.changes[0].categoryId,
       );
@@ -103,7 +80,7 @@ export function CategoryCreation({
       name !== name.trim()
     )
       return;
-    const body: Request = request ?? {
+    const body: TaxonomyChangeRequest = request ?? {
       expectedRevisionId: latest.id,
       operationId: crypto.randomUUID(),
       reason: "Created during receipt item entry",
@@ -124,16 +101,12 @@ export function CategoryCreation({
     setRefreshing(true);
     setRefreshError(false);
     try {
-      const { data, error } = await client.GET(
-        "/api/taxonomy",
-        localErrorPolicy.request,
-      );
-      if (error || !data) throw error ?? new Error("No taxonomy returned");
+      const data = await fetchCurrentTaxonomy();
       await cache.cancelQueries({
-        queryKey: ["taxonomy", "current"],
+        queryKey: queryKeys.taxonomyCurrent,
         exact: true,
       });
-      cache.setQueryData(["taxonomy", "current"], data);
+      cache.setQueryData(queryKeys.taxonomyCurrent, data);
       setLatest(data);
       setRequest(undefined);
       setReview(true);

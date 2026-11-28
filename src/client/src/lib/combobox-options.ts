@@ -1,21 +1,11 @@
 import type { ComboboxOption } from "@/components/ui/combobox";
+import type { components } from "@/generated/api";
 
-interface CardLike {
-  id: string;
-  name: string;
-  cardCode: string;
-}
+type Schemas = components["schemas"];
 
-interface AccountLike {
-  id: string;
-  name: string;
-}
-
-interface ReceiptLike {
-  id: string;
-  location: string;
-  date: string;
-}
+type CardLike = Pick<Schemas["CardResponse"], "id" | "name" | "cardCode">;
+type AccountLike = Pick<Schemas["AccountResponse"], "id" | "name">;
+type ReceiptLike = Pick<Schemas["ReceiptResponse"], "id" | "location" | "date">;
 
 export function cardToOption(card: CardLike): ComboboxOption {
   return {

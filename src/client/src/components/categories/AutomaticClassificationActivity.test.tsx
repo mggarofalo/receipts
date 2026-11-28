@@ -1,10 +1,10 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithQueryClient } from "@/test/test-utils";
-import mockClient, { resetMockClient } from "@/test/mock-api-client";
+import { mockClient, resetMockClient } from "@/test/mock-api-client";
 import { AutomaticClassificationActivity } from "./AutomaticClassificationActivity";
 
-vi.mock("@/lib/api-client", () => ({ default: mockClient }));
+vi.mock("@/lib/api-client", () => ({ client: mockClient }));
 const operationId = "11111111-1111-4111-8111-111111111111";
 const revisionId = "22222222-2222-4222-8222-222222222222";
 const categoryId = "33333333-3333-4333-8333-333333333333";

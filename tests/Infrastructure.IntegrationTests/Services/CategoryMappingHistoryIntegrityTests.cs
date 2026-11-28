@@ -130,7 +130,7 @@ public sealed class CategoryMappingHistoryIntegrityTests(PostgresFixture fixture
 		}
 		db.UserRoles.Add(new IdentityUserRole<string> { UserId = actor, RoleId = role.Id });
 		await db.SaveChangesAsync();
-		TaxonomyService taxonomyService = new(new Factory(fixture), TimeProvider.System);
+		TaxonomyService taxonomyService = new(new Factory(fixture), TimeProvider.System, new NullCommittedChangePublisher());
 		taxonomy = (await taxonomyService.ChangeAsync(actor, new(taxonomy, Guid.NewGuid(), "Create integrity test category",
 			[new TaxonomyEdit("create", category, Name: "Mapping integrity " + category)]))).Id;
 		NormalizationSourceKey source = new("Integrity store", Guid.NewGuid().ToString(), "item");

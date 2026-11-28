@@ -3,7 +3,7 @@ import "@/test/setup-combobox-polyfills";
 import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router";
 import { renderWithQueryClient } from "@/test/test-utils";
-import ItemCostOverTime from "./ItemCostOverTime";
+import { ItemCostOverTime } from "./ItemCostOverTime";
 
 function UrlProbe() {
   return <output data-testid="url">{useLocation().search}</output>;

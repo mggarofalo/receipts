@@ -5,7 +5,7 @@ import { createElement, type ReactNode } from "react";
 import { AuthContext, type AuthContextValue } from "@/contexts/auth-context";
 
 vi.mock("@/lib/api-client", () => ({
-  default: {
+  client: {
     GET: vi.fn(),
     POST: vi.fn(),
     PUT: vi.fn(),
@@ -17,7 +17,7 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import {
   useMyAuthAuditLog,
   useRecentAuthAuditLogs,
@@ -54,6 +54,7 @@ describe("useMyAuthAuditLog", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/auth/audit/me", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           offset: 0,
@@ -77,6 +78,7 @@ describe("useMyAuthAuditLog", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/auth/audit/me", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           offset: 10,
@@ -101,6 +103,7 @@ describe("useRecentAuthAuditLogs", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/auth/audit/recent", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           offset: 0,
@@ -123,6 +126,7 @@ describe("useRecentAuthAuditLogs", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/auth/audit/recent", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           offset: 5,
@@ -160,6 +164,7 @@ describe("useFailedAuthAttempts", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/auth/audit/failed", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           offset: 0,
@@ -182,6 +187,7 @@ describe("useFailedAuthAttempts", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/auth/audit/failed", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           offset: 100,
@@ -204,6 +210,7 @@ describe("useFailedAuthAttempts", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/auth/audit/failed", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           offset: 0,

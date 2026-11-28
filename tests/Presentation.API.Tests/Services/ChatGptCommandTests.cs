@@ -156,7 +156,7 @@ public sealed class ChatGptCommandTests : IDisposable
 			.Callback((Guid _, CancellationToken token) => token.IsCancellationRequested.Should().BeFalse()).Returns(Task.CompletedTask);
 		runner.Setup(x => x.LoginAsync(It.IsAny<Action<ChatGptDeviceCode>>(), It.IsAny<CancellationToken>()))
 			.Returns((Action<ChatGptDeviceCode> _, CancellationToken token) => { cancellation.Cancel(); return Task.FromCanceled(token); });
-		using var services = new ServiceCollection().AddSingleton(runner.Object).AddSingleton(service.Object)
+		using var services = new ServiceCollection().AddSingleton(TimeProvider.System).AddSingleton(runner.Object).AddSingleton(service.Object)
 			.AddSingleton<IOptions<NormalizationAiOptions>>(Options.Create(new NormalizationAiOptions { Enabled = true, OwnerUserId = "owner" }))
 						.AddSingleton<IOptions<PiNormalizationRunnerOptions>>(Options.Create(new PiNormalizationRunnerOptions { HomeDirectory = home })).BuildServiceProvider();
 		(await ChatGptCommand.RunAsync(["--chatgpt-login", "--owner", "owner", "--consent"], services, output, error, cancellation.Token)).Should().Be(130);
@@ -303,7 +303,7 @@ public sealed class ChatGptCommandTests : IDisposable
 
 	private async Task<int> Run(params string[] args)
 	{
-		using var services = new ServiceCollection().AddSingleton(runner.Object).AddSingleton(service.Object)
+		using var services = new ServiceCollection().AddSingleton(TimeProvider.System).AddSingleton(runner.Object).AddSingleton(service.Object)
 			.AddSingleton<IOptions<NormalizationAiOptions>>(Options.Create(settings))
 						.AddSingleton<IOptions<PiNormalizationRunnerOptions>>(Options.Create(new PiNormalizationRunnerOptions { HomeDirectory = home })).BuildServiceProvider();
 		if (args is ["--chatgpt-login"]) { args = ["--chatgpt-login", "--owner", "owner", "--consent"]; }

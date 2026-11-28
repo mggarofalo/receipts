@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using API.Services;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using FluentAssertions;
 using Infrastructure.Entities.Core;
 using Infrastructure.Repositories;
@@ -46,7 +47,7 @@ public partial class SubcategoryUsageScopeTests
 		examples.GetArrayLength().Should().Be(1);
 		examples[0].GetProperty("id").GetGuid().Should().Be(seed.Receipt);
 		examples[0].GetProperty("isDeleted").GetBoolean().Should().Be(state == "trashed-receipt");
-		notifier.Verify(instance => instance.NotifyDeleted("subcategory", seed.SubcategoryA), Times.Never);
+		notifier.Verify(instance => instance.NotifyDeleted(CommittedEntityType.Subcategory, seed.SubcategoryA), Times.Never);
 	}
 
 	[Fact]
@@ -154,6 +155,6 @@ public partial class SubcategoryUsageScopeTests
 		using HttpClient client = app.GetTestClient();
 		(await client.DeleteAsync($"/api/categories/{seed.CategoryA}")).StatusCode.Should().Be(HttpStatusCode.Conflict);
 		(await client.DeleteAsync($"/api/subcategories/{Guid.NewGuid()}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
-		notifier.Verify(instance => instance.NotifyDeleted(It.IsAny<string>(), It.IsAny<Guid>()), Times.Never);
+		notifier.Verify(instance => instance.NotifyDeleted(It.IsAny<CommittedEntityType>(), It.IsAny<Guid>()), Times.Never);
 	}
 }

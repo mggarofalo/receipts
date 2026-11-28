@@ -23,7 +23,7 @@ import { createAppQueryClient } from "@/lib/query-client";
 import { clearTokens, setTokens } from "@/lib/auth";
 import { clearServerErrorPageFlag } from "@/lib/server-error-bus";
 import { useYnabSplitComparison } from "@/hooks/useYnab";
-import YnabSettings from "./YnabSettings";
+import { YnabSettings } from "./YnabSettings";
 import "@/test/setup-combobox-polyfills";
 
 const reads = [

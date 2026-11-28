@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-invalidation";
 
 export type MatchOn =
   | "dateAndLocation"
@@ -22,17 +23,11 @@ export function useDuplicateDetectionReport(
   params: DuplicateDetectionParams = {},
 ) {
   return useQuery({
-    queryKey: [
-      "reports",
-      "duplicates",
-      params.matchOn,
-      params.locationTolerance,
-      params.totalTolerance,
-      params.includeAccepted,
-    ],
+    queryKey: queryKeys.duplicatesReport(params),
     placeholderData: keepPreviousData,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/reports/duplicates", {
+        signal,
         params: {
           query: {
             matchOn: params.matchOn,

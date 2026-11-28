@@ -15,7 +15,7 @@ import { Pagination } from "@/components/Pagination";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageHead } from "@/components/primitives";
 
-function SecurityLog() {
+export function SecurityLog() {
   usePageTitle("Security Log");
   const { isAdmin } = usePermission();
   const { authEventLabels } = useEnumMetadata();
@@ -127,5 +127,3 @@ function SecurityLog() {
     </>
   );
 }
-
-export default SecurityLog;

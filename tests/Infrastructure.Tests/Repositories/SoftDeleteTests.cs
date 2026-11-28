@@ -584,6 +584,42 @@ public class SoftDeleteTests
 	}
 
 	[Fact]
+	public void QueryFilters_AreExactlyTheSoftDeleteFilter_OnEverySoftDeletableEntity()
+	{
+		// Arrange — build the PostgreSQL model (no connection is opened)
+		DbContextOptionsBuilder<ApplicationDbContext> builder = new();
+		builder.UseNpgsql(
+			"Host=model-build-only;Database=model-build-only",
+			b =>
+			{
+				b.UseVector();
+				b.UsePublicMigrationsHistory();
+			});
+		using ApplicationDbContext context = new(builder.Options);
+
+		// Act — every entity type's declared filters, rendered as text
+		Dictionary<string, string[]> expected = [];
+		Dictionary<string, string[]> actual = [];
+		foreach (IEntityType entityType in context.Model.GetEntityTypes())
+		{
+			string[] filters = [.. entityType.GetDeclaredQueryFilters().Select(f => f.Expression!.ToString())];
+			if (filters.Length > 0)
+			{
+				actual[entityType.Name] = filters;
+			}
+
+			if (typeof(ISoftDeletable).IsAssignableFrom(entityType.ClrType))
+			{
+				expected[entityType.Name] = ["e => (e.DeletedAt == null)"];
+			}
+		}
+
+		// Assert — soft-deletable types carry exactly the soft-delete filter; no other type has one
+		expected.Should().NotBeEmpty();
+		actual.Should().BeEquivalentTo(expected);
+	}
+
+	[Fact]
 	public void AllSoftDeletableRelationships_HaveQueryFiltersOnBothEnds()
 	{
 		// Arrange — build the EF Core model

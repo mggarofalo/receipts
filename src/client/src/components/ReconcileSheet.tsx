@@ -1,6 +1,6 @@
 import { calculateReceiptBalance } from "@/lib/receipt-arithmetic";
 import { useEffect, useRef, useState } from "react";
-import { Icon } from "@/components/primitives";
+import { EmptyState, Icon } from "@/components/primitives";
 import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { useEnumMetadata } from "@/hooks/useEnumMetadata";
@@ -198,16 +198,12 @@ export function ReconcileSheet({
 
         <div className="recon-body">
           {balanced ? (
-            <div className="empty" style={{ marginTop: 0 }}>
-              <div className="icon-frame">
-                <Icon.Check />
-              </div>
-              <h3>Receipt is balanced</h3>
-              <p>
-                The receipt total already matches its linked transactions.
-                Nothing to reconcile.
-              </p>
-            </div>
+            <EmptyState
+              style={{ marginTop: 0 }}
+              icon={Icon.Check}
+              title="Receipt is balanced"
+              body="The receipt total already matches its linked transactions. Nothing to reconcile."
+            />
           ) : (
             <>
               <div className="recon-section-label">

@@ -27,7 +27,7 @@ public sealed partial class NormalizationCatalogTests
 		var embeddings = new Moq.Mock<IEmbeddingService>();
 		embeddings.SetupGet(x => x.IsConfigured).Returns(true);
 		using (var provider = fuzzyConfigured ? new ServiceCollection().AddSingleton(fuzzy.Object).AddSingleton(embeddings.Object).AddSingleton<Microsoft.EntityFrameworkCore.IDbContextFactory<Infrastructure.ApplicationDbContext>>(new Factory(fixture)).AddSingleton<IDescriptionChangeSignal, DescriptionChangeSignal>().BuildServiceProvider() : OfflineProvider())
-		using (var resolver = new NormalizedDescriptionResolutionService(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IDescriptionChangeSignal>(), NullLogger<NormalizedDescriptionResolutionService>.Instance))
+		using (var resolver = new NormalizedDescriptionResolutionService(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IDescriptionChangeSignal>(), NullLogger<NormalizedDescriptionResolutionService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System))
 		{ await resolver.ProcessPendingResolutionsAsync(CancellationToken.None); await resolver.ProcessPendingResolutionsAsync(CancellationToken.None); }
 		fuzzy.VerifyNoOtherCalls();
 		embeddings.VerifyNoOtherCalls();

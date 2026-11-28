@@ -37,7 +37,7 @@ public sealed partial class OfflinePortableBackupNormalizationTests
 			File.Exists(path).Should().BeTrue("cancellation must happen after the copy exists");
 			cancellation.Cancel();
 		});
-		var subject = new PortableBackupNormalizationService(inspection);
+		var subject = new PortableBackupNormalizationService(TimeProvider.System, inspection);
 
 		Func<Task> apply = () => subject.ApplyAsync(source, manifest, Output, cancellation.Token);
 
@@ -63,7 +63,7 @@ public sealed partial class OfflinePortableBackupNormalizationTests
 			Directory.CreateDirectory(blocked);
 			File.WriteAllText(Path.Combine(blocked, "preexisting.txt"), "preserve this obstacle");
 		});
-		var subject = new PortableBackupNormalizationService(inspection);
+		var subject = new PortableBackupNormalizationService(TimeProvider.System, inspection);
 
 		Func<Task> apply = () => subject.ApplyAsync(source, manifest, Output);
 

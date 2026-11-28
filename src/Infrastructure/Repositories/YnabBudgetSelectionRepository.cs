@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Infrastructure.Repositories;
 
-public class YnabBudgetSelectionRepository(IDbContextFactory<ApplicationDbContext> contextFactory) : IYnabBudgetSelectionRepository
+public class YnabBudgetSelectionRepository(IDbContextFactory<ApplicationDbContext> contextFactory, TimeProvider timeProvider) : IYnabBudgetSelectionRepository
 {
 	public static readonly Guid SingletonId = Guid.Parse("00000000-0000-0000-0000-000000000001");
 
@@ -28,7 +28,7 @@ public class YnabBudgetSelectionRepository(IDbContextFactory<ApplicationDbContex
 			}
 
 			existing.BudgetId = budgetId;
-			existing.UpdatedAt = DateTimeOffset.UtcNow;
+			existing.UpdatedAt = timeProvider.GetUtcNow();
 		}
 		else
 		{
@@ -36,7 +36,7 @@ public class YnabBudgetSelectionRepository(IDbContextFactory<ApplicationDbContex
 			{
 				Id = SingletonId,
 				BudgetId = budgetId,
-				UpdatedAt = DateTimeOffset.UtcNow,
+				UpdatedAt = timeProvider.GetUtcNow(),
 			});
 		}
 

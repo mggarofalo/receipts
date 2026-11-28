@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { localErrorPolicy } from "@/lib/request-error-policy";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { assertSessionCurrent, getSessionVersion } from "@/lib/auth";
 import { invalidateDomainChange } from "@/lib/query-invalidation";
 

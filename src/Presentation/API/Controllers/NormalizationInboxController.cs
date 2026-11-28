@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using API.Authentication;
 using API.Generated.Dtos;
 using API.Http;
 using Application.Normalization;
@@ -16,16 +16,15 @@ namespace API.Controllers;
 [ProducesResponseType(typeof(ProblemDetails), 403, "application/problem+json")]
 [ProducesResponseType(typeof(ProblemDetails), 404, "application/problem+json")]
 [ProducesResponseType(typeof(ProblemDetails), 409, "application/problem+json")]
-[Authorize(Policy = "RequireAdmin")]
+[Authorize(Policy = AuthPolicies.RequireAdmin)]
 public class NormalizationInboxController(INormalizationReviewInboxService service) : ControllerBase
 {
-	private string Actor => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
 	[HttpGet]
 	[EndpointSummary("List saved purchases still needing review")]
 	public Task<Results<Ok<NormalizationReviewInboxPageResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> List(
 		string? q = null, int offset = 0, int limit = 25, CancellationToken cancellationToken = default) => Execute(async () =>
 	{
-		var page = await service.ListAsync(Actor, q, offset, limit, cancellationToken);
+		var page = await service.ListAsync(User.ActorId(), q, offset, limit, cancellationToken);
 		return new NormalizationReviewInboxPageResponse
 		{
 			Total = page.Total,
@@ -50,19 +49,19 @@ public class NormalizationInboxController(INormalizationReviewInboxService servi
 	[HttpGet("preferences")]
 	[EndpointSummary("Read post-save assistance consent")]
 	public Task<Results<Ok<NormalizationAssistancePreferencesResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> GetPreferences(CancellationToken cancellationToken)
-		=> Execute(async () => Map(await service.GetPreferencesAsync(Actor, cancellationToken)));
+		=> Execute(async () => Map(await service.GetPreferencesAsync(User.ActorId(), cancellationToken)));
 	[HttpPut("preferences")]
 	[EndpointSummary("Configure optional post-save suggestions")]
 	public Task<Results<Ok<NormalizationAssistancePreferencesResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> UpdatePreferences(
 		[FromBody] NormalizationAssistancePreferenceRequest request, CancellationToken cancellationToken)
-		=> Execute(async () => Map(await service.UpdatePreferencesAsync(Actor, new(request.Enabled, request.Model, request.DailyLimit, request.ExpectedRevision), cancellationToken)));
+		=> Execute(async () => Map(await service.UpdatePreferencesAsync(User.ActorId(), new(request.Enabled, request.Model, request.DailyLimit, request.ExpectedRevision), cancellationToken)));
 	[HttpPost("sources/{sourceHash}/retry-admission")]
 	[EndpointSummary("Retry a request that never started inference")]
 	public Task<Results<Ok<NormalizationAssistancePreferencesResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> RetryAdmission(
 		string sourceHash, [FromBody] NormalizationAdmissionRetryRequest request, CancellationToken cancellationToken) => Execute(async () =>
 	{
-		await service.RetryAdmissionAsync(Actor, sourceHash, request.ExpectedRevision, cancellationToken);
-		return Map(await service.GetPreferencesAsync(Actor, cancellationToken));
+		await service.RetryAdmissionAsync(User.ActorId(), sourceHash, request.ExpectedRevision, cancellationToken);
+		return Map(await service.GetPreferencesAsync(User.ActorId(), cancellationToken));
 	});
 	private static NormalizationAssistancePreferencesResponse Map(NormalizationAssistancePreferences value)
 		=> new() { IsOwner = value.IsOwner, Enabled = value.Enabled, Model = value.Model, DailyLimit = value.DailyLimit, Revision = value.Revision };
@@ -71,13 +70,12 @@ public class NormalizationInboxController(INormalizationReviewInboxService servi
 		try { return TypedResults.Ok(await action()); }
 		catch (NormalizationCatalogException exception)
 		{
-			Response.OnStarting(() => { Response.ContentType = "application/problem+json"; return Task.CompletedTask; });
-			return exception.StatusCode switch
+			return exception.Status switch
 			{
-				400 => ApiProblem.BadRequest(exception.Message),
-				403 => new ForbiddenProblem(exception.Message, exception.Code),
-				404 => ApiProblem.NotFound(exception.Message),
-				_ => ApiProblem.Conflict(exception.Message, new Dictionary<string, object?> { ["code"] = exception.Code }),
+				400 => ApiProblem.BadRequest(exception),
+				403 => ApiProblem.Forbidden(exception),
+				404 => ApiProblem.NotFound(exception),
+				_ => ApiProblem.Conflict(exception),
 			};
 		}
 	}

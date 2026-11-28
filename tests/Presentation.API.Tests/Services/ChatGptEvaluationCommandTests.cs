@@ -117,7 +117,7 @@ public sealed class ChatGptEvaluationCommandTests : IDisposable
 		using var cancellation = new CancellationTokenSource();
 		runner.Setup(x => x.InferAsync(It.IsAny<ChatGptInferenceRequest>(), It.IsAny<CancellationToken>()))
 			.Returns((ChatGptInferenceRequest _, CancellationToken token) => { cancellation.Cancel(); return Task.FromCanceled<ChatGptInferenceResult>(token); });
-		(await ChatGptEvaluationCommand.RunAsync("test-model", "example", ReportPath, runner.Object, output, cancellation.Token)).Should().Be(130);
+		(await ChatGptEvaluationCommand.RunAsync("test-model", "example", ReportPath, runner.Object, output, TimeProvider.System, cancellation.Token)).Should().Be(130);
 		using var report = JsonDocument.Parse(await File.ReadAllTextAsync(ReportPath));
 		report.RootElement.GetProperty("status").GetString().Should().Be("cancelled");
 		report.RootElement.GetProperty("attemptedRequests").GetInt32().Should().Be(1);
@@ -150,7 +150,7 @@ public sealed class ChatGptEvaluationCommandTests : IDisposable
 		ChatGptEvaluationCommand.Measure([]).ProvisionalPairPrecision.Rate.Should().BeNull();
 	}
 
-	private Task<int> Evaluate(string split = "example") => ChatGptEvaluationCommand.RunAsync("test-model", split, ReportPath, runner.Object, output, CancellationToken.None);
+	private Task<int> Evaluate(string split = "example") => ChatGptEvaluationCommand.RunAsync("test-model", split, ReportPath, runner.Object, output, TimeProvider.System, CancellationToken.None);
 	private static ChatGptInferenceResult Abstain(ChatGptInferenceRequest request)
 	{
 		using var prompt = JsonDocument.Parse(request.Prompt);

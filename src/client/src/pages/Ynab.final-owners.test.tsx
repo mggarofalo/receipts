@@ -23,7 +23,7 @@ import {
   getRequestErrorPresentation,
 } from "@/lib/request-error-policy";
 import { mockReceiptListItemResponse } from "@/test/mock-api";
-import Ynab from "./Ynab";
+import { Ynab } from "./Ynab";
 import "@/test/setup-combobox-polyfills";
 
 function deferred() {

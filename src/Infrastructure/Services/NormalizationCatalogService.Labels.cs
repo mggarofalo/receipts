@@ -1,6 +1,7 @@
 using Application.Normalization;
 using Domain.NormalizedDescriptions;
 using Infrastructure.Entities.Core;
+using Infrastructure.Extensions;
 using Infrastructure.NormalizationAi;
 using Infrastructure.Utilities;
 using Microsoft.EntityFrameworkCore;
@@ -37,7 +38,7 @@ public sealed partial class NormalizationCatalogService
 			await ConsumeLabelSuggestionAsync(context, actor, targetId, request, cancellationToken);
 			target.DisplayLabel = proposed;
 			try { await context.SaveChangesAsync(cancellationToken); }
-			catch (DbUpdateException exception) when (exception.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+			catch (DbUpdateException exception) when (exception.IsUniqueViolation())
 			{ throw Error(409, "display_name_taken", "Another product already uses this display name."); }
 			await lease.CommitAsync(cancellationToken);
 			result = new(target.Id, target.NormalizationRevision, target.CanonicalName, target.DisplayLabel, proposed, affected);

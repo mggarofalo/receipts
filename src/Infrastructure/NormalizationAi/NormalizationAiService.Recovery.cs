@@ -29,7 +29,7 @@ public sealed partial class NormalizationAiService
 			if (current.Generation != observed) { return false; }
 			Binding!.Invalidate();
 			current.Changing = false;
-			await FenceForRestoreAsync(context, cancellationToken);
+			await FenceForRestoreAsync(context, timeProvider.GetUtcNow(), cancellationToken);
 			await context.SaveChangesAsync(cancellationToken);
 			await lease.CommitAsync(cancellationToken);
 			return true;

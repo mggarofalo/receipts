@@ -45,7 +45,7 @@ public sealed partial class NormalizationCatalogTests
 			await edit.SaveChangesAsync();
 		}
 		using var provider = OfflineProvider();
-		using var resolver = new NormalizedDescriptionResolutionService(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IDescriptionChangeSignal>(), NullLogger<NormalizedDescriptionResolutionService>.Instance);
+		using var resolver = new NormalizedDescriptionResolutionService(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IDescriptionChangeSignal>(), NullLogger<NormalizedDescriptionResolutionService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System);
 		(await resolver.ProcessPendingResolutionsAsync(CancellationToken.None)).Linked.Should().Be(0,
 			"an exact canonical name cannot authorize the changed source, while unchanged observations stay reserved");
 		var awaitingApproval = (await ReadAsync([pending.Id])).Single();
@@ -121,7 +121,7 @@ public sealed partial class NormalizationCatalogTests
 		var ids = await ItemsAsync(Source, 1);
 		var preview = await Service().PreviewAsync(Actor, Request(proposed), CancellationToken.None);
 		using var provider = OfflineProvider();
-		using var resolver = new NormalizedDescriptionResolutionService(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IDescriptionChangeSignal>(), NullLogger<NormalizedDescriptionResolutionService>.Instance);
+		using var resolver = new NormalizedDescriptionResolutionService(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IDescriptionChangeSignal>(), NullLogger<NormalizedDescriptionResolutionService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System);
 		(await resolver.ProcessPendingResolutionsAsync(CancellationToken.None)).Linked.Should().Be(0);
 		(await ReadAsync(ids)).Single().NormalizedDescriptionId.Should().BeNull(
 			"neither a global exact name nor an unapproved preview authorizes assignment");

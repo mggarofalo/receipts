@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using API.Authentication;
 using API.Generated.Dtos;
 using API.Http;
 using Application.Taxonomy;
@@ -23,13 +23,13 @@ public sealed class ClassificationController(IClassificationService service) : C
 	{
 		try
 		{
-			PurchaseClassification result = await service.AssignAsync(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "", id,
+			PurchaseClassification result = await service.AssignAsync(User.ActorId(), id,
 				new(request.CategoryId, request.TaxonomyRevisionId, request.ExpectedAssignmentId, request.OperationId, request.Reason), cancellationToken);
 			return TypedResults.Ok(Map(result));
 		}
 		catch (TaxonomyException error)
 		{
-			return error.Status switch { 404 => ApiProblem.NotFound(error.Message), 409 => ApiProblem.Conflict(error.Message), _ => ApiProblem.BadRequest(error.Message) };
+			return error.Status switch { 404 => ApiProblem.NotFound(error), 409 => ApiProblem.Conflict(error), _ => ApiProblem.BadRequest(error) };
 		}
 	}
 
@@ -44,7 +44,7 @@ public sealed class ClassificationController(IClassificationService service) : C
 			return TypedResults.Ok(new ClassificationHistoryResponse { Items = result.Items.Select(Map).ToList(), NextBeforeSequence = result.NextBeforeSequence });
 		}
 		catch (TaxonomyException error)
-		{ return error.Status == 404 ? ApiProblem.NotFound(error.Message) : ApiProblem.BadRequest(error.Message); }
+		{ return error.Status == 404 ? ApiProblem.NotFound(error) : ApiProblem.BadRequest(error); }
 	}
 
 	private static ClassificationResponse Map(PurchaseClassification row) => new()

@@ -316,8 +316,8 @@ public class AccountRepositoryTests
 	[Fact]
 	public async Task GetTransactionCountByAccountIdAsync_CountsActiveAndSoftDeletedTransactions()
 	{
-		// RECEIPTS-754: the delete guard must see soft-deleted (trashed) transactions too,
-		// so this count ignores the global soft-delete query filter.
+		// Account history includes soft-deleted (trashed) transactions, so this count
+		// ignores the global soft-delete query filter.
 		// Arrange
 		using ApplicationDbContext context = _contextFactory.CreateDbContext();
 		AccountEntity account = AccountEntityGenerator.Generate();

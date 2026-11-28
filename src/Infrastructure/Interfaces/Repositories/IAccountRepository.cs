@@ -13,6 +13,5 @@ public interface IAccountRepository
 	Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken);
 	Task<int> GetCountAsync(CancellationToken cancellationToken, bool? isActive = null, string? q = null);
 	Task DeleteAsync(Guid id, CancellationToken cancellationToken);
-	Task<int> GetCardCountByAccountIdAsync(Guid accountId, CancellationToken cancellationToken);
 	Task<int> GetTransactionCountByAccountIdAsync(Guid accountId, CancellationToken cancellationToken);
 }

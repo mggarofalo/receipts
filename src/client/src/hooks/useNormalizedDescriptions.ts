@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import client from "@/lib/api-client";
-import { toApiError } from "@/lib/problem-details";
+import { client } from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-invalidation";
 
 export type NormalizedDescriptionStatusFilter =
   | "Active"
@@ -55,16 +55,16 @@ export function useNormalizedDescriptions({
     return list.length > 0 ? [...list].sort() : undefined;
   }, [status]);
   const statusKey = statuses?.join(",");
+  // Built in a memo: the compiler treats a factory call as possibly mutating
+  // its arguments, which would cost the memoized status list above.
+  const queryKey = useMemo(
+    () =>
+      queryKeys.normalizedDescriptionList(statusKey, trimmedQ, offset, limit),
+    [statusKey, trimmedQ, offset, limit],
+  );
 
   const query = useQuery({
-    queryKey: [
-      "normalized-descriptions",
-      "list",
-      statusKey,
-      trimmedQ,
-      offset,
-      limit,
-    ],
+    queryKey,
     enabled,
     // Keeps the previous page on screen while the next one loads, so paging and typing in the
     // search box do not blank the table on every keystroke.
@@ -93,17 +93,17 @@ export function useNormalizedDescriptions({
 
 export function useNormalizedDescriptionById(id: string | null) {
   return useQuery({
-    queryKey: ["normalized-descriptions", "detail", id],
+    queryKey: queryKeys.normalizedDescription(id),
     enabled: !!id,
     queryFn: async ({ signal }) => {
-      const { data, error, response } = await client.GET(
+      const { data, error } = await client.GET(
         "/api/normalized-descriptions/{id}",
         {
           signal,
           params: { path: { id: id! } },
         },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
   });

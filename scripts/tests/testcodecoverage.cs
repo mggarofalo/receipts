@@ -1,9 +1,10 @@
 #!/usr/bin/env dotnet
+#:include ../Shared/ScriptSupport.cs
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-string repoRoot = GetRepoRoot();
+string repoRoot = ScriptSupport.GetRepoRoot();
 
 // Clean up old test results and coverage reports
 string coverageReportDir = Path.Combine(repoRoot, "coveragereport");
@@ -77,20 +78,6 @@ else
 
 Console.WriteLine("Code coverage test completed.");
 return 0;
-
-static string GetRepoRoot()
-{
-    ProcessStartInfo psi = new("git", ["rev-parse", "--show-toplevel"])
-    {
-        RedirectStandardOutput = true,
-        UseShellExecute = false,
-    };
-
-    using Process? proc = Process.Start(psi);
-    string output = proc!.StandardOutput.ReadToEnd().Trim();
-    proc.WaitForExit();
-    return output;
-}
 
 static void DeleteMatchingFiles(string root, string fileName)
 {

@@ -6,6 +6,7 @@ using API.Controllers.Core;
 using API.Middleware;
 using API.Services;
 using Application.Interfaces.Services;
+using Application.Models.CommittedChanges;
 using Application.Services;
 using FluentAssertions;
 using Infrastructure.Services;
@@ -35,7 +36,7 @@ public partial class TemplateNormalizationOwnershipTests
 		WebApplicationBuilder builder = WebApplication.CreateBuilder();
 		builder.WebHost.UseTestServer();
 		builder.Logging.SetMinimumLevel(LogLevel.Warning);
-		builder.Services.AddVersioningServices().AddApplicationServices(builder.Configuration).RegisterProgramServices().RegisterApplicationServices(builder.Configuration);
+		builder.Services.AddVersioningServices().AddApplicationServices(builder.Configuration).RegisterProgramServices().RegisterApplicationServices();
 		builder.Services.AddAuthorization();
 		builder.Services.AddControllers().AddApplicationPart(typeof(ItemTemplatesController).Assembly);
 		RegisterServices(builder.Services, canonical.Object);
@@ -61,7 +62,7 @@ public partial class TemplateNormalizationOwnershipTests
 		using JsonDocument problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 		problem.RootElement.GetProperty("status").GetInt32().Should().Be(409);
 		problem.RootElement.GetProperty("detail").GetString().Should().Contain("Reload");
-		notifier.Verify(service => service.NotifyUpdated(It.IsAny<string>(), It.IsAny<Guid>()), Times.Never);
+		notifier.Verify(service => service.NotifyUpdated(It.IsAny<CommittedEntityType>(), It.IsAny<Guid>()), Times.Never);
 		await using ApplicationDbContext verify = fixture.CreateDbContext();
 		var stored = await verify.ItemTemplates.SingleAsync(row => row.Id == seed.Template);
 		stored.Name.Should().Be("Original template");

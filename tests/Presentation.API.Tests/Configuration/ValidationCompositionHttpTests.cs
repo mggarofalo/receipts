@@ -26,7 +26,7 @@ public class ValidationCompositionHttpTests
 		builder.WebHost.UseTestServer();
 		builder.Logging.SetMinimumLevel(LogLevel.Warning);
 		builder.Services.AddVersioningServices().AddApplicationServices(builder.Configuration)
-			.RegisterProgramServices().RegisterApplicationServices(builder.Configuration);
+			.RegisterProgramServices().RegisterApplicationServices();
 		builder.Services.AddAuthorization();
 		builder.Services.AddControllers().AddApplicationPart(typeof(ReceiptsController).Assembly);
 		builder.Services.AddSingleton(receipts.Object);

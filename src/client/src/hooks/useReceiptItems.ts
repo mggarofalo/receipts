@@ -5,7 +5,7 @@ import { generateId } from "@/lib/id";
 import { useStableQuery } from "@/hooks/useStableQuery";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { toast } from "sonner";
 import type { ClassificationRequest } from "@/lib/category-paths";
 import type { ReceiptNormalizationIntent } from "@/lib/receipt-normalization";
@@ -21,18 +21,17 @@ export function useReceiptItems(
   const { enabled = true } = options;
   const trimmedQ = q?.trim() || undefined;
   const query = useQuery({
-    queryKey: [
-      ...queryKeys.receiptItems,
-      "list",
+    queryKey: queryKeys.receiptItemList(
       offset,
       limit,
       sortBy,
       sortDirection,
       trimmedQ,
-    ],
+    ),
     enabled,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/receipt-items", {
+        signal,
         params: {
           query: {
             offset,
@@ -71,16 +70,15 @@ export function useLinkedReceiptItems(
   limit = 50,
 ) {
   const query = useQuery({
-    queryKey: [
-      ...queryKeys.receiptItems,
-      "by-normalized-description",
+    queryKey: queryKeys.receiptItemsByNormalizedDescription(
       normalizedDescriptionId,
       offset,
       limit,
-    ],
+    ),
     enabled: !!normalizedDescriptionId,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/receipt-items", {
+        signal,
         params: {
           query: {
             normalizedDescriptionId: normalizedDescriptionId!,
@@ -200,12 +198,12 @@ export function useDeleteReceiptItems() {
     },
     onMutate: async (ids) => {
       await queryClient.cancelQueries({
-        queryKey: [...queryKeys.receiptItems],
+        queryKey: queryKeys.receiptItems,
       });
       const previous = queryClient.getQueriesData<{
         data: { id: string }[];
         total: number;
-      }>({ queryKey: [...queryKeys.receiptItems, "list"] });
+      }>({ queryKey: queryKeys.receiptItemLists });
       for (const [key] of previous) {
         queryClient.setQueryData(
           key,
@@ -252,16 +250,15 @@ export function useDeletedReceiptItems(
   sortDirection?: string | null,
 ) {
   const query = useQuery({
-    queryKey: [
-      ...queryKeys.receiptItems,
-      "deleted",
+    queryKey: queryKeys.deletedReceiptItems(
       offset,
       limit,
       sortBy,
       sortDirection,
-    ],
-    queryFn: async () => {
+    ),
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/receipt-items/deleted", {
+        signal,
         params: {
           query: {
             offset,

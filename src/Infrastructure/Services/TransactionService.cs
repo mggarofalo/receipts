@@ -19,10 +19,8 @@ public class TransactionService(
 	ReceiptMapper receiptMapper,
 	ReceiptItemMapper receiptItemMapper,
 	AdjustmentMapper adjustmentMapper,
-	ICommittedChangePublisher? committedChangePublisher = null) : ITransactionService
+	ICommittedChangePublisher committedChangePublisher) : ITransactionService
 {
-	private readonly ICommittedChangePublisher _committedChangePublisher =
-		committedChangePublisher ?? new NullCommittedChangePublisher();
 
 	public async Task<List<Transaction>> CreateAsync(List<Transaction> models, Guid receiptId, CancellationToken cancellationToken)
 	{
@@ -82,11 +80,6 @@ public class TransactionService(
 		return new PagedResult<Transaction>(data, total, offset, limit);
 	}
 
-	public async Task<int> GetCountAsync(CancellationToken cancellationToken)
-	{
-		return await repository.GetCountAsync(cancellationToken);
-	}
-
 	public async Task UpdateAsync(List<Transaction> models, Guid receiptId, CancellationToken cancellationToken)
 	{
 		List<TransactionEntity> transactionEntities = [.. models.Select(mapper.ToEntity)];
@@ -125,7 +118,7 @@ public class TransactionService(
 	}
 
 	private Task PublishYnabSyncRecordCollectionChangeAsync(CommittedChangeType changeType)
-		=> _committedChangePublisher.PublishAsync(new CommittedEntityChange(
+		=> committedChangePublisher.PublishAsync(new CommittedEntityChange(
 			CommittedEntityType.YnabSyncRecord,
 			changeType,
 			SuppressToast: true));

@@ -5,6 +5,7 @@ using API.Controllers.Core;
 using API.Middleware;
 using API.Services;
 using Application.Interfaces.Services;
+using Application.Models.CommittedChanges;
 using Application.Services;
 using FluentAssertions;
 using Infrastructure.Entities.Core;
@@ -48,11 +49,11 @@ public partial class SubcategoryUsageScopeTests(PostgresFixture server) : Isolat
 			problem.RootElement.GetProperty("status").GetInt32().Should().Be(409);
 			problem.RootElement.GetProperty("detail").GetString().Should().Contain("Cannot delete");
 			problem.RootElement.GetProperty("receiptItemCount").GetInt32().Should().Be(1);
-			notifier.Verify(instance => instance.NotifyDeleted(resource, id), Times.Never);
+			notifier.Verify(instance => instance.NotifyDeleted(resource == "category" ? CommittedEntityType.Category : CommittedEntityType.Subcategory, id), Times.Never);
 		}
 		else
 		{
-			notifier.Verify(instance => instance.NotifyDeleted(resource, id), Times.Once);
+			notifier.Verify(instance => instance.NotifyDeleted(resource == "category" ? CommittedEntityType.Category : CommittedEntityType.Subcategory, id), Times.Once);
 			if (resource == "category")
 			{
 				(await verify.Categories.IgnoreQueryFilters().SingleAsync(row => row.Id == id)).DeletedAt.Should().NotBeNull();
@@ -87,7 +88,7 @@ public partial class SubcategoryUsageScopeTests(PostgresFixture server) : Isolat
 		WebApplicationBuilder builder = WebApplication.CreateBuilder();
 		builder.WebHost.UseTestServer();
 		builder.Logging.SetMinimumLevel(LogLevel.Warning);
-		builder.Services.AddVersioningServices().AddApplicationServices(builder.Configuration).RegisterProgramServices().RegisterApplicationServices(builder.Configuration);
+		builder.Services.AddVersioningServices().AddApplicationServices(builder.Configuration).RegisterProgramServices().RegisterApplicationServices();
 		builder.Services.AddAuthorization();
 		builder.Services.AddControllers().AddApplicationPart(typeof(CategoriesController).Assembly);
 		builder.Services.AddSingleton<IDbContextFactory<ApplicationDbContext>>(new Factory(fixture));

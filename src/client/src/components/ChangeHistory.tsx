@@ -1,9 +1,8 @@
 import { useEntityAuditHistory } from "@/hooks/useAudit";
+import { formatDateTime, formatRelativeTime } from "@/lib/format";
 import {
   parseChanges,
   actionBadgeVariant,
-  relativeTime,
-  formatAuditTimestamp,
   truncateId,
 } from "@/lib/audit-utils";
 import type { AuditLog } from "@/lib/audit-utils";
@@ -42,13 +41,15 @@ function TimelineEntry({ log }: { log: AuditLog }) {
                 <button
                   type="button"
                   className="text-xs text-muted-foreground cursor-default bg-transparent border-0 p-0 font-[inherit] rounded-sm"
-                  aria-label={`Timestamp: ${formatAuditTimestamp(log.changedAt)}`}
+                  aria-label={`Timestamp: ${formatDateTime(log.changedAt)}`}
                 >
-                  {relativeTime(log.changedAt)}
+                  {formatRelativeTime(log.changedAt, {
+                    absoluteAfterDays: 30,
+                  })}
                 </button>
               </TooltipTrigger>
               <TooltipContent>
-                {formatAuditTimestamp(log.changedAt)}
+                {formatDateTime(log.changedAt)}
               </TooltipContent>
             </Tooltip>
           </div>

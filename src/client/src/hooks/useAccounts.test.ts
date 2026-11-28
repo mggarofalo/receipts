@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, useEffect, type ReactNode } from "react";
 
 vi.mock("@/lib/api-client", () => ({
-  default: {
+  client: {
     GET: vi.fn(),
     POST: vi.fn(),
     PUT: vi.fn(),
@@ -16,7 +16,7 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { toast } from "sonner";
 import {
   useAccounts,
@@ -119,6 +119,7 @@ describe("useAccounts", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(accounts);
     expect(client.GET).toHaveBeenCalledWith("/api/accounts", {
+      signal: expect.any(AbortSignal),
       params: { query: { offset: 0, limit: 50 } },
     });
   });
@@ -135,6 +136,7 @@ describe("useAccounts", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(client.GET).toHaveBeenCalledWith("/api/accounts", {
+      signal: expect.any(AbortSignal),
       params: { query: { offset: 0, limit: 50, isActive: true } },
     });
   });
@@ -149,6 +151,7 @@ describe("useAccounts", () => {
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(client.GET).toHaveBeenCalledWith("/api/accounts", {
+      signal: expect.any(AbortSignal),
       params: { query: { offset: 0, limit: 50, q: "chase" } },
     });
   });
@@ -165,6 +168,7 @@ describe("useAccounts", () => {
     rerender({ q: "amex" });
     await waitFor(() => expect(client.GET).toHaveBeenCalledTimes(2));
     expect(client.GET).toHaveBeenLastCalledWith("/api/accounts", {
+      signal: expect.any(AbortSignal),
       params: { query: { offset: 0, limit: 50, q: "amex" } },
     });
   });

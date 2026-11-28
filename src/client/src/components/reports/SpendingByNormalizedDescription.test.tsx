@@ -2,14 +2,16 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { format, subMonths } from "date-fns";
 import { renderWithQueryClient } from "@/test/test-utils";
-import SpendingByNormalizedDescription from "./SpendingByNormalizedDescription";
+import { SpendingByNormalizedDescription } from "./SpendingByNormalizedDescription";
 
-vi.mock("@/hooks/useSpendingByNormalizedDescription", () => ({
+// Keep the real page fetcher so CSV export exercises the shared request.
+vi.mock("@/hooks/useSpendingByNormalizedDescription", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useSpendingByNormalizedDescription")>()),
   useSpendingByNormalizedDescription: vi.fn(),
 }));
 
 vi.mock("@/lib/api-client", () => ({
-  default: { GET: vi.fn() },
+  client: { GET: vi.fn() },
 }));
 
 vi.mock("@/components/dashboard/DateRangeSelector", () => ({
@@ -29,7 +31,7 @@ vi.mock("@/lib/export-csv", async (importOriginal) => {
 });
 
 import { useSpendingByNormalizedDescription } from "@/hooks/useSpendingByNormalizedDescription";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { downloadCsv } from "@/lib/export-csv";
 const mockHook = vi.mocked(useSpendingByNormalizedDescription);
 const mockClient = vi.mocked(client);

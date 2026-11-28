@@ -8,7 +8,7 @@ import { useMemo } from "react";
 import { useStableQuery } from "@/hooks/useStableQuery";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { toast } from "sonner";
 import { getSessionVersion } from "@/lib/auth";
@@ -94,12 +94,12 @@ export function useDeleteTransactions() {
     },
     onMutate: async (ids) => {
       await queryClient.cancelQueries({
-        queryKey: [...queryKeys.transactions],
+        queryKey: queryKeys.transactions,
       });
       const previous = queryClient.getQueriesData<{
         data: { id: string }[];
         total: number;
-      }>({ queryKey: [...queryKeys.transactions, "list"] });
+      }>({ queryKey: queryKeys.transactionLists });
       for (const [key] of previous) {
         queryClient.setQueryData(
           key,
@@ -147,16 +147,15 @@ export function useDeletedTransactions(
   sortDirection?: string | null,
 ) {
   const query = useQuery({
-    queryKey: [
-      ...queryKeys.transactions,
-      "deleted",
+    queryKey: queryKeys.deletedTransactions(
       offset,
       limit,
       sortBy,
       sortDirection,
-    ],
-    queryFn: async () => {
+    ),
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/transactions/deleted", {
+        signal,
         params: {
           query: {
             offset,

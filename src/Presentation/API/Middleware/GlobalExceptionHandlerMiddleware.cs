@@ -1,6 +1,5 @@
 using API.Http;
 using Application.Exceptions;
-using Application.Normalization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace API.Middleware;
@@ -55,35 +54,27 @@ public class GlobalExceptionHandlerMiddleware(
 	{
 		switch (exception)
 		{
-			case Application.Taxonomy.TaxonomyException taxonomy:
-				return new ProblemDetails { Status = taxonomy.Status, Title = taxonomy.Status switch { 400 => "Bad Request", 404 => "Not Found", _ => "Conflict" }, Detail = taxonomy.Message };
-			case Application.Envelopes.EnvelopeException envelope:
-				return new ProblemDetails
+			case RejectionException rejection:
+				// 4xx rejections are expected outcomes and stay unlogged; a 5xx (e.g. an
+				// unavailable provider) is a server-side failure and must leave a trace.
+				if (rejection.Status >= StatusCodes.Status500InternalServerError)
 				{
-					Status = envelope.Status,
-					Title = envelope.Status switch { 400 => "Bad Request", 404 => "Not Found", _ => "Conflict" },
-					Detail = envelope.Message,
-					Extensions = new Dictionary<string, object?>(envelope.Extensions),
-				};
-			case NormalizationCatalogException normalization:
-				return new ProblemDetails
-				{
-					Status = normalization.StatusCode,
-					Title = normalization.StatusCode switch { 400 => "Bad Request", 403 => "Forbidden", 404 => "Not Found", _ => "Conflict" },
-					Detail = normalization.Message,
-					Extensions = new Dictionary<string, object?>(normalization.Extensions) { ["code"] = normalization.Code },
-				};
+					logger.LogError(exception, "Rejected with {Status} ({Code}): {Message}", rejection.Status, rejection.Code, exception.Message);
+				}
+
+				return ApiProblem.ToProblemDetails(rejection);
+
 			case ConcurrencyConflictException:
 				logger.LogWarning(exception, "Concurrent update: {Message}", exception.Message);
-				return CreateProblem(StatusCodes.Status409Conflict, "Conflict", "15.5.10", exception.Message);
+				return ApiProblem.Build(StatusCodes.Status409Conflict, exception.Message);
 
 			case DuplicateEntityException:
 				logger.LogWarning(exception, "Duplicate entity: {Message}", exception.Message);
-				return CreateProblem(StatusCodes.Status409Conflict, "Conflict", "15.5.10", exception.Message);
+				return ApiProblem.Build(StatusCodes.Status409Conflict, exception.Message);
 
 			case KeyNotFoundException:
 				logger.LogWarning(exception, "Resource not found: {Message}", exception.Message);
-				return CreateProblem(StatusCodes.Status404NotFound, "Not Found", "15.5.5", exception.Message);
+				return ApiProblem.Build(StatusCodes.Status404NotFound, exception.Message);
 
 			case ArgumentException argumentException
 				when argumentException is not ArgumentNullException and not ArgumentOutOfRangeException:
@@ -123,13 +114,4 @@ public class GlobalExceptionHandlerMiddleware(
 				};
 		}
 	}
-
-	private static ProblemDetails CreateProblem(int status, string title, string section, string detail) =>
-		new()
-		{
-			Status = status,
-			Title = title,
-			Detail = detail,
-			Type = $"https://tools.ietf.org/html/rfc9110#section-{section}",
-		};
 }

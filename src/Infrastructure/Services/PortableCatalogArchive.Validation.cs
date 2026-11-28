@@ -32,9 +32,9 @@ internal static partial class PortableCatalogArchive
 		}
 	}
 
-	internal static async Task ValidateArchiveAsync(SqliteConnection sqlite, CancellationToken ct)
+	internal static async Task ValidateArchiveAsync(SqliteConnection sqlite, DateTimeOffset now, CancellationToken ct)
 	{
-		await ValidateConsolidationsAsync(sqlite, ct);
+		await ValidateConsolidationsAsync(sqlite, now, ct);
 		await ValidateNamesAsync(sqlite, ct);
 		Dictionary<Guid, (Guid? Target, string Hash, NormalizationSourceKey Source)> items = [];
 		HashSet<Guid> active = [];

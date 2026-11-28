@@ -3,7 +3,8 @@ import { useCallback, useMemo } from "react";
 import { useStableQuery } from "@/hooks/useStableQuery";
 import { useQuery, useQueries, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
+import { fetchAllOffsetPages } from "@/lib/fetch-all-offset-pages";
 import { localErrorPolicy, toastErrorPolicy } from "@/lib/request-error-policy";
 import { toast } from "sonner";
 
@@ -18,19 +19,18 @@ export function useAccounts(
   const { enabled = true, q } = options;
   const search = q?.trim() || undefined;
   const query = useQuery({
-    queryKey: [
-      ...queryKeys.accounts,
-      "list",
+    queryKey: queryKeys.accountList(
       offset,
       limit,
       sortBy,
       sortDirection,
       isActive,
       search,
-    ],
+    ),
     enabled,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/accounts", {
+        signal,
         params: {
           query: {
             offset,
@@ -64,35 +64,29 @@ export function useAccounts(
 export function useAllAccounts(isActive?: boolean | null) {
   return useQuery({
     ...localErrorPolicy.query,
-    queryKey: [...queryKeys.accounts, "all", isActive ?? undefined],
+    queryKey: queryKeys.allAccounts(isActive),
     queryFn: async ({ signal }) => {
-      const pageSize = 500;
-      const fetchPage = async (offset: number) => {
-        const { data, error } = await client.GET("/api/accounts", {
-          params: {
-            query: {
-              offset,
-              limit: pageSize,
-              sortBy: "name",
-              sortDirection: "asc",
-              isActive: isActive ?? undefined,
+      const { items } = await fetchAllOffsetPages(
+        async ({ offset, limit, signal }) => {
+          const { data, error } = await client.GET("/api/accounts", {
+            params: {
+              query: {
+                offset,
+                limit,
+                sortBy: "name",
+                sortDirection: "asc",
+                isActive: isActive ?? undefined,
+              },
             },
-          },
-          signal,
-          ...localErrorPolicy.request,
-        });
-        if (error) throw error;
-        return data;
-      };
-
-      const first = await fetchPage(0);
-      const all = [...(first?.data ?? [])];
-      const total = Number(first?.total ?? all.length);
-      for (let offset = pageSize; offset < total; offset += pageSize) {
-        const page = await fetchPage(offset);
-        all.push(...(page?.data ?? []));
-      }
-      return all;
+            signal,
+            ...localErrorPolicy.request,
+          });
+          if (error) throw error;
+          return data;
+        },
+        { signal },
+      );
+      return items;
     },
   });
 }
@@ -103,7 +97,7 @@ export function useAccountCards(accountId: string | null) {
   // card lists via React Query's prefix matching.
   const query = useQuery({
     ...localErrorPolicy.query,
-    queryKey: [...queryKeys.cards, "byAccount", accountId],
+    queryKey: queryKeys.accountCards(accountId),
     enabled: !!accountId,
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/accounts/{id}/cards", {
@@ -138,7 +132,7 @@ export function useAccountsCards(accountIds: string[]) {
         (JSON.parse(accountIdsKey) as string[]).map((id) =>
           queryClient.refetchQueries(
             {
-              queryKey: [...queryKeys.cards, "byAccount", id],
+              queryKey: queryKeys.accountCards(id),
               exact: true,
             },
             { cancelRefetch: false },
@@ -150,7 +144,7 @@ export function useAccountsCards(accountIds: string[]) {
   const results = useQueries({
     queries: accountIds.map((accountId) => ({
       ...localErrorPolicy.query,
-      queryKey: [...queryKeys.cards, "byAccount", accountId],
+      queryKey: queryKeys.accountCards(accountId),
       queryFn: async ({ signal }) => {
         const { data, error } = await client.GET("/api/accounts/{id}/cards", {
           params: { path: { id: accountId } },

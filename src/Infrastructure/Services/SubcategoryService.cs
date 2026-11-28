@@ -3,10 +3,10 @@ using Application.Interfaces.Services;
 using Application.Models;
 using Domain.Core;
 using Infrastructure.Entities.Core;
+using Infrastructure.Extensions;
 using Infrastructure.Interfaces.Repositories;
 using Infrastructure.Mapping;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace Infrastructure.Services;
 
@@ -20,7 +20,7 @@ public class SubcategoryService(ISubcategoryRepository repository, SubcategoryMa
 			List<SubcategoryEntity> createdSubcategoryEntities = await repository.CreateAsync(subcategoryEntities, cancellationToken);
 			return [.. createdSubcategoryEntities.Select(mapper.ToDomain)];
 		}
-		catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+		catch (DbUpdateException ex) when (ex.IsUniqueViolation())
 		{
 			throw new DuplicateEntityException("A subcategory with this name already exists in this category.", ex);
 		}
@@ -29,14 +29,6 @@ public class SubcategoryService(ISubcategoryRepository repository, SubcategoryMa
 	public async Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken)
 	{
 		return await repository.ExistsAsync(id, cancellationToken);
-	}
-
-	public async Task<PagedResult<Subcategory>> GetAllAsync(int offset, int limit, SortParams sort, CancellationToken cancellationToken)
-	{
-		int total = await repository.GetCountAsync(cancellationToken);
-		List<SubcategoryEntity> entities = await repository.GetAllAsync(offset, limit, sort, cancellationToken);
-		List<Subcategory> data = [.. entities.Select(mapper.ToDomain)];
-		return new PagedResult<Subcategory>(data, total, offset, limit);
 	}
 
 	public async Task<PagedResult<Subcategory>> GetAllAsync(int offset, int limit, SortParams sort, bool? isActive, string? q, CancellationToken cancellationToken)
@@ -77,11 +69,6 @@ public class SubcategoryService(ISubcategoryRepository repository, SubcategoryMa
 		return new PagedResult<Subcategory>(data, total, offset, limit);
 	}
 
-	public async Task<int> GetCountAsync(CancellationToken cancellationToken)
-	{
-		return await repository.GetCountAsync(cancellationToken);
-	}
-
 	public async Task UpdateAsync(List<Subcategory> models, CancellationToken cancellationToken)
 	{
 		List<SubcategoryEntity> subcategoryEntities = [.. models.Select(mapper.ToEntity)];
@@ -111,17 +98,11 @@ public class SubcategoryService(ISubcategoryRepository repository, SubcategoryMa
 		{
 			return await repository.RestoreAsync(id, cancellationToken);
 		}
-		catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+		catch (DbUpdateException ex) when (ex.IsUniqueViolation())
 		{
 			// Lost a race: an active row with the same natural key appeared between the
 			// pre-check and SaveChanges. Still map to 409 rather than letting a 500 escape.
 			throw new DuplicateEntityException("A subcategory with this name already exists in this category.", ex);
 		}
 	}
-
-	public async Task<SubcategoryUsage> GetUsageAsync(Guid categoryId, string subcategoryName, int receiptLimit, CancellationToken cancellationToken)
-	{
-		return await repository.GetUsageAsync(categoryId, subcategoryName, receiptLimit, cancellationToken);
-	}
-
 }

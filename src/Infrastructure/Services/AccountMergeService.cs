@@ -10,7 +10,7 @@ namespace Infrastructure.Services;
 
 public class AccountMergeService(
 	IDbContextFactory<ApplicationDbContext> contextFactory,
-	ICurrentUserAccessor currentUserAccessor) : IAccountMergeService
+	TimeProvider timeProvider) : IAccountMergeService
 {
 	public const string AtLeastOneCardRequired = "Merge requires at least one source card.";
 	public const string TargetAccountNotFound = "Target account not found.";
@@ -129,37 +129,39 @@ public class AccountMergeService(
 			foreach (YnabAccountMappingEntity winner in sourceWinners)
 			{
 				winner.ReceiptsAccountId = targetAccountId;
-				winner.UpdatedAt = DateTimeOffset.UtcNow;
+				winner.UpdatedAt = timeProvider.GetUtcNow();
 			}
 
-			DateTimeOffset now = DateTimeOffset.UtcNow;
-			List<AuditLogEntity> mergeEntries = [];
+			DateTimeOffset now = timeProvider.GetUtcNow();
 			foreach (Guid sourceAccountId in sourceAccountIds)
 			{
 				List<Guid> cardsMovedFromThisAccount = [.. originalCardAccountIds
 					.Where(kvp => kvp.Value == sourceAccountId)
 					.Select(kvp => kvp.Key)];
 				int movedFromThisSource = transactionCountBySource.GetValueOrDefault(sourceAccountId, 0);
-				mergeEntries.Add(CreateMergeAuditEntry(
-					sourceAccountId,
+				context.AddSemanticAuditEntry(
+					"Account",
+					sourceAccountId.ToString(),
+					AuditAction.Merge,
 					[
 						new FieldChange { FieldName = "mergedIntoAccountId", OldValue = null, NewValue = targetAccountId.ToString() },
 						new FieldChange { FieldName = "mergedCardIds", OldValue = null, NewValue = string.Join(", ", cardsMovedFromThisAccount) },
 						new FieldChange { FieldName = "movedTransactionCount", OldValue = null, NewValue = movedFromThisSource.ToString() },
 					],
-					now));
+					now);
 			}
 
-			mergeEntries.Add(CreateMergeAuditEntry(
-				targetAccountId,
+			context.AddSemanticAuditEntry(
+				"Account",
+				targetAccountId.ToString(),
+				AuditAction.Merge,
 				[
 					new FieldChange { FieldName = "mergedFromAccountIds", OldValue = null, NewValue = string.Join(", ", sourceAccountIds) },
 					new FieldChange { FieldName = "mergedCardIds", OldValue = null, NewValue = string.Join(", ", distinctCardIds) },
 					new FieldChange { FieldName = "movedTransactionCount", OldValue = null, NewValue = movedTransactionCount.ToString() },
 				],
-				now));
+				now);
 
-			context.AuditLogs.AddRange(mergeEntries);
 			await context.SaveChangesAsync(cancellationToken);
 
 			// Phase 2: delete the now-orphaned source accounts in the SAME context/transaction.
@@ -383,28 +385,6 @@ public class AccountMergeService(
 			.ToDictionaryAsync(a => a.Id, a => a.Name, cancellationToken);
 
 		return (sourceAccountIds, mappings, accountNamesById, originalCardAccountIds);
-	}
-
-	// RECEIPTS-890: these entries previously serialized an anonymous object into ChangesJson. The
-	// audit page parses ChangesJson as a FieldChange array and renders nothing for any other shape,
-	// so every account-merge entry showed a row with an empty detail panel — the information was
-	// recorded but unreadable anywhere except a raw CSV export. Emitting the same FieldChange shape
-	// the automatic auditor uses makes the detail render with no client change.
-	private AuditLogEntity CreateMergeAuditEntry(Guid accountId, List<FieldChange> changes, DateTimeOffset now)
-	{
-		AuditLogEntity auditLog = new()
-		{
-			Id = Guid.NewGuid(),
-			EntityType = "Account",
-			EntityId = accountId.ToString(),
-			Action = AuditAction.Merge,
-			ChangedByUserId = currentUserAccessor.UserId,
-			ChangedByApiKeyId = currentUserAccessor.ApiKeyId,
-			ChangedAt = now,
-			IpAddress = currentUserAccessor.IpAddress,
-		};
-		auditLog.SetChanges(changes);
-		return auditLog;
 	}
 
 	private static MergeCardsResult BuildConflictResult(

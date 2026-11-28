@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using API.Authentication;
 using API.Generated.Dtos;
 using Application.Interfaces.Services;
@@ -16,14 +15,15 @@ namespace API.Controllers;
 [ApiVersion("1.0")]
 [ApiController]
 [Route("api/users")]
-[Authorize(Policy = "RequireAdmin")]
+[Authorize(Policy = AuthPolicies.RequireAdmin)]
 public class UsersController(
 	IUserService userService,
 	UserManager<ApplicationUser> userManager,
 	IAuthAuditService authAuditService,
 	IApiKeyService apiKeyService,
 	ILogger<UsersController> logger,
-	IRoleManagementService roleManagementService) : ControllerBase
+	IRoleManagementService roleManagementService,
+	TimeProvider timeProvider) : ControllerBase
 {
 	[HttpGet]
 	[EndpointSummary("List all users with their roles")]
@@ -33,24 +33,9 @@ public class UsersController(
 		[FromQuery] string? sortBy = null,
 		[FromQuery] string? sortDirection = null)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.User) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be >= 0");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.User.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.User)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -86,7 +71,7 @@ public class UsersController(
 			FirstName = user.FirstName,
 			LastName = user.LastName,
 			Roles = [.. roles],
-			IsDisabled = user.LockoutEnabled && user.LockoutEnd > DateTimeOffset.UtcNow,
+			IsDisabled = user.LockoutEnabled && user.LockoutEnd > timeProvider.GetUtcNow(),
 			CreatedAt = user.CreatedAt,
 			LastLoginAt = user.LastLoginAt,
 		});
@@ -103,7 +88,7 @@ public class UsersController(
 			FirstName = request.FirstName,
 			LastName = request.LastName,
 			MustResetPassword = true,
-			CreatedAt = DateTimeOffset.UtcNow,
+			CreatedAt = timeProvider.GetUtcNow(),
 		};
 
 		IdentityResult result = await userManager.CreateAsync(user, request.Password);
@@ -161,7 +146,7 @@ public class UsersController(
 	[EndpointSummary("Deactivate a user (admin only)")]
 	public async Task<Results<NoContent, BadRequestProblem, NotFound>> DeactivateUser(string userId)
 	{
-		string? currentUserId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+		string? currentUserId = User.FindUserId();
 		if (userId == currentUserId)
 		{
 			return ApiProblem.BadRequest("Cannot deactivate your own account.");
@@ -254,7 +239,7 @@ public class UsersController(
 				null,
 				HttpContext.Connection.RemoteIpAddress?.ToString(),
 				Request.Headers.UserAgent.ToString(),
-				DateTimeOffset.UtcNow,
+				timeProvider.GetUtcNow(),
 				null));
 		}
 		catch (Exception ex)

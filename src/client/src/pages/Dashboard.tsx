@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { format, subMonths } from "date-fns";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useReceipts } from "@/hooks/useReceipts";
-import { formatShortDate } from "@/lib/format";
+import { formatCurrency, formatShortDate } from "@/lib/format";
 import type { DateRange } from "@/hooks/useDashboard";
 import { PageHead, Icon } from "@/components/primitives";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -38,15 +38,7 @@ function getDefaultRange(): DateRange {
   };
 }
 
-function formatMoney(value: number | string | null | undefined): string {
-  const n = Number(value ?? 0);
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-  }).format(n);
-}
-
-function Dashboard() {
+export function Dashboard() {
   usePageTitle("Dashboard");
   const [{ dateRange, categoryView }, updateParams] =
     useReportSearchParams(parseDashboardParams);
@@ -197,7 +189,9 @@ function Dashboard() {
             >
               <div className="r-store">{r.location}</div>
               <div className="r-meta">{formatShortDate(r.date)}</div>
-              <div className="r-amt">{formatMoney(r.taxAmount)} tax</div>
+              <div className="r-amt">
+                {formatCurrency(Number(r.taxAmount ?? 0))} tax
+              </div>
             </Link>
           ))
         )}
@@ -205,5 +199,3 @@ function Dashboard() {
     </>
   );
 }
-
-export default Dashboard;

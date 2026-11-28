@@ -50,7 +50,7 @@ public sealed partial class NormalizationCatalogTests
 		var facts = trashedFacts.Concat(await FactsAsync(liveIds)).ToArray();
 		Guid[] auditIds;
 		await using (var db = fixture.CreateDbContext()) { auditIds = await db.AuditLogs.Select(x => x.Id).ToArrayAsync(); }
-		string source = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string source = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		string directory = Path.Combine(Path.GetTempPath(), "offline-trash-pg-" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(directory);
 		try
@@ -66,7 +66,7 @@ public sealed partial class NormalizationCatalogTests
 				new("synthetic-reviewer", now, [new(name.DecisionId, "Reviewed surviving beef identity"), new(merge.DecisionId, "Same beef product")]));
 			string manifestPath = Path.Combine(directory, "reviewed.json"), output = Path.Combine(directory, "B.db");
 			await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(manifest, OfflineNormalizationManifestPolicy.JsonOptions));
-			var offline = new PortableBackupNormalizationService();
+			var offline = new PortableBackupNormalizationService(TimeProvider.System);
 			await offline.ApplyAsync(source, manifestPath, output);
 			var transformed = await new OfflinePortableBackupInspection().InspectAsync(output);
 			transformed.FormatVersion.Should().Be(15);
@@ -83,7 +83,7 @@ public sealed partial class NormalizationCatalogTests
 			}
 			await using (var stream = File.OpenRead(output))
 			{
-				await new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance).ImportFromSqliteAsync(stream, CancellationToken.None);
+				await new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance, TimeProvider.System).ImportFromSqliteAsync(stream, CancellationToken.None);
 			}
 			await using (var db = fixture.CreateDbContext())
 			{
@@ -143,7 +143,7 @@ public sealed partial class NormalizationCatalogTests
 		var legacy = await ItemsAsync(Source with { Description = "Legacy unknown", ItemCode = "789" }, 1, "legacy_unknown", fragment.Id);
 		var all = beefIds.Concat(turkeyIds).Concat(ambiguous).Concat(legacy).ToArray();
 		var originalFacts = await FactsAsync(all);
-		string source = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string source = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		string directory = Path.Combine(Path.GetTempPath(), "offline-portable-pg-" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(directory);
 		try
@@ -171,7 +171,7 @@ public sealed partial class NormalizationCatalogTests
 						.Append(new(consolidation.DecisionId, "Same beef identity; turkey stays distinct")).ToArray()));
 			string manifestPath = Path.Combine(directory, "reviewed.json"), output = Path.Combine(directory, "B.db");
 			await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(manifest, OfflineNormalizationManifestPolicy.JsonOptions));
-			var offline = new PortableBackupNormalizationService();
+			var offline = new PortableBackupNormalizationService(TimeProvider.System);
 			var result = await offline.ApplyAsync(source, manifestPath, output);
 			byte[] exactB = await File.ReadAllBytesAsync(output);
 			(await File.ReadAllBytesAsync(source)).Should().Equal(original);
@@ -191,7 +191,7 @@ public sealed partial class NormalizationCatalogTests
 				{
 					// Import the exact offline artifact, never an export from an intermediary app DB.
 					await using var stream = File.OpenRead(output);
-					await new BackupImportService(new Factory(target), NullLogger<BackupImportService>.Instance).ImportFromSqliteAsync(stream, CancellationToken.None);
+					await new BackupImportService(new Factory(target), NullLogger<BackupImportService>.Instance, TimeProvider.System).ImportFromSqliteAsync(stream, CancellationToken.None);
 					await using var read = target.CreateDbContext();
 					var rows = await read.ReceiptItems.IgnoreAutoIncludes().Where(x => all.Contains(x.Id)).OrderBy(x => x.Id).ToListAsync();
 					rows.Should().HaveCount(all.Length);
@@ -209,7 +209,7 @@ public sealed partial class NormalizationCatalogTests
 					rows.Select(x => new { x.Id, x.ReceiptId, x.Description, x.ReceiptItemCode, x.Quantity, x.UnitPrice, x.UnitPriceCurrency, x.TotalAmount, x.TotalAmountCurrency, x.Category, x.Subcategory }).Cast<object>().Should().BeEquivalentTo(originalFacts);
 				}
 				// Retirement authority belongs to this reviewed artifact; a cleaned installation does not replay it in later exports.
-				string reexport = await new BackupService(new Factory(target), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+				string reexport = await new BackupService(new Factory(target), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 				try
 				{
 					await using var archived = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = reexport, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());

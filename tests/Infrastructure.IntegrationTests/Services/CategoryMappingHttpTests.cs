@@ -68,7 +68,7 @@ public sealed class CategoryMappingHttpTests(PostgresFixture fixture) : IClassFi
 		builder.Services.AddApplicationServices(builder.Configuration);
 		builder.Services.AddControllers().AddApplicationPart(typeof(TaxonomyController).Assembly);
 		builder.Services.AddSingleton<ICategoryMappingService>(new CategoryMappingService(new Factory(fixture), TimeProvider.System));
-		builder.Services.AddSingleton<ITaxonomyService>(new TaxonomyService(new Factory(fixture), TimeProvider.System));
+		builder.Services.AddSingleton<ITaxonomyService>(new TaxonomyService(new Factory(fixture), TimeProvider.System, new NullCommittedChangePublisher()));
 		WebApplication app = builder.Build();
 		app.UseMiddleware<API.Middleware.ValidationExceptionMiddleware>();
 		app.UseAuthentication(); app.UseAuthorization(); app.MapControllers();

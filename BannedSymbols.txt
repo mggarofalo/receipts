@@ -1,0 +1,6 @@
+# Banned in production code (src/). Wired up in Directory.Build.targets; see docs/governance/task-pool.md E2.
+P:System.DateTime.Now; Read the injected TimeProvider (GetLocalNow) so tests can pin the clock
+P:System.DateTime.Today; Use the injected TimeProvider's LocalToday() (Common.TimeProviderExtensions) so tests can pin the clock and zone
+P:System.DateTime.UtcNow; Read the injected TimeProvider (GetUtcNow().UtcDateTime) so tests can pin the clock
+P:System.DateTimeOffset.UtcNow; Read the injected TimeProvider (GetUtcNow) so tests can pin the clock
+P:System.DateTimeOffset.Now; Read the injected TimeProvider (GetLocalNow) so tests can pin the clock

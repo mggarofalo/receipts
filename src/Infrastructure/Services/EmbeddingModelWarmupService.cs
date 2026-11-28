@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Infrastructure.Utilities;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -6,7 +7,8 @@ namespace Infrastructure.Services;
 
 public sealed class EmbeddingModelWarmupService(
 	IEmbeddingModelRuntime runtime,
-	ILogger<EmbeddingModelWarmupService> logger) : BackgroundService
+	ILogger<EmbeddingModelWarmupService> logger,
+	TimeProvider clock) : BackgroundService
 {
 	private static readonly TimeSpan AvailabilityPollInterval = TimeSpan.FromSeconds(5);
 	private static readonly TimeSpan FailedWarmupRetryInterval = TimeSpan.FromSeconds(30);
@@ -19,7 +21,10 @@ public sealed class EmbeddingModelWarmupService(
 			{
 				while (!runtime.IsProvisioned)
 				{
-					await Task.Delay(AvailabilityPollInterval, stoppingToken);
+					if (!await PollingDelay.WaitAsync(clock, AvailabilityPollInterval, stoppingToken))
+					{
+						return;
+					}
 				}
 
 				if (runtime.IsReady)
@@ -47,7 +52,10 @@ public sealed class EmbeddingModelWarmupService(
 			catch (Exception ex)
 			{
 				logger.LogError(ex, "Embedding model warmup failed; retrying after {RetryDelay}", FailedWarmupRetryInterval);
-				await Task.Delay(FailedWarmupRetryInterval, stoppingToken);
+				if (!await PollingDelay.WaitAsync(clock, FailedWarmupRetryInterval, stoppingToken))
+				{
+					return;
+				}
 			}
 		}
 	}

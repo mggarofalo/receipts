@@ -50,8 +50,8 @@ public class BackupRoundTripFidelityTests(PostgresFixture server) : IClassFixtur
 
 	private async Task<BackupImportResult> RoundTripAsync()
 	{
-		BackupService exporter = new(new Factory(_source.CreateOptions()), NullLogger<BackupService>.Instance);
-		BackupImportService importer = new(new Factory(_target.CreateOptions()), NullLogger<BackupImportService>.Instance);
+		BackupService exporter = new(new Factory(_source.CreateOptions()), NullLogger<BackupService>.Instance, TimeProvider.System);
+		BackupImportService importer = new(new Factory(_target.CreateOptions()), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 		string path = await exporter.ExportToSqliteAsync();
 		// The exporter uses a pooled SQLite connection; clear the pool so the underlying file
 		// handle is released before we open the file for import (Windows otherwise reports the
@@ -364,7 +364,7 @@ public class BackupRoundTripFidelityTests(PostgresFixture server) : IClassFixtur
 	[Fact]
 	public async Task RetiredMatcherSettings_AreNotExportedAndBackupsThatCarryThemStillRestore()
 	{
-		string path = await new BackupService(new Factory(_source.CreateOptions()), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(_source.CreateOptions()), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		SqliteConnection.ClearAllPools();
 		try
 		{
@@ -381,7 +381,7 @@ public class BackupRoundTripFidelityTests(PostgresFixture server) : IClassFixtur
 				await insert.ExecuteNonQueryAsync();
 			}
 
-			BackupImportService importer = new(new Factory(_target.CreateOptions()), NullLogger<BackupImportService>.Instance);
+			BackupImportService importer = new(new Factory(_target.CreateOptions()), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			await using (FileStream stream = File.OpenRead(path))
 			{
 				Func<Task> import = () => importer.ImportFromSqliteAsync(stream, CancellationToken.None);
@@ -419,7 +419,7 @@ public class BackupRoundTripFidelityTests(PostgresFixture server) : IClassFixtur
 			await ctx.SaveChangesAsync();
 		}
 
-		string path = await new BackupService(new Factory(_source.CreateOptions()), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(_source.CreateOptions()), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		SqliteConnection.ClearAllPools();
 		try
 		{
@@ -439,7 +439,7 @@ public class BackupRoundTripFidelityTests(PostgresFixture server) : IClassFixtur
 				(await legacy.ExecuteNonQueryAsync()).Should().Be(2);
 			}
 
-			BackupImportService importer = new(new Factory(_target.CreateOptions()), NullLogger<BackupImportService>.Instance);
+			BackupImportService importer = new(new Factory(_target.CreateOptions()), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			await using (FileStream stream = File.OpenRead(path))
 			{
 				Func<Task> import = () => importer.ImportFromSqliteAsync(stream, CancellationToken.None);
@@ -529,11 +529,11 @@ public class BackupRoundTripFidelityTests(PostgresFixture server) : IClassFixtur
 			await transaction.CommitAsync();
 		}
 
-		string path = await new BackupService(new Factory(_source.CreateOptions()), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(_source.CreateOptions()), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		SqliteConnection.ClearAllPools();
 		try
 		{
-			BackupImportService importer = new(new Factory(_target.CreateOptions()), NullLogger<BackupImportService>.Instance);
+			BackupImportService importer = new(new Factory(_target.CreateOptions()), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			async Task Restore()
 			{
 				await using FileStream stream = File.OpenRead(path);
@@ -705,7 +705,7 @@ public class BackupRoundTripFidelityTests(PostgresFixture server) : IClassFixtur
 				row.LegacyResolution.Should().Be("Explicit");
 			}
 			await using PostgresFixture olderTarget = await server.CreateIsolatedAsync();
-			BackupImportService olderImporter = new(new Factory(olderTarget.CreateOptions()), NullLogger<BackupImportService>.Instance);
+			BackupImportService olderImporter = new(new Factory(olderTarget.CreateOptions()), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			await using (FileStream stream = File.OpenRead(path))
 			{
 				await olderImporter.ImportFromSqliteAsync(stream, CancellationToken.None);

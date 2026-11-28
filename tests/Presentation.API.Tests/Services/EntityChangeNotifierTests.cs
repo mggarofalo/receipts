@@ -2,6 +2,7 @@ using System.Security.Claims;
 using API.Authentication;
 using API.Hubs;
 using API.Services;
+using Application.Models.CommittedChanges;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.SignalR;
@@ -85,7 +86,7 @@ public class EntityChangeNotifierTests : IDisposable
 		Guid id = Guid.NewGuid();
 
 		// Act
-		await _notifier.NotifyCreated("receipt", id);
+		await _notifier.NotifyCreated(CommittedEntityType.Receipt, id);
 		await _notifier.FlushAsync();
 
 		// Assert
@@ -104,7 +105,7 @@ public class EntityChangeNotifierTests : IDisposable
 		Guid id = Guid.NewGuid();
 
 		// Act
-		await _notifier.NotifyUpdated("account", id);
+		await _notifier.NotifyUpdated(CommittedEntityType.Account, id);
 		await _notifier.FlushAsync();
 
 		// Assert
@@ -123,7 +124,7 @@ public class EntityChangeNotifierTests : IDisposable
 		Guid id = Guid.NewGuid();
 
 		// Act
-		await _notifier.NotifyDeleted("category", id);
+		await _notifier.NotifyDeleted(CommittedEntityType.Category, id);
 		await _notifier.FlushAsync();
 
 		// Assert
@@ -142,7 +143,7 @@ public class EntityChangeNotifierTests : IDisposable
 		List<Guid> ids = [Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()];
 
 		// Act
-		await _notifier.NotifyBulkChanged("transaction", "created", ids);
+		await _notifier.NotifyBulkChanged(CommittedEntityType.Transaction, CommittedChangeType.Created, ids);
 		await _notifier.FlushAsync();
 
 		// Assert
@@ -159,7 +160,7 @@ public class EntityChangeNotifierTests : IDisposable
 	public async Task NotifyBulkChanged_WithEmptyIds_SendsNothingOnFlush()
 	{
 		// Act
-		await _notifier.NotifyBulkChanged("receipt", "deleted", []);
+		await _notifier.NotifyBulkChanged(CommittedEntityType.Receipt, CommittedChangeType.Deleted, []);
 		await _notifier.FlushAsync();
 
 		// Assert
@@ -170,7 +171,7 @@ public class EntityChangeNotifierTests : IDisposable
 	public async Task NotifyAllChanged_SendsNotificationWithCount1AndNullId()
 	{
 		// Act
-		await _notifier.NotifyAllChanged("category", "updated");
+		await _notifier.NotifyAllChanged(CommittedEntityType.Category, CommittedChangeType.Updated);
 		await _notifier.FlushAsync();
 
 		// Assert
@@ -186,8 +187,8 @@ public class EntityChangeNotifierTests : IDisposable
 	[Fact]
 	public async Task NotifyAllChanged_SilentAndVisibleEvents_DoNotCoalesce()
 	{
-		await _notifier.NotifyAllChanged("item-embedding", "updated", suppressToast: true);
-		await _notifier.NotifyAllChanged("item-embedding", "updated", suppressToast: false);
+		await _notifier.NotifyAllChanged(CommittedEntityType.ItemEmbedding, CommittedChangeType.Updated, suppressToast: true);
+		await _notifier.NotifyAllChanged(CommittedEntityType.ItemEmbedding, CommittedChangeType.Updated, suppressToast: false);
 
 		await _notifier.FlushAsync();
 
@@ -216,8 +217,8 @@ public class EntityChangeNotifierTests : IDisposable
 		Guid id2 = Guid.NewGuid();
 
 		// Act
-		await _notifier.NotifyCreated("receipt", id1);
-		await _notifier.NotifyDeleted("category", id2);
+		await _notifier.NotifyCreated(CommittedEntityType.Receipt, id1);
+		await _notifier.NotifyDeleted(CommittedEntityType.Category, id2);
 		await _notifier.FlushAsync();
 
 		// Assert
@@ -252,7 +253,7 @@ public class EntityChangeNotifierTests : IDisposable
 		var notifier = new EntityChangeNotifier(hubContextMock.Object, httpContextAccessorMock.Object, TimeSpan.FromHours(1));
 
 		Guid id = Guid.NewGuid();
-		await notifier.NotifyCreated("receipt", id);
+		await notifier.NotifyCreated(CommittedEntityType.Receipt, id);
 
 		// Act
 		notifier.Dispose();
@@ -284,7 +285,7 @@ public class EntityChangeNotifierTests : IDisposable
 		_httpContextAccessorMock.Setup(a => a.HttpContext).Returns(context);
 
 		// Act
-		await _notifier.NotifyCreated("receipt", Guid.NewGuid());
+		await _notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
 		await _notifier.FlushAsync();
 
 		// Assert
@@ -304,7 +305,7 @@ public class EntityChangeNotifierTests : IDisposable
 		_httpContextAccessorMock.Setup(a => a.HttpContext).Returns(context);
 
 		// Act
-		await _notifier.NotifyCreated("account", Guid.NewGuid());
+		await _notifier.NotifyCreated(CommittedEntityType.Account, Guid.NewGuid());
 		await _notifier.FlushAsync();
 
 		// Assert
@@ -322,7 +323,7 @@ public class EntityChangeNotifierTests : IDisposable
 		// Arrange — default mock already returns null HttpContext
 
 		// Act
-		await _notifier.NotifyCreated("receipt", Guid.NewGuid());
+		await _notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
 		await _notifier.FlushAsync();
 
 		// Assert
@@ -342,7 +343,7 @@ public class EntityChangeNotifierTests : IDisposable
 		_httpContextAccessorMock.Setup(a => a.HttpContext).Returns(context);
 
 		// Act
-		await _notifier.NotifyCreated("receipt", Guid.NewGuid());
+		await _notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
 		await _notifier.FlushAsync();
 
 		// Assert
@@ -394,7 +395,7 @@ public class EntityChangeNotifierTests : IDisposable
 		var (hubContext, _) = BuildFailableHub(() => fail);
 		var loggerMock = new Mock<ILogger<EntityChangeNotifier>>();
 		using EntityChangeNotifier notifier = CreateNotifier(hubContext, loggerMock);
-		await notifier.NotifyCreated("receipt", Guid.NewGuid());
+		await notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
 
 		// Act — the hub throws while sending; FlushAsync must swallow and log, not propagate.
 		Func<Task> act = notifier.FlushAsync;
@@ -419,7 +420,7 @@ public class EntityChangeNotifierTests : IDisposable
 		var (hubContext, delivered) = BuildFailableHub(() => fail);
 		var loggerMock = new Mock<ILogger<EntityChangeNotifier>>();
 		using EntityChangeNotifier notifier = CreateNotifier(hubContext, loggerMock);
-		await notifier.NotifyCreated("receipt", Guid.NewGuid());
+		await notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
 
 		// Act — first flush fails (nothing delivered), then the hub recovers and we flush again.
 		await notifier.FlushAsync();
@@ -444,8 +445,8 @@ public class EntityChangeNotifierTests : IDisposable
 		var (hubContext, delivered) = BuildFailableHub(() => fail);
 		var loggerMock = new Mock<ILogger<EntityChangeNotifier>>();
 		using EntityChangeNotifier notifier = CreateNotifier(hubContext, loggerMock);
-		await notifier.NotifyCreated("receipt", Guid.NewGuid());
-		await notifier.NotifyDeleted("category", Guid.NewGuid());
+		await notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
+		await notifier.NotifyDeleted(CommittedEntityType.Category, Guid.NewGuid());
 
 		// Act — failing flush must re-enqueue BOTH the failed bucket and the one never attempted.
 		await notifier.FlushAsync();
@@ -465,8 +466,8 @@ public class EntityChangeNotifierTests : IDisposable
 		var (hubContext, delivered) = BuildFailableHub(() => fail);
 		var loggerMock = new Mock<ILogger<EntityChangeNotifier>>();
 		using EntityChangeNotifier notifier = CreateNotifier(hubContext, loggerMock);
-		await notifier.NotifyAllChanged("item-embedding", "updated", suppressToast: true);
-		await notifier.NotifyAllChanged("item-embedding", "updated", suppressToast: false);
+		await notifier.NotifyAllChanged(CommittedEntityType.ItemEmbedding, CommittedChangeType.Updated, suppressToast: true);
+		await notifier.NotifyAllChanged(CommittedEntityType.ItemEmbedding, CommittedChangeType.Updated, suppressToast: false);
 
 		await notifier.FlushAsync();
 		fail = false;
@@ -485,12 +486,12 @@ public class EntityChangeNotifierTests : IDisposable
 		// Arrange — first call with user A
 		var contextA = CreateJwtHttpContext("user-A", "conn-1");
 		_httpContextAccessorMock.Setup(a => a.HttpContext).Returns(contextA);
-		await _notifier.NotifyCreated("receipt", Guid.NewGuid());
+		await _notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
 
 		// Second call with user B
 		var contextB = CreateJwtHttpContext("user-B", "conn-2");
 		_httpContextAccessorMock.Setup(a => a.HttpContext).Returns(contextB);
-		await _notifier.NotifyCreated("receipt", Guid.NewGuid());
+		await _notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
 
 		// Act
 		await _notifier.FlushAsync();

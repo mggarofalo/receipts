@@ -4,10 +4,10 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithQueryClient } from "@/test/test-utils";
 import { ReviewQueueTab } from "./ReviewQueueTab";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { pendingReviewHref } from "./catalog-review-navigation";
 vi.mock("@/lib/api-client", () => ({
-  default: { GET: vi.fn(), PUT: vi.fn(), POST: vi.fn(), PATCH: vi.fn() },
+  client: { GET: vi.fn(), PUT: vi.fn(), POST: vi.fn(), PATCH: vi.fn() },
 }));
 const target = "10000000-0000-0000-0000-000000000001";
 const source = {

@@ -1,5 +1,6 @@
 using Application.Classification;
 using Infrastructure.Jev;
+using Infrastructure.Utilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -11,7 +12,8 @@ namespace Infrastructure.Services;
 public sealed class CategoryAssistanceWorker(
 		IServiceScopeFactory scopes,
 		IOptionsMonitor<JevOptions> options,
-		ILogger<CategoryAssistanceWorker> logger) : BackgroundService
+		ILogger<CategoryAssistanceWorker> logger,
+		TimeProvider clock) : BackgroundService
 {
 	private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(30);
 
@@ -30,8 +32,7 @@ public sealed class CategoryAssistanceWorker(
 						exception.GetType().Name);
 			}
 
-			try { await Task.Delay(PollInterval, stoppingToken); }
-			catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+			if (!await PollingDelay.WaitAsync(clock, PollInterval, stoppingToken)) { break; }
 		}
 	}
 

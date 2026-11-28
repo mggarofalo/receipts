@@ -16,6 +16,7 @@ import {
   budgetTrendsExport,
 } from "@/lib/budget-trends";
 import { csvFilename } from "@/lib/export-csv";
+import { formatCurrency } from "@/lib/format";
 import {
   parseDateRangeParam,
   parseEnumParam,
@@ -64,16 +65,8 @@ function parseBudgetTrendsParams(searchParams: URLSearchParams) {
   };
 }
 
-function money(currency: string) {
-  const format = new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency,
-  });
-  return (value: number) => format.format(value);
-}
-
 /** The budget view: spending by recorded envelope, or by occasion tag. */
-export default function BudgetTrends() {
+export function BudgetTrends() {
   const [urlParams, updateParams] = useReportSearchParams(
     parseBudgetTrendsParams,
   );
@@ -218,7 +211,8 @@ export default function BudgetTrends() {
           </div>
         ) : (
           groups.map((group) => {
-            const format = money(group.currency);
+            const format = (value: number) =>
+              formatCurrency(value, group.currency);
             return (
               <section
                 key={group.key}

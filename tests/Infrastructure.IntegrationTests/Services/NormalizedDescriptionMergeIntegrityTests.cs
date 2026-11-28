@@ -141,7 +141,7 @@ public class NormalizedDescriptionMergeIntegrityTests(PostgresFixture fixture) :
 	private NormalizedDescriptionService CreateService() => new(
 		new FixtureContextFactory(fixture),
 		new UnconfiguredEmbeddingService(),
-		new NormalizedDescriptionMapper());
+		new NormalizedDescriptionMapper(), new NullCommittedChangePublisher(), TimeProvider.System);
 
 	private static NormalizedDescriptionEntity BuildNormalized(Guid id, string canonicalName) => new()
 	{

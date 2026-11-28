@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 
-const mockClient = {
+export const mockClient = {
   GET: vi.fn(),
   POST: vi.fn(),
   PUT: vi.fn(),
@@ -22,5 +22,3 @@ export function resetMockClient() {
   mockClient.PUT.mockReset();
   mockClient.DELETE.mockReset();
 }
-
-export default mockClient;

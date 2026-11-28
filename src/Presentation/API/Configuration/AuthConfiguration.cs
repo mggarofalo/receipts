@@ -101,20 +101,20 @@ public static class AuthConfiguration
 
 		services.AddAuthorization(options =>
 		{
-			options.AddPolicy("ApiOrJwt", policy =>
+			options.AddPolicy(AuthPolicies.ApiOrJwt, policy =>
 			{
 				policy.AddAuthenticationSchemes(PolicySchemeName);
 				policy.RequireAuthenticatedUser();
 			});
 
-			options.AddPolicy("RequireAdmin", policy =>
+			options.AddPolicy(AuthPolicies.RequireAdmin, policy =>
 			{
 				policy.AddAuthenticationSchemes(PolicySchemeName);
 				policy.RequireAuthenticatedUser();
 				policy.RequireRole(AppRoles.Admin);
 			});
 
-			options.DefaultPolicy = options.GetPolicy("ApiOrJwt")!;
+			options.DefaultPolicy = options.GetPolicy(AuthPolicies.ApiOrJwt)!;
 		});
 
 		return services;

@@ -11,7 +11,7 @@ try
 	{
 		case "apply" or "verify" when args.Length == 7 && args[1] == "--source" && args[3] == "--manifest" && args[5] == "--output":
 			{
-				PortableBackupNormalizationService normalizer = new();
+				PortableBackupNormalizationService normalizer = new(TimeProvider.System);
 				OfflineBackupNormalizationResult result = args[0] == "apply"
 					? await normalizer.ApplyAsync(args[2], args[4], args[6])
 					: await normalizer.VerifyAsync(args[2], args[4], args[6]);

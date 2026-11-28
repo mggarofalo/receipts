@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using Application.Interfaces.Services;
 using Application.Models.CommittedChanges;
+using Infrastructure.Utilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -14,16 +15,9 @@ public class NormalizedDescriptionResolutionService(
 	IServiceScopeFactory scopeFactory,
 	IDescriptionChangeSignal signal,
 	ILogger<NormalizedDescriptionResolutionService> logger,
-	ICommittedChangePublisher committedChangePublisher) : BackgroundService
+	ICommittedChangePublisher committedChangePublisher,
+	TimeProvider clock) : BackgroundService
 {
-	public NormalizedDescriptionResolutionService(
-		IServiceScopeFactory scopeFactory,
-		IDescriptionChangeSignal signal,
-		ILogger<NormalizedDescriptionResolutionService> logger)
-		: this(scopeFactory, signal, logger, new NullCommittedChangePublisher())
-	{
-	}
-
 	internal static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
 	internal static readonly TimeSpan InitialDelay = TimeSpan.FromSeconds(10);
 
@@ -33,11 +27,7 @@ public class NormalizedDescriptionResolutionService(
 
 	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 	{
-		try
-		{
-			await Task.Delay(InitialDelay, stoppingToken);
-		}
-		catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+		if (!await PollingDelay.WaitAsync(clock, InitialDelay, stoppingToken))
 		{
 			return;
 		}
@@ -72,8 +62,8 @@ public class NormalizedDescriptionResolutionService(
 				// Wait for either the next signal or the poll interval, whichever fires first.
 				// Using a linked CTS lets the stop token cancel the wait without racing with
 				// the channel reader.
-				using CancellationTokenSource waitCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-				waitCts.CancelAfter(Interval);
+				using CancellationTokenSource interval = new(Interval, clock);
+				using CancellationTokenSource waitCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, interval.Token);
 				try
 				{
 					await _signalReader.ReadAsync(waitCts.Token);

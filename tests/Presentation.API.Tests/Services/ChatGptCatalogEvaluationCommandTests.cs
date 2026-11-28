@@ -127,7 +127,7 @@ public sealed class ChatGptCatalogEvaluationCommandTests : IDisposable
 		using var cancellation = new CancellationTokenSource();
 		runner.Setup(x => x.InferAsync(It.IsAny<ChatGptInferenceRequest>(), It.IsAny<CancellationToken>()))
 			.Returns((ChatGptInferenceRequest _, CancellationToken token) => { cancellation.Cancel(); return Task.FromCanceled<ChatGptInferenceResult>(token); });
-		(await ChatGptCatalogEvaluationCommand.RunAsync("explicit-model", "example", ReportPath, runner.Object, TextWriter.Null, cancellation.Token)).Should().Be(130);
+		(await ChatGptCatalogEvaluationCommand.RunAsync("explicit-model", "example", ReportPath, runner.Object, TextWriter.Null, TimeProvider.System, cancellation.Token)).Should().Be(130);
 		using var report = JsonDocument.Parse(await File.ReadAllTextAsync(ReportPath));
 		report.RootElement.GetProperty("errorCode").GetString().Should().Be("cancelled_unknown_usage");
 		report.RootElement.GetProperty("attemptedRequests").GetInt32().Should().Be(1);
@@ -158,6 +158,6 @@ public sealed class ChatGptCatalogEvaluationCommandTests : IDisposable
 		metrics.GetProperty(key).GetProperty("numerator").GetInt32().Should().Be(numerator);
 		metrics.GetProperty(key).GetProperty("denominator").GetInt32().Should().Be(denominator);
 	}
-	private Task<int> Run(string split = "example") => ChatGptCatalogEvaluationCommand.RunAsync("explicit-model", split, ReportPath, runner.Object, TextWriter.Null, CancellationToken.None);
+	private Task<int> Run(string split = "example") => ChatGptCatalogEvaluationCommand.RunAsync("explicit-model", split, ReportPath, runner.Object, TextWriter.Null, TimeProvider.System, CancellationToken.None);
 	public void Dispose() => Directory.Delete(directory, recursive: true);
 }

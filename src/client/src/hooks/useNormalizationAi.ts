@@ -1,20 +1,19 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
-import client from "@/lib/api-client";
-import { toApiError } from "@/lib/problem-details";
+import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
+import { queryKeys } from "@/lib/query-invalidation";
 
-export const normalizationAiKey = ["normalization-ai"] as const;
 export type AiRun = components["schemas"]["NormalizationAiRunResponse"];
 export function useAiConnection() {
   return useQuery({
-    queryKey: [...normalizationAiKey, "connection"],
+    queryKey: queryKeys.normalizationAiConnection,
     queryFn: async ({ signal }) => {
-      const { data, error, response } = await client.GET(
+      const { data, error } = await client.GET(
         "/api/normalization-ai/connection",
         { signal },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
     retry: false,
@@ -23,14 +22,14 @@ export function useAiConnection() {
 }
 export function useAiRuns(enabled: boolean) {
   return useQuery({
-    queryKey: [...normalizationAiKey, "runs"],
+    queryKey: queryKeys.normalizationAiRuns,
     enabled,
     queryFn: async ({ signal }) => {
-      const { data, error, response } = await client.GET(
+      const { data, error } = await client.GET(
         "/api/normalization-ai/runs",
         { signal },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
     refetchInterval: (query) =>
@@ -41,14 +40,14 @@ export function useAiRuns(enabled: boolean) {
 }
 export function useAiRun(id: string | null, enabled: boolean) {
   return useQuery({
-    queryKey: [...normalizationAiKey, "run", id],
+    queryKey: queryKeys.normalizationAiRun(id),
     enabled: enabled && !!id,
     queryFn: async ({ signal }) => {
-      const { data, error, response } = await client.GET(
+      const { data, error } = await client.GET(
         "/api/normalization-ai/runs/{id}",
         { signal, params: { path: { id: id! } } },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
     refetchInterval: (query) =>
@@ -60,14 +59,14 @@ export function useAiRun(id: string | null, enabled: boolean) {
 export function useAiActions(onRunCreated?: (run: AiRun) => void) {
   const cache = useQueryClient();
   const invalidate = () =>
-    cache.invalidateQueries({ queryKey: normalizationAiKey });
+    cache.invalidateQueries({ queryKey: queryKeys.normalizationAi });
   const cancel = useSessionMutation({
     mutationFn: async (id: string) => {
-      const { data, error, response } = await client.POST(
+      const { data, error } = await client.POST(
         "/api/normalization-ai/runs/{id}/cancel",
         { params: { path: { id } } },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
     onSuccess: invalidate,
@@ -80,11 +79,11 @@ export function useAiActions(onRunCreated?: (run: AiRun) => void) {
       id: string;
       clientRequestId: string;
     }) => {
-      const { data, error, response } = await client.POST(
+      const { data, error } = await client.POST(
         "/api/normalization-ai/runs/{id}/retry",
         { params: { path: { id } }, body: { clientRequestId } },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
     onSuccess: async (run) => {

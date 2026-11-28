@@ -4,8 +4,8 @@ import {
   useCategoryTrendsReport,
   type CategoryTrendsParams,
 } from "./useCategoryTrendsReport";
-import client from "@/lib/api-client";
-vi.mock("@/lib/api-client", () => ({ default: { GET: vi.fn() } }));
+import { client } from "@/lib/api-client";
+vi.mock("@/lib/api-client", () => ({ client: { GET: vi.fn() } }));
 const get = vi.mocked(client.GET);
 beforeEach(() => vi.clearAllMocks());
 it("sends every filter, isolates query caches and forwards cancellation", async () => {

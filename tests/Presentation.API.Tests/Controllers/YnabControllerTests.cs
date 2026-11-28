@@ -14,7 +14,6 @@ using Application.Models.Ynab;
 using Application.Queries.Core.Ynab;
 using Common;
 using FluentAssertions;
-using Infrastructure.Ynab;
 using Mediator;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -62,8 +61,6 @@ public class YnabControllerTests
 	private static readonly Guid Budget1 = Guid.Parse("11111111-1111-1111-1111-111111111111");
 	private static readonly Guid BudgetB = Guid.Parse("22222222-2222-2222-2222-222222222222");
 	private readonly Mock<IMediator> _mediatorMock;
-	private readonly Mock<IYnabApiClient> _ynabClientMock;
-	private readonly Mock<IYnabBudgetSelectionService> _budgetSelectionMock;
 	private readonly YnabMapper _mapper;
 	private readonly Mock<ILogger<YnabController>> _loggerMock;
 	private readonly YnabController _controller;
@@ -71,11 +68,9 @@ public class YnabControllerTests
 	public YnabControllerTests()
 	{
 		_mediatorMock = new Mock<IMediator>();
-		_ynabClientMock = new Mock<IYnabApiClient>();
-		_budgetSelectionMock = new Mock<IYnabBudgetSelectionService>();
 		_mapper = new YnabMapper();
 		_loggerMock = ControllerTestHelpers.GetLoggerMock<YnabController>();
-		_controller = new YnabController(_mediatorMock.Object, _ynabClientMock.Object, _budgetSelectionMock.Object, _mapper, new EnvelopeMapper(), _loggerMock.Object)
+		_controller = new YnabController(_mediatorMock.Object, _mapper, new EnvelopeMapper(), _loggerMock.Object)
 		{
 			ControllerContext = new ControllerContext
 			{
@@ -88,7 +83,6 @@ public class YnabControllerTests
 	public async Task GetConnectionStatus_ReturnsConnected_WhenConfiguredAndReachable()
 	{
 		// Arrange
-		_ynabClientMock.Setup(c => c.IsConfigured).Returns(true);
 		_mediatorMock.Setup(m => m.Send(
 			It.IsAny<GetYnabConnectionStatusQuery>(),
 			It.IsAny<CancellationToken>()))
@@ -226,6 +220,26 @@ public class YnabControllerTests
 	}
 
 	[Fact]
+	public async Task GetAccounts_Returns503_OnYnabAuthException()
+	{
+		// Arrange
+		SetupSelectedBudget("budget-1");
+		_mediatorMock.Setup(m => m.Send(It.IsAny<GetYnabAccountsQuery>(), It.IsAny<CancellationToken>()))
+			.ThrowsAsync(new YnabAuthException("Invalid token"));
+
+		// Act
+		Results<Ok<YnabAccountListResponse>, StatusCodeHttpResult> result = await _controller.GetAccounts(CancellationToken.None);
+
+		// Assert
+		StatusCodeHttpResult statusResult = Assert.IsType<StatusCodeHttpResult>(result.Result);
+		statusResult.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
+	}
+
+	private void SetupSelectedBudget(string? budgetId) =>
+		_mediatorMock.Setup(m => m.Send(It.IsAny<GetSelectedYnabBudgetQuery>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabBudgetSelection(budgetId));
+
+	[Fact]
 	public async Task GetBudgetSettings_Returns200_WithSelection()
 	{
 		// Arrange
@@ -267,21 +281,19 @@ public class YnabControllerTests
 	}
 
 	[Fact]
-	public async Task GetCategories_Returns200_WithCategories_WhenConfigured()
+	public async Task GetCategories_Returns200_WithCategoriesOfTheSelectedBudget()
 	{
 		// Arrange
-		_budgetSelectionMock.Setup(s => s.GetSelectedBudgetIdAsync(It.IsAny<CancellationToken>()))
-			.ReturnsAsync("budget-1");
+		SetupSelectedBudget("budget-1");
 
 		List<YnabCategory> categories =
 		[
 			new("cat-1", "Groceries", "group-1", "Needs", false),
 			new("cat-2", "Rent", "group-1", "Needs", false),
-			new("cat-3", "Hidden", "group-2", "Other", true),
 		];
 
 		_mediatorMock.Setup(m => m.Send(
-			It.IsAny<GetYnabCategoriesQuery>(),
+			It.Is<GetYnabCategoriesQuery>(q => q.BudgetId == "budget-1"),
 			It.IsAny<CancellationToken>()))
 			.ReturnsAsync(categories);
 
@@ -291,15 +303,14 @@ public class YnabControllerTests
 		// Assert
 		Ok<YnabCategoryListResponse> okResult = Assert.IsType<Ok<YnabCategoryListResponse>>(result.Result);
 		YnabCategoryListResponse response = okResult.Value!;
-		response.Data.Should().HaveCount(2); // hidden excluded
+		response.Data.Select(c => c.Id).Should().Equal("cat-1", "cat-2");
 	}
 
 	[Fact]
 	public async Task GetCategories_Returns503_WhenNoBudgetSelected()
 	{
 		// Arrange
-		_budgetSelectionMock.Setup(s => s.GetSelectedBudgetIdAsync(It.IsAny<CancellationToken>()))
-			.ReturnsAsync((string?)null);
+		SetupSelectedBudget(null);
 
 		// Act
 		Results<Ok<YnabCategoryListResponse>, StatusCodeHttpResult> result = await _controller.GetCategories(CancellationToken.None);

@@ -23,16 +23,16 @@ Every API entity has a standard set of hooks:
 |------|---------|---------|
 | `use[Entity]s(offset, limit, sortBy, sortDirection)` | Paginated list | `{ data, total, isLoading, ...query }` |
 | `use[Entity](id)` | Single item | Standard `useQuery` return |
-| `useCreate[Entity]()` | Create mutation | `useMutation` return |
-| `useUpdate[Entity]()` | Update mutation | `useMutation` return |
-| `useDelete[Entity]s()` | Bulk delete mutation | `useMutation` return with optimistic updates |
+| `useCreate[Entity]()` | Create mutation | `useSessionMutation` return |
+| `useUpdate[Entity]()` | Update mutation | `useSessionMutation` return |
+| `useDelete[Entity]s()` | Bulk delete mutation | `useSessionMutation` return with optimistic updates |
 
 **Conventions:**
 
-- Query keys: `["entity", "list", offset, limit, sortBy, sortDirection]` for lists, `["entity", id]` for singles
+- Query keys come from the `queryKeys` factory in `lib/query-invalidation.ts` (for lists, `["entity", "list", offset, limit, sortBy, sortDirection]`; for singles, `["entity", id]`). Add a factory entry rather than writing a raw array.
 - List hooks unwrap the paginated response: return `{ data: query.data?.data, total: query.data?.total ?? 0 }`
-- Mutations invalidate the entire entity query family on success: `queryClient.invalidateQueries({ queryKey: ["entity"] })`
-- Show toasts in `onSuccess` and `onError` callbacks inside the mutation hook
+- Mutations are built with `useSessionMutation` (ESLint rejects a direct `useMutation`). They repair caches through `invalidateDomainChange`, which owns cross-entity dependencies — see [Query projection ownership](../query-invalidation.md). Don't invalidate only the entity's own family.
+- Mutation hooks toast success themselves; error presentation is chosen with `request-error-policy.ts` (`toastErrorPolicy` / `localErrorPolicy`), not an ad-hoc `onError` toast — see [Request error presentation](../request-errors.md).
 - Use `enabled: !!id` for single-item queries that depend on an ID
 
 ### Client state hooks

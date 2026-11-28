@@ -8,7 +8,7 @@ import {
 } from "./usePendingNamePromotion";
 
 vi.mock("@/lib/api-client", () => ({
-  default: {
+  client: {
     GET: vi.fn(),
     POST: vi.fn(),
   },
@@ -18,7 +18,7 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { toast } from "sonner";
 const mockClient = vi.mocked(client);
 
@@ -54,12 +54,13 @@ describe("usePendingNamePromotionPreview", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(previewBody);
     expect(mockClient.GET).toHaveBeenCalledWith(
-      "/api/normalized-descriptions/promotions/preview",
+      "/api/normalized-descriptions/promotions/preview", { signal: expect.any(AbortSignal) },
     );
   });
 
   it("treats a bodiless 403 as an error, not an empty preview", async () => {
-    mockClient.GET.mockResolvedValue(respond(403));
+    // errorNormalizationMiddleware gives a bodiless 403 this shape.
+    mockClient.GET.mockResolvedValue(respond(403, undefined, { status: 403 }));
 
     const { result } = renderHook(() => usePendingNamePromotionPreview(), {
       wrapper: createQueryWrapper(),
@@ -92,7 +93,7 @@ describe("usePendingNamePromotions", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(history);
     expect(mockClient.GET).toHaveBeenCalledWith(
-      "/api/normalized-descriptions/promotions",
+      "/api/normalized-descriptions/promotions", { signal: expect.any(AbortSignal) },
     );
   });
 });

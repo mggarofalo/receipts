@@ -20,12 +20,12 @@ public sealed partial class NormalizationCatalogTests
 		var approved = await service.ApproveAsync(Actor, preview.Id, preview.Revision, CancellationToken.None);
 		var before = await FactsAsync(ids);
 		var mappingBefore = (await service.ListMappingsAsync(Actor, Source, CancellationToken.None)).Single();
-		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
 			await using (var stream = File.OpenRead(path))
 			{
-				await new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance).ImportFromSqliteAsync(stream, CancellationToken.None);
+				await new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance, TimeProvider.System).ImportFromSqliteAsync(stream, CancellationToken.None);
 			}
 			(await FactsAsync(ids)).Should().BeEquivalentTo(before);
 			(await ReadAsync(ids)).Should().OnlyContain(x => x.NormalizationOrigin == "mapped" && x.NormalizedDescriptionId == target.Id && x.NormalizationMappingId == mappingBefore.Id);
@@ -60,7 +60,7 @@ public sealed partial class NormalizationCatalogTests
 		var mapping = (await service.ListMappingsAsync(Actor, Source, CancellationToken.None)).Single();
 		var future = await ItemsAsync(Source, 2);
 		using (var provider = OfflineProvider())
-		using (var resolver = new NormalizedDescriptionResolutionService(provider.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(), provider.GetRequiredService<Application.Interfaces.Services.IDescriptionChangeSignal>(), NullLogger<NormalizedDescriptionResolutionService>.Instance))
+		using (var resolver = new NormalizedDescriptionResolutionService(provider.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(), provider.GetRequiredService<Application.Interfaces.Services.IDescriptionChangeSignal>(), NullLogger<NormalizedDescriptionResolutionService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System))
 		{ await resolver.ProcessPendingResolutionsAsync(CancellationToken.None); }
 		await ReviewExistingAsync([future[0]], oldTarget);
 		await service.RevokeAsync(Actor, mapping.Id, mapping.Revision, CancellationToken.None);

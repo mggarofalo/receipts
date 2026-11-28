@@ -10,6 +10,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using SampleData.Entities;
 
 namespace Infrastructure.Tests.Services;
@@ -79,6 +80,51 @@ public class DbContextFactoryAttributionTests
 			AuditLogEntity deleteAudit = await context.AuditLogs
 				.FirstAsync(a => a.EntityType == "ItemTemplate" && a.Action == AuditAction.Delete);
 			deleteAudit.ChangedByUserId.Should().Be(userId);
+		}
+	}
+
+	[Fact]
+	public async Task FactoryCreatedContext_StampsSoftDeleteAndAudit_WithTheRegisteredClock()
+	{
+		// Arrange — the factory injects the registered TimeProvider, so soft-delete and audit
+		// timestamps follow the injected clock rather than the system clock.
+		DateTimeOffset pinned = new(2031, 2, 3, 4, 5, 6, TimeSpan.Zero);
+		ServiceCollection services = new();
+		services.AddDbContextFactory<ApplicationDbContext>(o => o.UseInMemoryDatabase("clock_" + Guid.NewGuid()));
+		services.AddSingleton<ICurrentUserAccessor, NullCurrentUserAccessor>();
+		services.AddSingleton<TimeProvider>(new FakeTimeProvider(pinned));
+
+		await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions
+		{
+			ValidateScopes = true,
+			ValidateOnBuild = true,
+		});
+		IDbContextFactory<ApplicationDbContext> factory =
+			provider.GetRequiredService<IDbContextFactory<ApplicationDbContext>>();
+
+		ItemTemplateEntity entity = ItemTemplateEntityGenerator.Generate();
+		await using (ApplicationDbContext context = factory.CreateDbContext())
+		{
+			await context.ItemTemplates.AddAsync(entity);
+			await context.SaveChangesAsync();
+		}
+
+		// Act
+		await using (ApplicationDbContext context = factory.CreateDbContext())
+		{
+			ItemTemplateEntity template = await context.ItemTemplates.FirstAsync(t => t.Id == entity.Id);
+			context.ItemTemplates.Remove(template);
+			await context.SaveChangesAsync();
+		}
+
+		// Assert
+		await using (ApplicationDbContext context = factory.CreateDbContext())
+		{
+			ItemTemplateEntity deleted = await context.ItemTemplates.IgnoreQueryFilters().FirstAsync(t => t.Id == entity.Id);
+			deleted.DeletedAt.Should().Be(pinned);
+			AuditLogEntity deleteAudit = await context.AuditLogs
+				.FirstAsync(a => a.EntityType == "ItemTemplate" && a.Action == AuditAction.Delete);
+			deleteAudit.ChangedAt.Should().Be(pinned);
 		}
 	}
 

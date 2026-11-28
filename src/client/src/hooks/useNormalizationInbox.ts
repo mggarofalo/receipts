@@ -1,15 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
-import client from "@/lib/api-client";
-import { toApiError } from "@/lib/problem-details";
+import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { localErrorPolicy } from "@/lib/request-error-policy";
+import { queryKeys } from "@/lib/query-invalidation";
 
-// Receipt and catalog committed-change invalidation already owns this root.
-export const normalizationInboxKey = [
-  "normalization-catalog",
-  "inbox",
-] as const;
 export type InboxPreferences =
   components["schemas"]["NormalizationAssistancePreferencesResponse"];
 export function useNormalizationInbox(
@@ -19,9 +14,9 @@ export function useNormalizationInbox(
 ) {
   return useQuery({
     ...localErrorPolicy.query,
-    queryKey: [...normalizationInboxKey, "sources", q, offset, limit],
+    queryKey: queryKeys.normalizationInboxSources(q, offset, limit),
     queryFn: async ({ signal }) => {
-      const { data, error, response } = await client.GET(
+      const { data, error } = await client.GET(
         "/api/normalization-inbox",
         {
           ...localErrorPolicy.request,
@@ -29,7 +24,7 @@ export function useNormalizationInbox(
           params: { query: { q, offset, limit } },
         },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
     refetchInterval: 30_000,
@@ -38,13 +33,13 @@ export function useNormalizationInbox(
 export function useNormalizationInboxPreferences() {
   return useQuery({
     ...localErrorPolicy.query,
-    queryKey: [...normalizationInboxKey, "preferences"],
+    queryKey: queryKeys.normalizationInboxPreferences,
     queryFn: async ({ signal }) => {
-      const { data, error, response } = await client.GET(
+      const { data, error } = await client.GET(
         "/api/normalization-inbox/preferences",
         { ...localErrorPolicy.request, signal },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
   });
@@ -52,17 +47,17 @@ export function useNormalizationInboxPreferences() {
 export function useNormalizationInboxActions() {
   const cache = useQueryClient();
   const invalidate = () =>
-    cache.invalidateQueries({ queryKey: normalizationInboxKey });
+    cache.invalidateQueries({ queryKey: queryKeys.normalizationInbox });
   const savePreferences = useSessionMutation({
     ...localErrorPolicy.mutation,
     mutationFn: async (
       body: components["schemas"]["NormalizationAssistancePreferenceRequest"],
     ) => {
-      const { data, error, response } = await client.PUT(
+      const { data, error } = await client.PUT(
         "/api/normalization-inbox/preferences",
         { ...localErrorPolicy.request, body },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
     onSuccess: invalidate,
@@ -76,7 +71,7 @@ export function useNormalizationInboxActions() {
       sourceHash: string;
       expectedRevision: string;
     }) => {
-      const { data, error, response } = await client.POST(
+      const { data, error } = await client.POST(
         "/api/normalization-inbox/sources/{sourceHash}/retry-admission",
         {
           ...localErrorPolicy.request,
@@ -84,7 +79,7 @@ export function useNormalizationInboxActions() {
           body: { expectedRevision },
         },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
     onSuccess: invalidate,

@@ -32,7 +32,7 @@ public class NormalizedDescriptionResolutionServiceTests
 		var provider = services.BuildServiceProvider();
 		_scopeFactoryMock.Setup(f => f.CreateScope()).Returns(() => provider.CreateScope());
 	}
-	private NormalizedDescriptionResolutionService CreateService() => new(_scopeFactoryMock.Object, _signalMock.Object, _loggerMock.Object, _publisherMock.Object);
+	private NormalizedDescriptionResolutionService CreateService() => new(_scopeFactoryMock.Object, _signalMock.Object, _loggerMock.Object, _publisherMock.Object, TimeProvider.System);
 
 	private async Task<Guid> ApproveAsync(string description, NormalizedDescriptionStatus status = NormalizedDescriptionStatus.Active)
 	{
@@ -205,7 +205,7 @@ public class NormalizedDescriptionResolutionServiceTests
 		NormalizedDescriptionResolutionService service = new(
 			throwingFactory.Object,
 			_signalMock.Object,
-			_loggerMock.Object);
+			_loggerMock.Object, new NullCommittedChangePublisher(), TimeProvider.System);
 
 		using CancellationTokenSource cts = new();
 

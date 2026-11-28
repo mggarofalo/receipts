@@ -14,7 +14,7 @@ import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { toast } from "sonner";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { createAppQueryClient } from "@/lib/query-client";
 import { localErrorPolicy } from "@/lib/request-error-policy";
 import { clearTokens, setTokens } from "@/lib/auth";

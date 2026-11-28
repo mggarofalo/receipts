@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { infiniteQueryOptions, useInfiniteQuery } from "@tanstack/react-query";
 import { defaultFilter } from "cmdk";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { localErrorPolicy } from "@/lib/request-error-policy";
 import { queryKeys } from "@/lib/query-invalidation";
 import { receiptToOption } from "@/lib/combobox-options";
@@ -15,7 +15,7 @@ const PAGE_SIZE = 50;
 function pickerOptions(search: string, kind: "browse" | "search", enabled: boolean) {
   return infiniteQueryOptions({
     ...localErrorPolicy.query,
-    queryKey: [...queryKeys.receipts, "picker", kind, search],
+    queryKey: queryKeys.receiptPicker(kind, search),
     enabled,
     initialPageParam: 0,
     queryFn: async ({ pageParam, signal }: { pageParam: number; signal: AbortSignal }): Promise<ReceiptPage> => {

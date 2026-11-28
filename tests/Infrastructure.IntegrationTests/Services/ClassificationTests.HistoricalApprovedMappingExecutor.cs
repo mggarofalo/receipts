@@ -300,7 +300,7 @@ public abstract partial class ClassificationTestBase
 		var captured = await CaptureExecutableAsync();
 		var winner = new HistoricalRaceGate(true); var loser = new HistoricalRaceGate(false);
 		var correctionService = new ClassificationService(new HistoricalRaceFactory(fixture, winner), TimeProvider.System,
-			Options.Create(new ClassificationOptions { WritesEnabled = true }));
+			Options.Create(new ClassificationOptions { WritesEnabled = true }), new NullCommittedChangePublisher());
 		var executor = new HistoricalApprovedMappingExecutor(new HistoricalRaceFactory(fixture, loser), TimeProvider.System,
 			Options.Create(new ClassificationOptions { WritesEnabled = true }));
 		var correction = correctionService.AssignAsync(Actor, captured.Item,
@@ -474,7 +474,7 @@ public sealed class ClassificationHistoricalApprovedMappingExecutorTests(Postgre
 		await using var db = isolated.CreateDbContext();
 		await using var tx = await db.Database.BeginTransactionAsync();
 		await Infrastructure.Utilities.NormalizationWriteGuard.AcquireWriteGateAsync(db, default);
-		await CategoryAssistanceRestoreFence.FenceAsync(db, default);
+		await CategoryAssistanceRestoreFence.FenceAsync(db, TimeProvider.System.GetUtcNow(), default);
 		Task<int> queuedCapture = capture.CaptureAsync(request);
 		Task<HistoricalProgress> queuedApply = executor.ApplyChunkAsync(request.ExpectedRestoreGeneration, Actor, captured.Request.OperationId, 1);
 		try

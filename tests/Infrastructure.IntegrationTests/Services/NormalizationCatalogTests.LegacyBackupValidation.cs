@@ -28,7 +28,7 @@ public sealed partial class NormalizationCatalogTests
 		var mappingBefore = (await service.ListMappingsAsync(Actor, Source, CancellationToken.None)).Single();
 		int auditCount;
 		await using (var db = fixture.CreateDbContext()) { auditCount = await db.AuditLogs.CountAsync(); }
-		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
 			await using (var archive = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
@@ -65,7 +65,7 @@ public sealed partial class NormalizationCatalogTests
 			try
 			{
 				await using var stream = File.OpenRead(path);
-				Func<Task> import = () => new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance)
+				Func<Task> import = () => new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance, TimeProvider.System)
 					.ImportFromSqliteAsync(stream, CancellationToken.None);
 				var rejection = await import.Should().ThrowAsync<InvalidOperationException>().WithMessage(reason);
 				rejection.Which.InnerException.Should().BeOfType<InvalidDataException>().Which.Message.Should().Be(reason);

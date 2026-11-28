@@ -4,8 +4,8 @@ import {
   useBudgetTrendsReport,
   type BudgetTrendsParams,
 } from "./useBudgetTrendsReport";
-import client from "@/lib/api-client";
-vi.mock("@/lib/api-client", () => ({ default: { GET: vi.fn() } }));
+import { client } from "@/lib/api-client";
+vi.mock("@/lib/api-client", () => ({ client: { GET: vi.fn() } }));
 const get = vi.mocked(client.GET);
 beforeEach(() => vi.clearAllMocks());
 

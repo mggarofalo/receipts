@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import { mockMutationResult, mockQueryResult } from "@/test/mock-hooks";
 import "@/test/setup-combobox-polyfills";
-import NewReceiptPage from "./NewReceiptPage";
+import { NewReceiptPage } from "./NewReceiptPage";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { AuthProvider } from "@/contexts/AuthContext";

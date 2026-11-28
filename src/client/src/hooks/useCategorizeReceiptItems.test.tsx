@@ -14,7 +14,7 @@ import { createAppQueryClient } from "@/lib/query-client";
 import { renderWithProviders } from "@/test/test-utils";
 import { server } from "@/test/msw/server";
 import { useCategorizeReceiptItems } from "./useCategorizeReceiptItems";
-import UncategorizedItems from "@/components/reports/UncategorizedItems";
+import { UncategorizedItems } from "@/components/reports/UncategorizedItems";
 import "@/test/setup-combobox-polyfills";
 import { taxonomyFixture } from "@/test/taxonomy-fixture";
 import { chooseCategoryOption } from "@/test/category-picker";

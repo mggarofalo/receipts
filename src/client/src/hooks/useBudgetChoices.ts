@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { toastErrorPolicy } from "@/lib/request-error-policy";
 import { invalidateDomainChange } from "@/lib/query-invalidation";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 
 /**
  * Null envelope is automatic; null occasion is none. Both are replaced, so the

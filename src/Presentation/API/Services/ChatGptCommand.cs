@@ -50,9 +50,10 @@ public static class ChatGptCommand
 					using (ChatGptOperatorLease.Acquire(services.GetRequiredService<IOptions<PiNormalizationRunnerOptions>>().Value))
 					{
 						IChatGptRunner boundRunner = await BindInferenceRunnerAsync(services, runner, args[1], token);
+						TimeProvider timeProvider = services.GetRequiredService<TimeProvider>();
 						return args[0] == "--chatgpt-evaluate-catalog"
-							? await ChatGptCatalogEvaluationCommand.RunAsync(args[1], args[2], args[3], boundRunner, output, token)
-							: await ChatGptEvaluationCommand.RunAsync(args[1], args[2], args[3], boundRunner, output, token);
+							? await ChatGptCatalogEvaluationCommand.RunAsync(args[1], args[2], args[3], boundRunner, output, timeProvider, token)
+							: await ChatGptEvaluationCommand.RunAsync(args[1], args[2], args[3], boundRunner, output, timeProvider, token);
 					}
 				case "--chatgpt-probe":
 					using (ChatGptOperatorLease.Acquire(services.GetRequiredService<IOptions<PiNormalizationRunnerOptions>>().Value))

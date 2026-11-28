@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using API.Authentication;
 using API.Generated.Dtos;
 using API.Services;
 using Application.Commands.NormalizedDescription.LinkTemplate;
@@ -33,7 +33,7 @@ namespace API.Controllers;
 [ApiVersion("1.0")]
 [ApiController]
 [Route("api/normalized-descriptions")]
-[Authorize(Policy = "RequireAdmin")]
+[Authorize(Policy = AuthPolicies.RequireAdmin)]
 public class NormalizedDescriptionsController(IMediator mediator) : ControllerBase
 {
 	public const string RouteEmbeddingCoverage = "embedding-coverage";
@@ -58,8 +58,6 @@ public class NormalizedDescriptionsController(IMediator mediator) : ControllerBa
 	public const string MergeIdsMustDiffer = "keep id and discardId must differ";
 	public const string InvalidStatusFilter = "status must be 'Active', 'PendingReview' or 'Rejected' when provided";
 	public const string ItemTemplateIdCannotBeEmpty = "itemTemplateId must not be empty";
-	public const string OffsetOutOfRange = "offset must be >= 0";
-	public const string LimitOutOfRange = "limit must be between 1 and 200";
 
 	// Bound lives here rather than in the service: it is an HTTP input rule, and Presentation
 	// must not reach into Infrastructure for a constant.
@@ -134,14 +132,9 @@ public class NormalizedDescriptionsController(IMediator mediator) : ControllerBa
 			}
 		}
 
-		if (offset < 0)
+		if (PageRequest.ValidateWindow(offset, limit, MaxPageSize) is { } problem)
 		{
-			return ApiProblem.BadRequest(OffsetOutOfRange);
-		}
-
-		if (limit < 1 || limit > MaxPageSize)
-		{
-			return ApiProblem.BadRequest(LimitOutOfRange);
+			return problem;
 		}
 
 		GetAllNormalizedDescriptionsQuery query = new(filter, q, offset, limit);
@@ -481,7 +474,7 @@ public class NormalizedDescriptionsController(IMediator mediator) : ControllerBa
 		}
 
 		PendingNamePromotionResult? result = await mediator.Send(
-			new PromotePendingNamesCommand(Actor, request.ExpectedFingerprint), cancellationToken);
+			new PromotePendingNamesCommand(User.ActorId(), request.ExpectedFingerprint), cancellationToken);
 		if (result is null)
 		{
 			return ApiProblem.Conflict(PromotableSetChanged);
@@ -501,7 +494,7 @@ public class NormalizedDescriptionsController(IMediator mediator) : ControllerBa
 		[FromRoute] Guid id,
 		CancellationToken cancellationToken)
 	{
-		PendingNamePromotionUndo undo = await mediator.Send(new UndoPendingNamePromotionCommand(Actor, id), cancellationToken);
+		PendingNamePromotionUndo undo = await mediator.Send(new UndoPendingNamePromotionCommand(User.ActorId(), id), cancellationToken);
 		return undo.Outcome switch
 		{
 			PendingNamePromotionUndoOutcome.NotFound => TypedResults.NotFound(),
@@ -510,7 +503,6 @@ public class NormalizedDescriptionsController(IMediator mediator) : ControllerBa
 		};
 	}
 
-	private string Actor => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
 
 	private static NormalizedDescriptionResponse ToResponse(NormalizedDescriptionDetail detail)
 	{

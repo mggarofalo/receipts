@@ -82,7 +82,7 @@ public class NormalizationAiPolicyTests
 		Action action = () => NormalizationAiPolicy.Validate(root.ToJsonString(), [Input()]);
 		var exception = action.Should().Throw<NormalizationAiException>().Which;
 		exception.Code.Should().Be("invalid_output");
-		exception.StatusCode.Should().Be(502);
+		exception.Status.Should().Be(502);
 	}
 
 	[Fact]

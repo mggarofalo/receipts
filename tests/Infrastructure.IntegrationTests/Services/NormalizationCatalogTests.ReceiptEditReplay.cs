@@ -28,7 +28,7 @@ public sealed partial class NormalizationCatalogTests
 		var auditCount = await AuditCountAsync([original.Id]);
 		reviewed.NormalizationReviewState.Should().Be(NormalizationReviewState.Verified);
 		reviewed.NormalizationRevision.Should().NotBe(original.NormalizationRevision);
-		var all = await service.GetAllAsync(0, 10, Application.Models.SortParams.Default, CancellationToken.None);
+		var all = await service.GetAllAsync(0, 10, Application.Models.SortParams.Default, q: null, normalizedDescriptionId: null, CancellationToken.None);
 		var receiptRows = await service.GetByReceiptIdAsync(saved.Receipt.Id, 0, 10, Application.Models.SortParams.Default, CancellationToken.None);
 		foreach (var projection in new[] { all.Data.Single(), receiptRows.Data.Single(), (await service.GetByIdAsync(original.Id, CancellationToken.None))! })
 		{
@@ -46,7 +46,7 @@ public sealed partial class NormalizationCatalogTests
 		await using var db = fixture.CreateDbContext();
 		(await db.NormalizationReviewWork.CountAsync()).Should().Be(0);
 		Func<Task> changed = () => service.UpdateAsync([Edit(10)], saved.Receipt.Id, requestId, CancellationToken.None);
-		(await changed.Should().ThrowAsync<NormalizationCatalogException>()).Which.StatusCode.Should().Be(409);
+		(await changed.Should().ThrowAsync<NormalizationCatalogException>()).Which.Status.Should().Be(409);
 		(await ReadAsync([original.Id])).Single().TotalAmount.Should().Be(6.25m);
 		(await AuditCountAsync([original.Id])).Should().Be(auditCount);
 	}

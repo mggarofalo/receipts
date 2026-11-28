@@ -8,6 +8,11 @@ import {
 // Preserve cache identities while sharing their prefixes between reads and writes.
 export const queryKeys = {
   taxonomyCurrent: ["taxonomy", "current"],
+  // Recorded revisions are immutable, so no domain change invalidates them.
+  // The id is undefined only while a dependent read is still disabled.
+  taxonomyRevision: (id: string | undefined) =>
+    ["taxonomy", "revision", id] as const,
+  categoryAssistanceStatus: ["category-assistance", "status"],
   categoryTrendsCurrentHierarchy: [
     "reports",
     "category-trends",
@@ -47,7 +52,6 @@ export const queryKeys = {
   ynabReceiptSyncStatuses: ["ynab", "receipt-sync-statuses"],
   ynabSyncStatus: ["ynab", "sync-status"],
   ynabEnvelopeMappings: ["ynab", "envelope-mappings"],
-  ynabUnmappedEnvelopes: ["ynab", "envelope-mappings", "unmapped"],
   envelopes: ["envelopes"],
   occasions: ["occasions"],
   itemTypeEnvelopeDefaults: ["item-type-envelope-defaults"],
@@ -55,6 +59,541 @@ export const queryKeys = {
   ynabAccountMappings: ["ynab", "account-mappings"],
   ynabEvents: ["ynab", "events"],
   ynabStatus: ["ynab", "status"],
+
+  // Every read's full key. Arguments keep their position and arity, because
+  // the array itself is the cache identity.
+  receiptLists: ["receipts", "list"],
+  receiptList: (
+    offset: unknown,
+    limit: unknown,
+    sortBy: unknown,
+    sortDirection: unknown,
+    accountId: unknown,
+    cardId: unknown,
+    q: unknown,
+    exactLocation: unknown,
+  ) =>
+    [
+      "receipts",
+      "list",
+      offset,
+      limit,
+      sortBy,
+      sortDirection,
+      accountId,
+      cardId,
+      q,
+      exactLocation,
+    ] as const,
+  receipt: (id: unknown) => ["receipts", id] as const,
+  deletedReceipts: (
+    offset: unknown,
+    limit: unknown,
+    sortBy: unknown,
+    sortDirection: unknown,
+  ) => ["receipts", "deleted", offset, limit, sortBy, sortDirection] as const,
+  receiptLocations: (query: unknown) =>
+    ["receipts", "locations", query] as const,
+  receiptPicker: (kind: unknown, search: unknown) =>
+    ["receipts", "picker", kind, search] as const,
+  receiptIds: ["receipts", "all-ids"],
+  receiptItemLists: ["receipt-items", "list"],
+  receiptItemList: (
+    offset: unknown,
+    limit: unknown,
+    sortBy: unknown,
+    sortDirection: unknown,
+    q: unknown,
+  ) =>
+    ["receipt-items", "list", offset, limit, sortBy, sortDirection, q] as const,
+  receiptItemsByNormalizedDescription: (
+    normalizedDescriptionId: unknown,
+    offset: unknown,
+    limit: unknown,
+  ) =>
+    [
+      "receipt-items",
+      "by-normalized-description",
+      normalizedDescriptionId,
+      offset,
+      limit,
+    ] as const,
+  deletedReceiptItems: (
+    offset: unknown,
+    limit: unknown,
+    sortBy: unknown,
+    sortDirection: unknown,
+  ) =>
+    ["receipt-items", "deleted", offset, limit, sortBy, sortDirection] as const,
+  transactionLists: ["transactions", "list"],
+  deletedTransactions: (
+    offset: unknown,
+    limit: unknown,
+    sortBy: unknown,
+    sortDirection: unknown,
+  ) =>
+    ["transactions", "deleted", offset, limit, sortBy, sortDirection] as const,
+  adjustmentLists: ["adjustments", "list"],
+  tripsForReceipt: (receiptId: unknown) => ["trips", receiptId] as const,
+  accountList: (
+    offset: unknown,
+    limit: unknown,
+    sortBy: unknown,
+    sortDirection: unknown,
+    isActive: unknown,
+    search: unknown,
+  ) =>
+    [
+      "accounts",
+      "list",
+      offset,
+      limit,
+      sortBy,
+      sortDirection,
+      isActive,
+      search,
+    ] as const,
+  allAccounts: (isActive: boolean | null | undefined) =>
+    ["accounts", "all", isActive ?? undefined] as const,
+  cardList: (
+    offset: unknown,
+    limit: unknown,
+    sortBy: unknown,
+    sortDirection: unknown,
+    isActive: unknown,
+    search: unknown,
+  ) =>
+    [
+      "cards",
+      "list",
+      offset,
+      limit,
+      sortBy,
+      sortDirection,
+      isActive,
+      search,
+    ] as const,
+  allCards: (isActive: boolean | null | undefined) =>
+    ["cards", "all", isActive ?? undefined] as const,
+  accountCards: (accountId: unknown) =>
+    ["cards", "byAccount", accountId] as const,
+  cardMergePreview: (
+    targetAccountId: unknown,
+    sourceCardIds: unknown,
+    ynabMappingWinnerAccountId: unknown,
+  ) =>
+    [
+      "cards",
+      "mergePreview",
+      targetAccountId,
+      sourceCardIds,
+      ynabMappingWinnerAccountId,
+    ] as const,
+  deletedCategories: ["categories", "deleted", "all"],
+  deletedSubcategories: ["subcategories", "deleted", "all"],
+  allEnvelopes: ["envelopes", "all"],
+  allOccasions: ["occasions", "all"],
+  itemTemplateList: (
+    offset: unknown,
+    limit: unknown,
+    sortBy: unknown,
+    sortDirection: unknown,
+    search: unknown,
+  ) =>
+    [
+      "itemTemplates",
+      "list",
+      offset,
+      limit,
+      sortBy,
+      sortDirection,
+      search,
+    ] as const,
+  deletedItemTemplates: (
+    offset: unknown,
+    limit: unknown,
+    sortBy: unknown,
+    sortDirection: unknown,
+  ) =>
+    ["itemTemplates", "deleted", offset, limit, sortBy, sortDirection] as const,
+  receiptItemSuggestionsFor: (
+    itemCode: unknown,
+    location: unknown,
+    limit: unknown,
+  ) => ["receiptItemSuggestions", itemCode, location, limit] as const,
+  similarItemsFor: (query: unknown, limit: unknown, threshold: unknown) =>
+    ["similarItems", query, limit, threshold] as const,
+  normalizedDescriptionList: (
+    status: unknown,
+    q: unknown,
+    offset: unknown,
+    limit: unknown,
+  ) => ["normalized-descriptions", "list", status, q, offset, limit] as const,
+  normalizedDescription: (id: unknown) =>
+    ["normalized-descriptions", "detail", id] as const,
+  promotionPreview: ["normalized-descriptions", "promotions", "preview"],
+  promotionHistory: ["normalized-descriptions", "promotions", "history"],
+  requeuePreview: ["normalized-descriptions", "requeue-pending", "preview"],
+  normalizationCatalogCoverage: ["normalization-catalog", "coverage"],
+  normalizationCatalogSources: (
+    q: unknown,
+    disposition: unknown,
+    offset: unknown,
+    limit: unknown,
+  ) =>
+    [
+      "normalization-catalog",
+      "sources",
+      q,
+      disposition,
+      offset,
+      limit,
+    ] as const,
+  normalizationCatalogCandidates: (source: unknown) =>
+    ["normalization-catalog", "candidates", source] as const,
+  normalizationCatalogMappings: (source: unknown) =>
+    ["normalization-catalog", "mappings", source] as const,
+  normalizationCatalogOperations: ["normalization-catalog", "operations"],
+  normalizationCatalogOperation: (id: unknown) =>
+    ["normalization-catalog", "operation", id] as const,
+  normalizationEntryPreview: (key: unknown, query: unknown, offset: unknown) =>
+    ["normalization-catalog", "entry-preview", key, query, offset] as const,
+  normalizationEntryCandidates: (sourceKey: unknown) =>
+    ["normalization-catalog", "entry-candidates", sourceKey] as const,
+  // Receipt and catalog committed-change invalidation already owns this root.
+  normalizationInbox: ["normalization-catalog", "inbox"],
+  normalizationInboxSources: (q: unknown, offset: unknown, limit: unknown) =>
+    ["normalization-catalog", "inbox", "sources", q, offset, limit] as const,
+  normalizationInboxPreferences: [
+    "normalization-catalog",
+    "inbox",
+    "preferences",
+  ],
+  normalizationAiConnection: ["normalization-ai", "connection"],
+  normalizationAiRuns: ["normalization-ai", "runs"],
+  normalizationAiRun: (id: unknown) => ["normalization-ai", "run", id] as const,
+  categoryMapping: (source: unknown) => ["category-mapping", source] as const,
+  restructureApplications: ["restructure-applications"],
+  dashboardSummary: (categoryView: unknown, start: unknown, end: unknown) =>
+    ["dashboard", "summary", categoryView, start, end] as const,
+  dashboardSpendingOverTime: (
+    start: unknown,
+    end: unknown,
+    granularity: unknown,
+  ) => ["dashboard", "spending-over-time", start, end, granularity] as const,
+  dashboardEarliestReceiptYear: ["dashboard", "earliest-receipt-year"],
+  dashboardSpendingByCategory: (
+    categoryView: unknown,
+    start: unknown,
+    end: unknown,
+    limit: unknown,
+    selection: unknown,
+  ) =>
+    [
+      "dashboard",
+      "spending-by-category",
+      categoryView,
+      start,
+      end,
+      limit,
+      selection,
+    ] as const,
+  dashboardSpendingByStore: (start: unknown, end: unknown) =>
+    ["dashboard", "spending-by-store", start, end] as const,
+  dashboardSpendingByAccount: (start: unknown, end: unknown) =>
+    ["dashboard", "spending-by-account", start, end] as const,
+  budgetTrendsReport: (params: unknown) =>
+    ["reports", "budget-trends", params] as const,
+  categoryTrendsReport: (params: unknown) =>
+    ["reports", "category-trends", params] as const,
+  itemDescriptionsReport: (search: unknown, limit: unknown) =>
+    ["reports", "item-descriptions", search, limit] as const,
+  itemCostOverTimeReport: (p: {
+    description?: unknown;
+    categoryId?: unknown;
+    categoryView?: unknown;
+    knowledgeCutoff?: unknown;
+    capturedCurrentRevisionId?: unknown;
+    normalizedDescription?: unknown;
+    startDate?: unknown;
+    endDate?: unknown;
+    granularity?: unknown;
+  }) =>
+    [
+      "reports",
+      "item-cost-over-time",
+      p.description,
+      p.categoryId,
+      p.categoryView,
+      p.knowledgeCutoff,
+      p.capturedCurrentRevisionId,
+      p.normalizedDescription,
+      p.startDate,
+      p.endDate,
+      p.granularity,
+    ] as const,
+  duplicatesReport: (p: {
+    matchOn?: unknown;
+    locationTolerance?: unknown;
+    totalTolerance?: unknown;
+    includeAccepted?: unknown;
+  }) =>
+    [
+      "reports",
+      "duplicates",
+      p.matchOn,
+      p.locationTolerance,
+      p.totalTolerance,
+      p.includeAccepted,
+    ] as const,
+  outOfBalanceReport: (p: {
+    sortBy?: unknown;
+    sortDirection?: unknown;
+    page?: unknown;
+    pageSize?: unknown;
+  }) =>
+    [
+      "reports",
+      "out-of-balance",
+      p.sortBy,
+      p.sortDirection,
+      p.page,
+      p.pageSize,
+    ] as const,
+  spendingByLocationReport: (p: {
+    startDate?: unknown;
+    endDate?: unknown;
+    sortBy?: unknown;
+    sortDirection?: unknown;
+    page?: unknown;
+    pageSize?: unknown;
+  }) =>
+    [
+      "reports",
+      "spending-by-location",
+      p.startDate,
+      p.endDate,
+      p.sortBy,
+      p.sortDirection,
+      p.page,
+      p.pageSize,
+    ] as const,
+  spendingByNormalizedDescriptionReport: (p: {
+    from?: unknown;
+    to?: unknown;
+    sortBy?: unknown;
+    sortDirection?: unknown;
+    page?: unknown;
+    pageSize?: unknown;
+  }) =>
+    [
+      "reports",
+      "spending-by-normalized-description",
+      p.from,
+      p.to,
+      p.sortBy,
+      p.sortDirection,
+      p.page,
+      p.pageSize,
+    ] as const,
+  uncategorizedItemsReport: (p: {
+    sortBy?: unknown;
+    sortDirection?: unknown;
+    page?: unknown;
+    pageSize?: unknown;
+    suggestion?: unknown;
+  }) =>
+    [
+      "reports",
+      "uncategorized-items",
+      p.sortBy,
+      p.sortDirection,
+      p.page,
+      p.pageSize,
+      p.suggestion,
+    ] as const,
+  purchaseSearch: (
+    search: unknown,
+    offset: unknown,
+    limit: unknown,
+    options: unknown,
+  ) => ["reports", "purchase-search", search, offset, limit, options] as const,
+  ynabBudgets: ["ynab", "budgets"],
+  ynabSelectedBudget: ["ynab", "settings", "budget"],
+  ynabAccounts: ["ynab", "accounts"],
+  ynabCategories: ["ynab", "categories"],
+  ynabRateLimitStatus: ["ynab", "rate-limit-status"],
+  // Budget-scoped YNAB reads keep their unscoped key until a budget is known.
+  ynabAccountsFor: (budgetId?: string | null) =>
+    budgetId
+      ? (["ynab", "accounts", budgetId] as const)
+      : (["ynab", "accounts"] as const),
+  ynabAccountMappingsFor: (budgetId?: string | null) =>
+    budgetId
+      ? (["ynab", "account-mappings", budgetId] as const)
+      : (["ynab", "account-mappings"] as const),
+  ynabCategoriesFor: (budgetId?: string | null) =>
+    budgetId
+      ? (["ynab", "categories", budgetId] as const)
+      : (["ynab", "categories"] as const),
+  ynabEnvelopeMappingsFor: (budgetId?: string | null) =>
+    budgetId
+      ? (["ynab", "envelope-mappings", budgetId] as const)
+      : (["ynab", "envelope-mappings"] as const),
+  ynabStaleMappingsFor: (budgetId?: string | null) =>
+    budgetId
+      ? (["ynab", "stale-mappings", budgetId] as const)
+      : (["ynab", "stale-mappings"] as const),
+  // The default category view keeps the original three-element identity.
+  ynabSplitComparisonFor: (receiptId: unknown, categoryView: unknown) =>
+    [
+      "ynab",
+      "split-comparison",
+      receiptId,
+      ...(categoryView === "currentHierarchy" ? [categoryView] : []),
+    ] as const,
+  ynabReceiptSyncStatusesFor: (receiptIds: unknown) =>
+    ["ynab", "receipt-sync-statuses", receiptIds] as const,
+  ynabEventPage: (
+    offset: unknown,
+    limit: unknown,
+    sortBy: unknown,
+    sortDirection: unknown,
+    outcome: unknown,
+    dateFrom: unknown,
+    dateTo: unknown,
+  ) =>
+    [
+      "ynab",
+      "events",
+      offset,
+      limit,
+      sortBy,
+      sortDirection,
+      outcome,
+      dateFrom,
+      dateTo,
+    ] as const,
+  enumMetadata: ["metadata", "enums"],
+  users: ["users"],
+  userList: (
+    offset: unknown,
+    limit: unknown,
+    sortBy: unknown,
+    sortDirection: unknown,
+  ) => ["users", "list", offset, limit, sortBy, sortDirection] as const,
+  myAuthAudit: (
+    userId: unknown,
+    offset: unknown,
+    limit: unknown,
+    sortBy: unknown,
+    sortDirection: unknown,
+  ) =>
+    ["auth-audit", "me", userId, offset, limit, sortBy, sortDirection] as const,
+  recentAuthAudit: (
+    offset: unknown,
+    limit: unknown,
+    sortBy: unknown,
+    sortDirection: unknown,
+  ) => ["auth-audit", "recent", offset, limit, sortBy, sortDirection] as const,
+  failedAuthAttempts: (
+    offset: unknown,
+    limit: unknown,
+    sortBy: unknown,
+    sortDirection: unknown,
+  ) => ["auth-audit", "failed", offset, limit, sortBy, sortDirection] as const,
+  entityAudit: (
+    entityType: unknown,
+    entityId: unknown,
+    offset: unknown,
+    limit: unknown,
+    sortBy: unknown,
+    sortDirection: unknown,
+  ) =>
+    [
+      "audit",
+      "entity",
+      entityType,
+      entityId,
+      offset,
+      limit,
+      sortBy,
+      sortDirection,
+    ] as const,
+  recentAudit: (
+    offset: unknown,
+    limit: unknown,
+    sortBy: unknown,
+    sortDirection: unknown,
+    entityType: unknown,
+    action: unknown,
+    search: unknown,
+    dateFrom: unknown,
+    dateTo: unknown,
+  ) =>
+    [
+      "audit",
+      "recent",
+      offset,
+      limit,
+      sortBy,
+      sortDirection,
+      entityType,
+      action,
+      search,
+      dateFrom,
+      dateTo,
+    ] as const,
+  apiKeys: ["apiKeys"],
+  apiKeysFor: (userId: unknown) => ["apiKeys", userId] as const,
+  jevConnection: ["jev", "connection"],
+  categoryAssistanceSettings: ["category-assistance", "settings"],
+  categoryAssistanceActivity: ["category-assistance", "activity"],
+  categoryAssistanceSuggestionLists: ["category-assistance", "suggestions"],
+  categoryAssistanceSuggestionList: (
+    userId: unknown,
+    review: unknown,
+    offset: unknown,
+  ) => ["category-assistance", "suggestions", userId, review, offset] as const,
+  categoryAssistanceSuggestionDetails: ["category-assistance", "suggestion"],
+  categoryAssistanceSuggestion: (attemptId: unknown) =>
+    ["category-assistance", "suggestion", attemptId] as const,
+  categoryAssistanceSuggestionFor: (attemptId: unknown, userId: unknown) =>
+    ["category-assistance", "suggestion", attemptId, userId] as const,
+  categoryAssistanceReviewPreference: (attemptId: unknown, userId: unknown) =>
+    ["category-assistance", "review-preference", attemptId, userId] as const,
+  categoryAssistanceItems: (attemptId: unknown) =>
+    ["category-assistance", "items", attemptId] as const,
+  categoryAssistanceItemsPage: (
+    attemptId: unknown,
+    userId: unknown,
+    offset: unknown,
+  ) => ["category-assistance", "items", attemptId, userId, offset] as const,
+  historicalAssistanceRequests: (actor: unknown) =>
+    ["category-assistance", "historical-requests", actor] as const,
+  historicalAssistanceRecovery: (actor: unknown, operationId: unknown) =>
+    ["category-assistance", "historical-recovery", actor, operationId] as const,
+  historicalAssistanceRequest: (actor: unknown, operationId: unknown) =>
+    ["category-assistance", "historical-request", actor, operationId] as const,
+  historicalGroups: ["historical-groups"],
+  historicalGroupPage: (
+    offset: unknown,
+    q: unknown,
+    state: unknown,
+    disposition: unknown,
+    sort: unknown,
+  ) => ["historical-groups", offset, q, state, disposition, sort] as const,
+  historicalOperations: ["historical-operations"],
+  historicalOperation: (id: unknown) => ["historical-operation", id] as const,
+  historicalOperationSummary: (id: unknown) =>
+    ["historical-operation-summary", id] as const,
+  historicalOperationItems: (id: unknown) =>
+    ["historical-operation-items", id] as const,
+  historicalOperationItemsPage: (id: unknown, offset: unknown) =>
+    ["historical-operation-items", id, offset] as const,
+  historicalAutomaticActivity: ["historical-automatic-activity"],
+  historicalAutomaticActivityPage: (userId: unknown, offset: unknown) =>
+    ["historical-automatic-activity", userId, offset] as const,
 } as const;
 
 // Refresh receipt-derived projections without invalidating unrelated YNAB query
@@ -78,7 +617,6 @@ const LEDGER_CHANGE_QUERY_KEYS = [
   queryKeys.ynabSplitComparison,
   queryKeys.ynabReceiptSyncStatuses,
   queryKeys.ynabSyncStatus,
-  queryKeys.ynabUnmappedEnvelopes,
   queryKeys.ynabStaleMappings,
 ] as const;
 
@@ -169,7 +707,6 @@ const ENVELOPE_CHANGE_QUERY_KEYS = [
   queryKeys.envelopes,
   queryKeys.itemTypeEnvelopeDefaults,
   queryKeys.ynabEnvelopeMappings,
-  queryKeys.ynabUnmappedEnvelopes,
 ] as const;
 
 const DOMAIN_CHANGE_QUERY_KEYS = {

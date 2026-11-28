@@ -26,19 +26,19 @@ public sealed class ClassificationHistoricalRestoreTests(PostgresFixture server)
 		}
 		(await Historical().SavePreviewAsync(request)).Total.Should().Be(2);
 		(await Historical().ApplyChunkAsync(Actor, request.OperationId, 1)).Applied.Should().Be(1);
-		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		var target = new PostgresFixture();
 		await target.InitializeAsync();
 		try
 		{
 			var factory = new Factory(target);
-			var importer = new BackupImportService(factory, NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(factory, NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			async Task Restore() { await using var stream = File.OpenRead(path); await importer.ImportFromSqliteAsync(stream, default); }
 			var runner = new HistoricalReclassificationService(factory, TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }));
 			await Restore();
 			await Restore(); // Existing exact rows retain their tokens despite import's intermediate writes.
 			(await runner.ApplyChunkAsync(Actor, request.OperationId, 100)).Applied.Should().Be(2);
-			var classifications = new ClassificationService(factory, TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }));
+			var classifications = new ClassificationService(factory, TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }), new NullCommittedChangePublisher());
 			var applied = (await classifications.HistoryAsync(seed.Item, null, 1)).Items.Single();
 			var manual = await classifications.AssignAsync(Actor, seed.Item, new(seed.Child, seed.Revision, applied.Id, Guid.NewGuid(), "Keep manual choice after restore"));
 			(await runner.UndoChunkAsync(Actor, request.OperationId, new(seed.Revision, "Undo restored operation"), 100)).UndoConflicted.Should().Be(1);
@@ -57,12 +57,12 @@ public sealed class ClassificationHistoricalRestoreTests(PostgresFixture server)
 		var seed = await HistoricalSeedAsync();
 		var request = await HistoricalRequest(seed.Item, seed.Revision, seed.Root);
 		await Historical().SavePreviewAsync(request);
-		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		var target = new PostgresFixture(); await target.InitializeAsync();
 		try
 		{
 			var factory = new Factory(target);
-			await using (var stream = File.OpenRead(path)) { await new BackupImportService(factory, NullLogger<BackupImportService>.Instance).ImportFromSqliteAsync(stream, default); }
+			await using (var stream = File.OpenRead(path)) { await new BackupImportService(factory, NullLogger<BackupImportService>.Instance, TimeProvider.System).ImportFromSqliteAsync(stream, default); }
 			await using var db = target.CreateDbContext();
 			string original = await db.ReceiptItems.Where(x => x.Id == seed.Item).Select(x => x.Description).SingleAsync();
 			await db.ReceiptItems.Where(x => x.Id == seed.Item).ExecuteUpdateAsync(s => s.SetProperty(x => x.Description, "Changed then reverted"));

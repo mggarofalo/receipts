@@ -1,6 +1,20 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import {
+  describe,
+  it,
+  expect,
+  beforeAll,
+  afterAll,
+  beforeEach,
+  afterEach,
+  vi,
+} from "vitest";
 import {
   formatCurrency,
+  formatCurrencyWhole,
+  formatMilliunits,
+  formatTimestampDate,
+  formatDateTime,
+  formatRelativeTime,
   formatUnitPrice,
   formatDecimal,
   camelToTitle,
@@ -47,6 +61,113 @@ describe("formatCurrency", () => {
 
   it("formats large numbers with grouping", () => {
     expect(formatCurrency(1000000)).toBe("$1,000,000.00");
+  });
+
+  it("formats the requested currency", () => {
+    expect(formatCurrency(12.5, "EUR")).toBe("€12.50");
+  });
+
+  it("shows the currency code when asked", () => {
+    expect(formatCurrency(12.5, "USD", { currencyDisplay: "code" })).toBe(
+      "USD\u00a012.50",
+    );
+  });
+
+  it("honours explicit fraction digits", () => {
+    expect(
+      formatCurrency(5, "JPY", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }),
+    ).toBe("¥5.00");
+  });
+
+  it("rejects an invalid currency code", () => {
+    expect(() => formatCurrency(1, "")).toThrow(RangeError);
+  });
+});
+
+describe("formatCurrencyWhole", () => {
+  it.each([
+    [1234.56, "$1,235"],
+    [0, "$0"],
+    [-42.4, "-$42"],
+  ] as const)("formats %s as %s", (amount, display) => {
+    expect(formatCurrencyWhole(amount)).toBe(display);
+  });
+});
+
+describe("formatMilliunits", () => {
+  it.each([
+    [-11000, "-$11.00"],
+    [12340, "$12.34"],
+    [0, "$0.00"],
+    [1234567, "$1,234.57"],
+  ] as const)("formats %s milliunits as %s", (milliunits, display) => {
+    expect(formatMilliunits(milliunits)).toBe(display);
+  });
+});
+
+describe("formatTimestampDate / formatDateTime", () => {
+  const iso = "2024-01-15T18:30:00Z";
+
+  it("formatTimestampDate renders the browser-locale date", () => {
+    expect(formatTimestampDate(iso)).toBe(new Date(iso).toLocaleDateString());
+  });
+
+  it("formatDateTime renders the browser-locale date and time", () => {
+    expect(formatDateTime(iso)).toBe(new Date(iso).toLocaleString());
+  });
+
+  it("renders an em dash for empty values by default", () => {
+    expect(formatTimestampDate(null)).toBe("—");
+    expect(formatDateTime(undefined)).toBe("—");
+    expect(formatDateTime("")).toBe("—");
+  });
+
+  it("renders the caller's placeholder for empty values", () => {
+    expect(formatTimestampDate(null, "-")).toBe("-");
+    expect(formatDateTime(null, "never")).toBe("never");
+  });
+});
+
+describe("formatRelativeTime", () => {
+  const now = new Date("2024-06-01T12:00:00Z");
+  const ago = (ms: number) => new Date(now.getTime() - ms).toISOString();
+  const MINUTE = 60_000;
+  const DAY = 24 * 60 * MINUTE;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    [0, "just now"],
+    [59_999, "just now"],
+    [-5 * MINUTE, "just now"],
+    [5 * MINUTE, "5m ago"],
+    [3 * 60 * MINUTE, "3h ago"],
+    [2 * DAY, "2d ago"],
+    [400 * DAY, "400d ago"],
+  ] as const)("formats an age of %sms as %s", (ms, display) => {
+    expect(formatRelativeTime(ago(ms))).toBe(display);
+  });
+
+  it("stays relative below absoluteAfterDays", () => {
+    expect(formatRelativeTime(ago(29 * DAY), { absoluteAfterDays: 30 })).toBe(
+      "29d ago",
+    );
+  });
+
+  it("falls back to the full timestamp at absoluteAfterDays", () => {
+    const value = ago(30 * DAY);
+    expect(formatRelativeTime(value, { absoluteAfterDays: 30 })).toBe(
+      formatDateTime(value),
+    );
   });
 });
 

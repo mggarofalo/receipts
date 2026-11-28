@@ -71,7 +71,7 @@ public abstract partial class ClassificationTestBase
 		await db.SaveChangesAsync();
 		var winner = new HistoricalRaceGate(true); var loser = new HistoricalRaceGate(false);
 		var correctionService = new ClassificationService(new HistoricalRaceFactory(fixture, winner), TimeProvider.System,
-			Options.Create(new ClassificationOptions { WritesEnabled = true }));
+			Options.Create(new ClassificationOptions { WritesEnabled = true }), new NullCommittedChangePublisher());
 		var executor = new HistoricalApprovedMappingExecutor(new HistoricalRaceFactory(fixture, loser), TimeProvider.System,
 			Options.Create(new ClassificationOptions { WritesEnabled = true }));
 		var correctionTask = correctionService.AssignAsync(Actor, manualRow.ItemId,

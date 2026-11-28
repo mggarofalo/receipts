@@ -33,7 +33,7 @@ import { CardSkeleton } from "@/components/ui/card-skeleton";
 import { RequestFailure } from "@/components/RequestFailure";
 import { YnabReceiptCard } from "@/components/YnabReceiptCard";
 import { ReconcileSheet } from "@/components/ReconcileSheet";
-import { Icon, PageHead, YnabChip } from "@/components/primitives";
+import { EmptyState, Icon, PageHead, YnabChip } from "@/components/primitives";
 
 function ynabStatusLabel(status: ReceiptYnabSyncStatusValue): string {
   switch (status) {
@@ -50,7 +50,7 @@ function ynabStatusLabel(status: ReceiptYnabSyncStatusValue): string {
   }
 }
 
-function ReceiptDetail() {
+export function ReceiptDetail() {
   usePageTitle("Receipt Detail");
   const { id } = useParams<{ id: string }>();
 
@@ -225,40 +225,41 @@ function ReceiptDetail() {
       )}
 
       {isError && (
-        <div className="empty" role="alert">
-          <div className="icon-frame">
-            <Icon.AlertTriangle />
-          </div>
-          <h3>
-            {receiptNotFound
+        <EmptyState
+          role="alert"
+          icon={Icon.AlertTriangle}
+          title={
+            receiptNotFound
               ? "Receipt not found"
               : trip
                 ? "Could not refresh receipt"
-                : "Receipt unavailable"}
-          </h3>
-          <p>
-            {receiptNotFound
+                : "Receipt unavailable"
+          }
+          body={
+            receiptNotFound
               ? "No receipt matches this ID. It may have been deleted."
               : receiptStatus === 403
                 ? "You do not have permission to load this receipt."
-                : "Could not load receipt details. Please try again."}
-          </p>
-          <div className="actions">
-            {!receiptNotFound && (
-              <button
-                type="button"
-                className="btn primary"
-                disabled={isFetching}
-                onClick={() => void refetch()}
-              >
-                {isFetching ? "Retrying…" : "Retry"}
-              </button>
-            )}
-            <Link to="/receipts" className="btn primary">
-              Back to receipts
-            </Link>
-          </div>
-        </div>
+                : "Could not load receipt details. Please try again."
+          }
+          actions={
+            <>
+              {!receiptNotFound && (
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={isFetching}
+                  onClick={() => void refetch()}
+                >
+                  {isFetching ? "Retrying…" : "Retry"}
+                </button>
+              )}
+              <Link to="/receipts" className="btn primary">
+                Back to receipts
+              </Link>
+            </>
+          }
+        />
       )}
 
       {trip && !receiptNotFound && (
@@ -433,5 +434,3 @@ function ReceiptDetail() {
     </>
   );
 }
-
-export default ReceiptDetail;

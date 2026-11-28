@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { format } from "date-fns";
 import { renderWithQueryClient } from "@/test/test-utils";
 import { mockMutationResult, mockQueryResult } from "@/test/mock-hooks";
-import DuplicateDetection from "./DuplicateDetection";
+import { DuplicateDetection } from "./DuplicateDetection";
 
 const mockNavigate = vi.fn();
 vi.mock("react-router", async () => {

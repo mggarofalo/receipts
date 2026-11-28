@@ -77,7 +77,7 @@ public sealed partial class OfflinePortableBackupNormalizationTests
 		});
 		await using var db = Open(Output);
 		await db.OpenAsync();
-		Func<Task> validate = () => PortableCatalogArchive.ValidateArchiveAsync(db, CancellationToken.None);
+		Func<Task> validate = () => PortableCatalogArchive.ValidateArchiveAsync(db, TimeProvider.System.GetUtcNow(), CancellationToken.None);
 		if (corruption == "unknown-field") { await validate.Should().ThrowAsync<InvalidOperationException>(); }
 		else { await validate.Should().ThrowAsync<InvalidDataException>(); }
 	}

@@ -11,10 +11,8 @@ namespace Infrastructure.Services;
 public class ReceiptService(
 	IReceiptRepository repository,
 	ReceiptMapper mapper,
-	ICommittedChangePublisher? committedChangePublisher = null) : IReceiptService
+	ICommittedChangePublisher committedChangePublisher) : IReceiptService
 {
-	private readonly ICommittedChangePublisher _committedChangePublisher =
-		committedChangePublisher ?? new NullCommittedChangePublisher();
 
 	public async Task<List<Receipt>> CreateAsync(List<Receipt> models, CancellationToken cancellationToken)
 	{
@@ -37,13 +35,6 @@ public class ReceiptService(
 		return await repository.ExistsAsync(id, cancellationToken);
 	}
 
-	public async Task<PagedResult<Receipt>> GetAllAsync(int offset, int limit, SortParams sort, CancellationToken cancellationToken)
-	{
-		int total = await repository.GetCountAsync(cancellationToken);
-		List<ReceiptEntity> entities = await repository.GetAllAsync(offset, limit, sort, cancellationToken);
-		return new PagedResult<Receipt>([.. entities.Select(mapper.ToDomain)], total, offset, limit);
-	}
-
 	public async Task<PagedResult<Receipt>> GetDeletedAsync(int offset, int limit, SortParams sort, CancellationToken cancellationToken)
 	{
 		int total = await repository.GetDeletedCountAsync(cancellationToken);
@@ -56,11 +47,6 @@ public class ReceiptService(
 	{
 		ReceiptEntity? receiptEntity = await repository.GetByIdAsync(id, cancellationToken);
 		return receiptEntity == null ? null : mapper.ToDomain(receiptEntity);
-	}
-
-	public async Task<int> GetCountAsync(CancellationToken cancellationToken)
-	{
-		return await repository.GetCountAsync(cancellationToken);
 	}
 
 	public async Task UpdateAsync(List<Receipt> models, CancellationToken cancellationToken)
@@ -85,7 +71,7 @@ public class ReceiptService(
 	}
 
 	private Task PublishYnabSyncRecordCollectionChangeAsync(CommittedChangeType changeType)
-		=> _committedChangePublisher.PublishAsync(new CommittedEntityChange(
+		=> committedChangePublisher.PublishAsync(new CommittedEntityChange(
 			CommittedEntityType.YnabSyncRecord,
 			changeType,
 			SuppressToast: true));

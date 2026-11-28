@@ -14,7 +14,6 @@ public class EnvelopeEntityConfiguration : IEntityTypeConfiguration<EnvelopeEnti
 		builder.Property(e => e.Id).IsRequired().ValueGeneratedOnAdd();
 		builder.Property(e => e.Name).IsRequired().HasMaxLength(200);
 		builder.HasIndex(e => e.Name).IsUnique().HasFilter("\"DeletedAt\" IS NULL");
-		builder.HasQueryFilter(e => e.DeletedAt == null);
 	}
 }
 
@@ -27,7 +26,6 @@ public class OccasionEntityConfiguration : IEntityTypeConfiguration<OccasionEnti
 		builder.Property(e => e.Id).IsRequired().ValueGeneratedOnAdd();
 		builder.Property(e => e.Name).IsRequired().HasMaxLength(200);
 		builder.HasIndex(e => e.Name).IsUnique().HasFilter("\"DeletedAt\" IS NULL");
-		builder.HasQueryFilter(e => e.DeletedAt == null);
 	}
 }
 

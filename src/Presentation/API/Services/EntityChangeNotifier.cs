@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
-using System.Security.Claims;
 using API.Authentication;
 using API.Hubs;
+using Application.Models.CommittedChanges;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -33,25 +33,25 @@ public sealed class EntityChangeNotifier : IEntityChangeNotifier, IDisposable
 		_flushTimer = new Timer(static state => _ = ((EntityChangeNotifier)state!).TimerFlushAsync(), this, _flushInterval, _flushInterval);
 	}
 
-	public Task NotifyCreated(string entityType, Guid id)
+	public Task NotifyCreated(CommittedEntityType entityType, Guid id)
 	{
-		Enqueue(entityType, "created", id);
+		Enqueue(entityType, CommittedChangeType.Created, id);
 		return Task.CompletedTask;
 	}
 
-	public Task NotifyUpdated(string entityType, Guid id)
+	public Task NotifyUpdated(CommittedEntityType entityType, Guid id)
 	{
-		Enqueue(entityType, "updated", id);
+		Enqueue(entityType, CommittedChangeType.Updated, id);
 		return Task.CompletedTask;
 	}
 
-	public Task NotifyDeleted(string entityType, Guid id)
+	public Task NotifyDeleted(CommittedEntityType entityType, Guid id)
 	{
-		Enqueue(entityType, "deleted", id);
+		Enqueue(entityType, CommittedChangeType.Deleted, id);
 		return Task.CompletedTask;
 	}
 
-	public Task NotifyBulkChanged(string entityType, string changeType, IEnumerable<Guid> ids)
+	public Task NotifyBulkChanged(CommittedEntityType entityType, CommittedChangeType changeType, IEnumerable<Guid> ids)
 	{
 		foreach (Guid id in ids)
 		{
@@ -60,21 +60,21 @@ public sealed class EntityChangeNotifier : IEntityChangeNotifier, IDisposable
 		return Task.CompletedTask;
 	}
 
-	public Task NotifyAllChanged(string entityType, string changeType)
+	public Task NotifyAllChanged(CommittedEntityType entityType, CommittedChangeType changeType)
 	{
 		return NotifyAllChanged(entityType, changeType, suppressToast: false);
 	}
 
-	public Task NotifyAllChanged(string entityType, string changeType, bool suppressToast)
+	public Task NotifyAllChanged(CommittedEntityType entityType, CommittedChangeType changeType, bool suppressToast)
 	{
 		Enqueue(entityType, changeType, id: null, suppressToast);
 		return Task.CompletedTask;
 	}
 
-	private void Enqueue(string entityType, string changeType, Guid? id, bool suppressToast = false)
+	private void Enqueue(CommittedEntityType entityType, CommittedChangeType changeType, Guid? id, bool suppressToast = false)
 	{
 		var origin = CaptureOrigin();
-		var key = (entityType, changeType, origin.UserId, origin.AuthMethod, origin.ConnectionId, suppressToast);
+		var key = (EntityChangeNames.Of(entityType), EntityChangeNames.Of(changeType), origin.UserId, origin.AuthMethod, origin.ConnectionId, suppressToast);
 		_pending.AddOrUpdate(
 			key,
 			_ => new NotificationBucket(id),
@@ -93,7 +93,7 @@ public sealed class EntityChangeNotifier : IEntityChangeNotifier, IDisposable
 			return new NotificationOrigin(null, null, null);
 		}
 
-		var userId = httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier);
+		var userId = httpContext.User.FindUserId();
 		var authType = httpContext.User.Identity?.AuthenticationType;
 		var authMethod = authType == ApiKeyAuthenticationDefaults.AuthenticationScheme
 			? "apikey"

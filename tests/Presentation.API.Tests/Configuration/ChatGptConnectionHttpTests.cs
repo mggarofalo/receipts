@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using System.Text.Json;
 using API.Configuration;
 using API.Controllers;
 using Application.NormalizationAi;
@@ -98,6 +99,32 @@ public class ChatGptConnectionHttpTests
 		using var response = await client.PostAsync(Root + "disconnect", null);
 		((int)response.StatusCode).Should().Be(expectedStatus); response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
 		(await response.Content.ReadAsStringAsync()).Should().NotContain(code);
+	}
+
+	// Deliberate override: rejections are rewritten to fixed text and never echo provider codes or extensions.
+	[Theory]
+	[InlineData(400, 400, "Confirm that you own and authorize use of the ChatGPT plan for this deployment.", null)]
+	[InlineData(403, 403, "Only the designated ChatGPT connection owner can manage sign-in.", "owner_required")]
+	[InlineData(409, 409, "Another connection operation is in progress.", null)]
+	[InlineData(404, 503, "ChatGPT is unavailable. Check the server connection and try again.", "unavailable")]
+	public async Task NormalizationRejectionsAreRewrittenWithoutDiagnostics(int thrown, int status, string detail, string? code)
+	{
+		var ceremony = new Mock<IChatGptDeviceSignIn>(MockBehavior.Strict);
+		ceremony.Setup(x => x.DisconnectAsync("owner", It.IsAny<CancellationToken>()))
+			.ThrowsAsync(new NormalizationAiException(thrown, "PRIVATE-CODE", "PRIVATE", new Dictionary<string, object?> { ["privateCount"] = 3 }));
+		await using var app = await Start(ceremony); using var client = app.GetTestClient(); client.DefaultRequestHeaders.Add("Test-Role", "Admin");
+		using var response = await client.PostAsync(Root + "disconnect", null);
+		((int)response.StatusCode).Should().Be(status);
+		response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
+		string raw = await response.Content.ReadAsStringAsync();
+		raw.Should().NotContain("PRIVATE").And.NotContain("privateCount");
+		using var json = JsonDocument.Parse(raw);
+		json.RootElement.GetProperty("detail").GetString().Should().Be(detail);
+		json.RootElement.TryGetProperty("code", out var wireCode).Should().Be(code is not null);
+		if (code is not null)
+		{
+			wireCode.GetString().Should().Be(code);
+		}
 	}
 
 	[Fact]

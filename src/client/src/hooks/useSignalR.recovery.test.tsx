@@ -373,7 +373,7 @@ describe("one refresh owner for HTTP and realtime", () => {
     const tokenWait = Promise.resolve(sdk.connections[0].options.accessTokenFactory());
     // Observe rejection before disposal so the test never leaks a rejected waiter.
     const cancelled = tokenWait.then((value) => ({ value, error: null }), (error: unknown) => ({ value: null, error }));
-    const request = api.default.GET("/api/accounts");
+    const request = api.client.GET("/api/accounts");
     try {
       await waitFor(() => expect(refreshRequests).toBe(1));
       await waitFor(() => expect(businessCalls).toBe(1));

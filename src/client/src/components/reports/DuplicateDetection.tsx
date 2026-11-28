@@ -129,7 +129,7 @@ function parseDuplicateDetectionParams(
   };
 }
 
-export default function DuplicateDetection() {
+export function DuplicateDetection() {
   const navigate = useNavigate();
   const [urlParams, updateParams] = useReportSearchParams(
     parseDuplicateDetectionParams,

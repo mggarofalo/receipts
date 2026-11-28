@@ -1,20 +1,49 @@
 import { format as formatDateFns, parse, isValid } from "date-fns";
 
-export function formatCurrency(amount: number, currency = "USD"): string {
+/** The Intl knobs callers may vary; locale and style stay fixed. */
+export type CurrencyFormatOptions = Pick<
+  Intl.NumberFormatOptions,
+  "currencyDisplay" | "minimumFractionDigits" | "maximumFractionDigits"
+>;
+
+/**
+ * The one money formatter: always "en-US", so every page groups and signs
+ * amounts the same way regardless of the browser locale.
+ */
+export function formatCurrency(
+  amount: number,
+  currency = "USD",
+  options?: CurrencyFormatOptions,
+): string {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency,
+    ...options,
   }).format(amount);
+}
+
+/** Whole-dollar USD, e.g. "$1,235", for chart axes and summaries. */
+export function formatCurrencyWhole(amount: number): string {
+  return formatCurrency(amount, "USD", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  });
 }
 
 /** Format a unit price without hiding supported sub-cent precision. */
 export function formatUnitPrice(amount: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
+  return formatCurrency(amount, "USD", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 4,
-  }).format(amount);
+  });
+}
+
+/**
+ * Format a YNAB amount. YNAB stores signed milliunits (negative for
+ * outflows), so -11000 renders as "-$11.00".
+ */
+export function formatMilliunits(milliunits: number, currency = "USD"): string {
+  return formatCurrency(milliunits / 1000, currency);
 }
 
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -84,6 +113,48 @@ export function isFutureDate(value: string | null | undefined): boolean {
     parsed.getDate(),
   ).getTime();
   return valueStart > todayStart;
+}
+
+/**
+ * Browser-locale date of a full timestamp (e.g. "1/15/2024"). Unlike
+ * {@link formatDate}, which is for the API's date-only strings, this reads an
+ * instant. Empty values render as `placeholder`.
+ */
+export function formatTimestampDate(
+  value: string | null | undefined,
+  placeholder = "—",
+): string {
+  return value ? new Date(value).toLocaleDateString() : placeholder;
+}
+
+/** Browser-locale date and time of a full timestamp. */
+export function formatDateTime(
+  value: string | null | undefined,
+  placeholder = "—",
+): string {
+  return value ? new Date(value).toLocaleString() : placeholder;
+}
+
+/**
+ * Compact age of a timestamp: "just now", "5m ago", "3h ago", "2d ago".
+ * With `absoluteAfterDays`, ages of that many days or more show
+ * {@link formatDateTime} instead.
+ */
+export function formatRelativeTime(
+  value: string,
+  { absoluteAfterDays }: { absoluteAfterDays?: number } = {},
+): string {
+  const diffMs = Date.now() - new Date(value).getTime();
+  const diffMin = Math.floor(diffMs / 60000);
+  if (diffMin < 1) return "just now";
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHrs = Math.floor(diffMs / 3600000);
+  if (diffHrs < 24) return `${diffHrs}h ago`;
+  const diffDays = Math.floor(diffMs / 86400000);
+  if (absoluteAfterDays === undefined || diffDays < absoluteAfterDays) {
+    return `${diffDays}d ago`;
+  }
+  return formatDateTime(value);
 }
 
 export function formatDecimal(value: number, decimals = 2): string {

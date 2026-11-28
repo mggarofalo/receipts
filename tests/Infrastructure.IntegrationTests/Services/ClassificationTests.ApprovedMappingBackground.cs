@@ -17,7 +17,7 @@ namespace Infrastructure.IntegrationTests.Services;
 public abstract partial class ClassificationTestBase
 {
 	internal ApprovedMappingBackgroundWorker MappingWorker(bool enabled = true) => new(new Factory(fixture), TimeProvider.System,
-		Options.Create(new ClassificationOptions { WritesEnabled = enabled }), NullLogger<ApprovedMappingBackgroundWorker>.Instance);
+		Options.Create(new ClassificationOptions { WritesEnabled = enabled }), NullLogger<ApprovedMappingBackgroundWorker>.Instance, new NullCommittedChangePublisher());
 
 	internal sealed class MappingPassFailure(string failure) : DbCommandInterceptor
 	{
@@ -62,7 +62,7 @@ public abstract partial class ClassificationTestBase
 			new(source, NormalizationCatalogPolicy.Hash(source), null, captured.Request.TaxonomyRevisionId,
 				captured.Category, Guid.NewGuid(), "Approve second source"));
 		using var worker = new ApprovedMappingBackgroundWorker(new MappingFailureFactory(fixture, new(failure)), TimeProvider.System,
-			Options.Create(new ClassificationOptions { WritesEnabled = true }), NullLogger<ApprovedMappingBackgroundWorker>.Instance);
+			Options.Create(new ClassificationOptions { WritesEnabled = true }), NullLogger<ApprovedMappingBackgroundWorker>.Instance, new NullCommittedChangePublisher());
 		if (failure == "none") { await worker.RunOnceAsync(); }
 		else if (failure == "failure") { await Assert.ThrowsAsync<InvalidOperationException>(() => worker.RunOnceAsync()); }
 		else { await Assert.ThrowsAsync<OperationCanceledException>(() => worker.RunOnceAsync()); }

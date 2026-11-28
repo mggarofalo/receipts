@@ -8,10 +8,10 @@ import {
 } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { renderWithQueryClient } from "@/test/test-utils";
-import mockClient, { resetMockClient } from "@/test/mock-api-client";
+import { mockClient, resetMockClient } from "@/test/mock-api-client";
 import type { components } from "@/generated/api";
-import Taxonomy from "./Taxonomy";
-vi.mock("@/lib/api-client", () => ({ default: mockClient }));
+import { Taxonomy } from "./Taxonomy";
+vi.mock("@/lib/api-client", () => ({ client: mockClient }));
 const permissions = vi.hoisted(() => ({ admin: true }));
 vi.mock("@/hooks/usePermission", () => ({
   usePermission: () => ({ isAdmin: () => permissions.admin }),
@@ -40,6 +40,13 @@ const success = (data: Revision) => ({
   error: undefined,
   response: new Response(null, { status: 200 }),
 });
+// A committed change refreshes the current tree, so the server must serve it afterwards.
+function commit(saved: Revision) {
+  mockClient.POST.mockImplementationOnce(async () => {
+    mockClient.GET.mockResolvedValue(success(saved));
+    return success(saved);
+  });
+}
 const failure = (status: number, detail: string) => ({
   data: undefined,
   error: { status, detail },
@@ -110,10 +117,13 @@ describe("Category tree", () => {
     mockClient.GET.mockResolvedValue(success({ ...revision, nodes }));
     renderWithQueryClient(<Taxonomy />);
     await screen.findByRole("tree");
-    await userEvent.type(
+    // Path length is under test, not typing: one paste filters the 80-deep
+    // tree once instead of once per keystroke.
+    const user = userEvent.setup({ delay: null });
+    await user.click(
       screen.getByRole("textbox", { name: "Search category paths" }),
-      "Level79",
     );
+    await user.paste("Level79");
     expect(
       screen.getByRole("treeitem", {
         name: nodes.map((n) => n.name).join(" / "),
@@ -314,6 +324,8 @@ describe("Category tree", () => {
           node.id === "food" ? { ...node, name: "Groceries" } : node,
         ),
       };
+      // The committed change refreshes the current tree; the server now serves it.
+      mockClient.GET.mockResolvedValue(success(saved));
       await act(async () => finishSave(success(saved)));
       await waitFor(() =>
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
@@ -477,15 +489,13 @@ describe("Category tree", () => {
     },
   );
   it("returns focus to the renamed row after saving", async () => {
-    mockClient.POST.mockResolvedValueOnce(
-      success({
-        ...revision,
-        id: "rev-2",
-        nodes: revision.nodes.map((node) =>
-          node.id === "food" ? { ...node, name: "Groceries" } : node,
-        ),
-      }),
-    );
+    commit({
+      ...revision,
+      id: "rev-2",
+      nodes: revision.nodes.map((node) =>
+        node.id === "food" ? { ...node, name: "Groceries" } : node,
+      ),
+    });
     await renderTree();
     const d = await open("Rename", "Food");
     await userEvent.clear(d.getByLabelText("Name"));
@@ -500,17 +510,15 @@ describe("Category tree", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
   it("focuses New category when an archived subtree removes the opener", async () => {
-    mockClient.POST.mockResolvedValueOnce(
-      success({
-        ...revision,
-        id: "rev-2",
-        nodes: revision.nodes.map((node) =>
-          ["food", "dairy", "milk"].includes(node.id)
-            ? { ...node, archived: true }
-            : node,
-        ),
-      }),
-    );
+    commit({
+      ...revision,
+      id: "rev-2",
+      nodes: revision.nodes.map((node) =>
+        ["food", "dairy", "milk"].includes(node.id)
+          ? { ...node, archived: true }
+          : node,
+      ),
+    });
     await renderTree();
     const d = await open("Archive", "Food");
     await userEvent.type(d.getByLabelText("Reason"), "Retire");
@@ -529,7 +537,7 @@ describe("Category tree", () => {
   });
 });
 
-it("invalidates current dashboard hierarchy after a committed tree edit and retains recorded buckets", async () => {
+it("invalidates current-hierarchy projections after a committed tree edit and retains recorded buckets", async () => {
   let cache: QueryClient;
   function Seed() {
     const queryClient = useQueryClient();
@@ -544,6 +552,13 @@ it("invalidates current dashboard hierarchy after a committed tree edit and reta
       );
       queryClient.setQueryData(
         ["dashboard", "spending-by-category", "asClassified"],
+        { items: [] },
+      );
+      queryClient.setQueryDefaults(["reports", "category-trends"], {
+        gcTime: Infinity,
+      });
+      queryClient.setQueryData(
+        ["reports", "category-trends", { categoryView: "currentHierarchy" }],
         { items: [] },
       );
     }, [queryClient]);
@@ -575,6 +590,14 @@ it("invalidates current dashboard hierarchy after a committed tree edit and reta
     cache!.getQueryState(["dashboard", "spending-by-category", "asClassified"])
       ?.isInvalidated,
   ).toBe(false);
+  // The shared taxonomy policy also refreshes the current-hierarchy trend report.
+  expect(
+    cache!.getQueryState([
+      "reports",
+      "category-trends",
+      { categoryView: "currentHierarchy" },
+    ])?.isInvalidated,
+  ).toBe(true);
 });
 
 describe("Suggestions navigation", () => {

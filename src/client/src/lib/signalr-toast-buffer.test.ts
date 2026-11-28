@@ -7,13 +7,13 @@ vi.mock("sonner", () => ({
 import { toast } from "sonner";
 import {
   bufferToast,
-  _resetForTesting,
+  clearBufferedToasts,
   _flushForTesting,
 } from "./signalr-toast-buffer";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  _resetForTesting();
+  clearBufferedToasts();
   vi.useFakeTimers();
 });
 
@@ -93,10 +93,10 @@ describe("signalr-toast-buffer", () => {
     expect(toast.info).toHaveBeenCalledTimes(1);
   });
 
-  it("_resetForTesting clears without flushing", () => {
+  it("clearBufferedToasts clears without flushing", () => {
     bufferToast("receipt", "created", 1);
     bufferToast("account", "updated", 1);
-    _resetForTesting();
+    clearBufferedToasts();
     _flushForTesting();
 
     expect(toast.info).not.toHaveBeenCalled();

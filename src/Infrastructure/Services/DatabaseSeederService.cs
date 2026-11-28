@@ -17,6 +17,7 @@ public static class DatabaseSeederService
 		using IServiceScope scope = services.CreateScope();
 		ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
 		ILogger logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(DatabaseSeederService));
+		TimeProvider timeProvider = scope.ServiceProvider.GetRequiredService<TimeProvider>();
 
 		if (await dbContext.SeedHistory.AnyAsync(s => s.SeedId == RolesAndAdminSeedId))
 		{
@@ -66,7 +67,7 @@ public static class DatabaseSeederService
 				FirstName = configuration[ConfigurationVariables.AdminSeedFirstName],
 				LastName = configuration[ConfigurationVariables.AdminSeedLastName],
 				MustResetPassword = true,
-				CreatedAt = DateTimeOffset.UtcNow,
+				CreatedAt = timeProvider.GetUtcNow(),
 			};
 
 			IdentityResult result = await userManager.CreateAsync(adminUser, adminPassword);
@@ -120,7 +121,7 @@ public static class DatabaseSeederService
 		dbContext.SeedHistory.Add(new SeedHistoryEntry
 		{
 			SeedId = RolesAndAdminSeedId,
-			AppliedAt = DateTimeOffset.UtcNow,
+			AppliedAt = timeProvider.GetUtcNow(),
 		});
 		await dbContext.SaveChangesAsync();
 

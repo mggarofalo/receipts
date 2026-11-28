@@ -44,7 +44,7 @@ public class ReceiptCascadeConcurrencyTests(PostgresFixture fixture) : IClassFix
 		await gate.Ready.Task.WaitAsync(timeout.Token);
 		Factory createFactory = new(fixture.CreateOptions());
 		TransactionService service = new(new TransactionRepository(createFactory), new TransactionMapper(), new AccountMapper(),
-			createFactory, new ReceiptMapper(), new ReceiptItemMapper(), new AdjustmentMapper());
+			createFactory, new ReceiptMapper(), new ReceiptItemMapper(), new AdjustmentMapper(), new NullCommittedChangePublisher());
 		Transaction payment = new(Guid.NewGuid(), card.Id, new Money(10m), receipt.Date) { AccountId = account.Id };
 		using CancellationTokenSource createCancellation = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
 		Task<List<Transaction>> create = new CreateTransactionCommandHandler(service).Handle(new([payment], receipt.Id), createCancellation.Token).AsTask();
@@ -100,7 +100,7 @@ public class ReceiptCascadeConcurrencyTests(PostgresFixture fixture) : IClassFix
 		PaymentSaveGate gate = new();
 		Factory createFactory = new(new DbContextOptionsBuilder<ApplicationDbContext>(fixture.CreateOptions()).AddInterceptors(gate).Options);
 		TransactionService service = new(new TransactionRepository(createFactory), new TransactionMapper(), new AccountMapper(),
-			createFactory, new ReceiptMapper(), new ReceiptItemMapper(), new AdjustmentMapper());
+			createFactory, new ReceiptMapper(), new ReceiptItemMapper(), new AdjustmentMapper(), new NullCommittedChangePublisher());
 		Transaction payment = new(Guid.NewGuid(), card.Id, new Money(10m), receipt.Date) { AccountId = account.Id };
 		Task<List<Transaction>> create = new CreateTransactionCommandHandler(service).Handle(new([payment], receipt.Id), timeout.Token).AsTask();
 		await gate.Ready.Task.WaitAsync(timeout.Token);
@@ -147,7 +147,7 @@ public class ReceiptCascadeConcurrencyTests(PostgresFixture fixture) : IClassFix
 		await new ReceiptRepository(factory).DeleteAsync([receipt.Id], CancellationToken.None);
 
 		TransactionService service = new(new TransactionRepository(factory), new TransactionMapper(), new AccountMapper(),
-			factory, new ReceiptMapper(), new ReceiptItemMapper(), new AdjustmentMapper());
+			factory, new ReceiptMapper(), new ReceiptItemMapper(), new AdjustmentMapper(), new NullCommittedChangePublisher());
 		Func<Task> restore = () => service.RestoreAsync(payment.Id, CancellationToken.None);
 		await restore.Should().ThrowAsync<Application.Exceptions.ConcurrencyConflictException>();
 		await using ApplicationDbContext read = fixture.CreateDbContext();

@@ -11,6 +11,7 @@ using Application.Commands.Receipt.Update;
 using Application.Envelopes;
 using Application.Exceptions;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Application.Queries.Core.Receipt;
 using Asp.Versioning;
 using Domain.Core;
@@ -69,24 +70,9 @@ public class ReceiptsController(
 	[EndpointSummary("Get all receipts")]
 	public async Task<Results<Ok<ReceiptListResponse>, BadRequestProblem>> GetAllReceipts([FromQuery] int offset = 0, [FromQuery] int limit = 50, [FromQuery] string? sortBy = null, [FromQuery] string? sortDirection = null, [FromQuery] Guid? accountId = null, [FromQuery] Guid? cardId = null, [FromQuery] string? q = null, [FromQuery] string? location = null, CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.Receipt) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be >= 0");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.Receipt.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.Receipt)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		string? normalizedQ = string.IsNullOrWhiteSpace(q) ? null : q.Trim();
@@ -131,9 +117,9 @@ public class ReceiptsController(
 	[EndpointDescription("Returns distinct location strings from existing receipts, ordered by usage frequency (most-used first). Supports optional prefix filtering.")]
 	public async Task<Results<Ok<LocationSuggestionsResponse>, BadRequestProblem>> GetLocations([FromQuery] string? q = null, [FromQuery] int limit = 20, CancellationToken cancellationToken = default)
 	{
-		if (limit <= 0 || limit > 100)
+		if (PageRequest.ValidateLimit(limit, 100) is { } problem)
 		{
-			return ApiProblem.BadRequest("limit must be between 1 and 100");
+			return problem;
 		}
 
 		GetDistinctLocationsQuery query = new(q, limit);
@@ -152,24 +138,9 @@ public class ReceiptsController(
 	[EndpointDescription("Returns all receipts that have been soft-deleted.")]
 	public async Task<Results<Ok<ReceiptListResponse>, BadRequestProblem>> GetDeletedReceipts([FromQuery] int offset = 0, [FromQuery] int limit = 50, [FromQuery] string? sortBy = null, [FromQuery] string? sortDirection = null, CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.Receipt) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be >= 0");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.Receipt.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.Receipt)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -206,7 +177,7 @@ public class ReceiptsController(
 		CreateReceiptCommand command = new([mapper.ToDomain(model)]);
 		List<Receipt> receipts = await mediator.Send(command, cancellationToken);
 		ReceiptResponse response = mapper.ToResponse(receipts[0]);
-		await notifier.NotifyCreated("receipt", receipts[0].Id);
+		await notifier.NotifyCreated(CommittedEntityType.Receipt, receipts[0].Id);
 		return TypedResults.Ok(response);
 	}
 
@@ -218,11 +189,6 @@ public class ReceiptsController(
 	[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
 	public async Task<Results<Ok<CompleteReceiptResponse>, BadRequestProblem, ForbiddenProblem, ConflictProblem>> CreateCompleteReceipt([FromBody] CreateCompleteReceiptRequest model, CancellationToken cancellationToken = default)
 	{
-		HttpContext?.Response.OnStarting(() =>
-		{
-			if (Response.StatusCode is 400 or 403 or 409) { Response.ContentType = "application/problem+json"; }
-			return Task.CompletedTask;
-		});
 		Receipt receipt = mapper.ToDomain(model.Receipt);
 
 		List<Transaction> transactions = [.. model.Transactions.Select(m =>
@@ -245,7 +211,7 @@ public class ReceiptsController(
 			Adjustments = [.. result.Adjustments.Select(adjustmentMapper.ToResponse)],
 		};
 
-		await notifier.NotifyCreated("receipt", result.Receipt.Id);
+		await notifier.NotifyCreated(CommittedEntityType.Receipt, result.Receipt.Id);
 		return TypedResults.Ok(response);
 	}
 
@@ -256,7 +222,7 @@ public class ReceiptsController(
 		CreateReceiptCommand command = new([.. models.Select(mapper.ToDomain)]);
 		List<Receipt> receipts = await mediator.Send(command, cancellationToken);
 		List<ReceiptResponse> responses = receipts.Select(mapper.ToResponse).ToList();
-		await notifier.NotifyBulkChanged("receipt", "created", receipts.Select(r => r.Id));
+		await notifier.NotifyBulkChanged(CommittedEntityType.Receipt, CommittedChangeType.Created, receipts.Select(r => r.Id));
 		return TypedResults.Ok(responses);
 	}
 
@@ -275,7 +241,7 @@ public class ReceiptsController(
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyUpdated("receipt", id);
+		await notifier.NotifyUpdated(CommittedEntityType.Receipt, id);
 		return TypedResults.NoContent();
 	}
 
@@ -292,7 +258,7 @@ public class ReceiptsController(
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyBulkChanged("receipt", "updated", models.Select(m => m.Id));
+		await notifier.NotifyBulkChanged(CommittedEntityType.Receipt, CommittedChangeType.Updated, models.Select(m => m.Id));
 		return TypedResults.NoContent();
 	}
 
@@ -318,7 +284,7 @@ public class ReceiptsController(
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyBulkChanged("receipt", "deleted", ids);
+		await notifier.NotifyBulkChanged(CommittedEntityType.Receipt, CommittedChangeType.Deleted, ids);
 		return TypedResults.NoContent();
 	}
 
@@ -344,7 +310,7 @@ public class ReceiptsController(
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyUpdated("receipt", id);
+		await notifier.NotifyUpdated(CommittedEntityType.Receipt, id);
 		return TypedResults.NoContent();
 	}
 
@@ -363,10 +329,10 @@ public class ReceiptsController(
 		}
 		catch (EnvelopeException ex) when (ex.Status == StatusCodes.Status400BadRequest)
 		{
-			return ApiProblem.BadRequest(ex.Message);
+			return ApiProblem.BadRequest(ex);
 		}
 
-		await notifier.NotifyUpdated("receipt", id);
+		await notifier.NotifyUpdated(CommittedEntityType.Receipt, id);
 		return TypedResults.NoContent();
 	}
 }

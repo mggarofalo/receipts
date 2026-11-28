@@ -18,21 +18,9 @@ public class YnabSyncRecordService(
 	private static readonly TimeSpan ClaimLease = TimeSpan.FromMinutes(2);
 	private static readonly JsonSerializerOptions PayloadJsonOptions = new(JsonSerializerDefaults.Web);
 
-	public YnabSyncRecordService(
-		IYnabSyncRecordRepository repository,
-		ICommittedChangePublisher committedChangePublisher)
-		: this(repository, committedChangePublisher, TimeProvider.System)
-	{
-	}
-
-	public YnabSyncRecordService(IYnabSyncRecordRepository repository)
-		: this(repository, new NullCommittedChangePublisher(), TimeProvider.System)
-	{
-	}
-
 	public async Task<YnabSyncRecordDto> CreateAsync(Guid localTransactionId, string ynabBudgetId, YnabSyncType syncType, CancellationToken cancellationToken)
 	{
-		DateTimeOffset now = DateTimeOffset.UtcNow;
+		DateTimeOffset now = timeProvider.GetUtcNow();
 		YnabSyncRecordEntity entity = new()
 		{
 			LocalTransactionId = localTransactionId,
@@ -216,11 +204,11 @@ public class YnabSyncRecordService(
 		entity.SyncStatus = status;
 		entity.YnabTransactionId = ynabTransactionId ?? entity.YnabTransactionId;
 		entity.LastError = lastError;
-		entity.UpdatedAt = DateTimeOffset.UtcNow;
+		entity.UpdatedAt = timeProvider.GetUtcNow();
 
 		if (status == YnabSyncStatus.Synced)
 		{
-			entity.SyncedAtUtc = DateTimeOffset.UtcNow;
+			entity.SyncedAtUtc = timeProvider.GetUtcNow();
 		}
 
 		if (await repository.UpdateAsync(entity, cancellationToken))

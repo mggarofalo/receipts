@@ -42,7 +42,7 @@ public sealed partial class PortableTaxonomyArchiveTests
 			source.ReceiptItems.Add(new ReceiptItemEntity { Id = itemId, ReceiptId = receiptId, Description = "Original", Category = "Archived", DeletedAt = deleted, CascadeDeletedByParentId = receiptId });
 			await source.SaveChangesAsync();
 		}
-		string path = await new BackupService(factory, NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(factory, NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
 			await using var sqlite = new SqliteConnection($"Data Source={path};Pooling=False");
@@ -77,7 +77,7 @@ public sealed partial class PortableTaxonomyArchiveTests
 			await evidence.DisposeAsync();
 			await sqlite.CloseAsync();
 			await using var input = File.OpenRead(path);
-			var importer = new BackupImportService(new NeverFactory(), NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(new NeverFactory(), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			Func<Task> restore = () => importer.ImportFromSqliteAsync(input, CancellationToken.None);
 			await restore.Should().ThrowAsync<InvalidOperationException>().WithMessage("*key differs*");
 		}

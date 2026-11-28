@@ -133,7 +133,7 @@ public sealed class ClassificationHistoricalConcurrencyTests(PostgresFixture ser
 		var loser = new HistoricalRaceGate(false);
 		var historical = Historical(new HistoricalRaceFactory(fixture, manualFirst ? loser : winner));
 		var manual = new ClassificationService(new HistoricalRaceFactory(fixture, manualFirst ? winner : loser),
-			TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }));
+			TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }), new NullCommittedChangePublisher());
 		var command = new ClassificationCommand(seed.Child, seed.Revision, applied.Id, Guid.NewGuid(), "Concurrent manual choice");
 		var undo = new HistoricalUndoCommand(seed.Revision, "Conditional concurrent undo");
 		Task<PurchaseClassification>? edit = null;

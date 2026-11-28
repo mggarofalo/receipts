@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using API.Authentication;
 using Application.Interfaces.Services;
 using Application.Models;
 using Asp.Versioning;
@@ -23,30 +23,20 @@ public class AuthAuditController(IAuthAuditService authAuditService) : Controlle
 		[FromQuery] string? sortDirection = null,
 		CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.ValidateWindow(offset, limit, offsetWording: PageRequest.OffsetWording.NonNegative) is { } windowProblem)
 		{
-			return ApiProblem.BadRequest("offset must be non-negative");
+			return windowProblem;
 		}
 
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		string? userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+		string? userId = User.FindUserId();
 		if (userId is null)
 		{
 			return TypedResults.Unauthorized();
 		}
 
-		if (sortBy is not null && !SortableColumns.AuthAudit.Contains(sortBy))
+		if (PageRequest.ValidateSort(sortBy, sortDirection, SortableColumns.AuthAudit) is { } sortProblem)
 		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.AuthAudit)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return sortProblem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -55,7 +45,7 @@ public class AuthAuditController(IAuthAuditService authAuditService) : Controlle
 	}
 
 	[HttpGet("recent")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	public async Task<Results<Ok<GeneratedDtos.AuthAuditListResponse>, BadRequestProblem>> GetRecent(
 		[FromQuery] int offset = 0,
 		[FromQuery] int limit = 50,
@@ -63,24 +53,9 @@ public class AuthAuditController(IAuthAuditService authAuditService) : Controlle
 		[FromQuery] string? sortDirection = null,
 		CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.AuthAudit, offsetWording: PageRequest.OffsetWording.NonNegative) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be non-negative");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.AuthAudit.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.AuthAudit)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -89,7 +64,7 @@ public class AuthAuditController(IAuthAuditService authAuditService) : Controlle
 	}
 
 	[HttpGet("failed")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	public async Task<Results<Ok<GeneratedDtos.AuthAuditListResponse>, BadRequestProblem>> GetFailed(
 		[FromQuery] int offset = 0,
 		[FromQuery] int limit = 50,
@@ -97,24 +72,9 @@ public class AuthAuditController(IAuthAuditService authAuditService) : Controlle
 		[FromQuery] string? sortDirection = null,
 		CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.AuthAudit, offsetWording: PageRequest.OffsetWording.NonNegative) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be non-negative");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.AuthAudit.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.AuthAudit)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);

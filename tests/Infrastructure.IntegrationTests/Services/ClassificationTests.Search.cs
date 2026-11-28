@@ -37,16 +37,16 @@ public sealed class ClassificationSearchTests(PostgresFixture server) : Classifi
 		}
 
 		ReceiptItemRepository repository = new(new Factory(fixture));
-		(await repository.GetCountAsync(leafName, default)).Should().Be(2);
-		(await repository.GetAllAsync(0, 1, SortParams.Default, leafName, default))
+		(await repository.GetCountAsync(leafName, normalizedDescriptionId: null, default)).Should().Be(2);
+		(await repository.GetAllAsync(0, 1, SortParams.Default, leafName, normalizedDescriptionId: null, default))
 			.Should().ContainSingle();
-		(await repository.GetAllAsync(1, 1, SortParams.Default, leafName, default))
+		(await repository.GetAllAsync(1, 1, SortParams.Default, leafName, normalizedDescriptionId: null, default))
 			.Should().ContainSingle();
-		(await repository.GetAllAsync(0, 20, SortParams.Default, staleLegacy, default))
+		(await repository.GetAllAsync(0, 20, SortParams.Default, staleLegacy, normalizedDescriptionId: null, default))
 			.Should().BeEmpty();
 
 		string firstRootName = revision.Nodes.Single(node => node.Id == first.Root).Name;
-		(await repository.GetAllAsync(0, 20, SortParams.Default, firstRootName, default))
+		(await repository.GetAllAsync(0, 20, SortParams.Default, firstRootName, normalizedDescriptionId: null, default))
 			.Select(x => x.Id).Should().Contain(first.Item).And.NotContain(second.Item);
 
 		TaxonomyRevision renamed = await Tree().ChangeAsync(Actor, new(revision.Id,
@@ -56,14 +56,14 @@ public sealed class ClassificationSearchTests(PostgresFixture server) : Classifi
 			[new TaxonomyEdit("move", firstLeaf, second.Child)]));
 		await Tree().ChangeAsync(Actor, new(moved.Id, Guid.NewGuid(), "Archive moved leaf",
 			[new TaxonomyEdit("archive", firstLeaf)]));
-		(await repository.GetCountAsync(leafName, default)).Should().Be(2);
+		(await repository.GetCountAsync(leafName, normalizedDescriptionId: null, default)).Should().Be(2);
 
 		await Service().AssignAsync(Actor, first.Item,
 			new(null, (await Tree().ReadAsync(null))!.Id, firstAssignment.Id,
 				Guid.NewGuid(), "Manual clear"));
-		(await repository.GetAllAsync(0, 20, SortParams.Default, leafName, default))
+		(await repository.GetAllAsync(0, 20, SortParams.Default, leafName, normalizedDescriptionId: null, default))
 			.Select(x => x.Id).Should().Equal(second.Item);
-		(await repository.GetAllAsync(0, 20, SortParams.Default, staleLegacy, default))
+		(await repository.GetAllAsync(0, 20, SortParams.Default, staleLegacy, normalizedDescriptionId: null, default))
 			.Should().BeEmpty();
 	}
 
@@ -92,14 +92,14 @@ public sealed class ClassificationSearchTests(PostgresFixture server) : Classifi
 		{
 			ReceiptItemRepository repository = new(new Factory(fixture));
 			// No current assignment: the legacy label is never searched.
-			(await repository.GetAllAsync(0, 20, SortParams.Default, label, default))
+			(await repository.GetAllAsync(0, 20, SortParams.Default, label, normalizedDescriptionId: null, default))
 					.Should().BeEmpty();
-			(await repository.GetCountAsync(label, default)).Should().Be(0);
-			(await repository.GetAllAsync(0, 20, SortParams.Default, label + "-sub", default))
+			(await repository.GetCountAsync(label, normalizedDescriptionId: null, default)).Should().Be(0);
+			(await repository.GetAllAsync(0, 20, SortParams.Default, label + "-sub", normalizedDescriptionId: null, default))
 					.Should().BeEmpty();
-			(await repository.GetAllAsync(0, 20, SortParams.Default, description, default))
+			(await repository.GetAllAsync(0, 20, SortParams.Default, description, normalizedDescriptionId: null, default))
 					.Select(x => x.Id).Should().Equal(legacyItemId);
-			(await repository.GetAllAsync(0, 20, SortParams.Default, "Wild%X", default))
+			(await repository.GetAllAsync(0, 20, SortParams.Default, "Wild%X", normalizedDescriptionId: null, default))
 					.Should().BeEmpty();
 		}
 		finally

@@ -23,8 +23,6 @@ public class SubcategoryEntityConfiguration : IEntityTypeConfiguration<Subcatego
 		builder.Navigation(e => e.Category)
 			.AutoInclude();
 
-		builder.HasQueryFilter(e => e.DeletedAt == null);
-
 		Guid groceries = new("83a7f4ea-f771-40b3-850f-35b90a3bd05e");
 		Guid dining = new("e37ce004-56ea-4a33-8983-55a9552d05be");
 		Guid transportation = new("3a131ca1-3300-4cde-b7ee-24704934feea");

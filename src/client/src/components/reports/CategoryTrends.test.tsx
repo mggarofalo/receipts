@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { renderWithQueryClient } from "@/test/test-utils";
 import { useNavigate, useLocation } from "react-router";
 import { mockQueryResult } from "@/test/mock-hooks";
-import CategoryTrends from "./CategoryTrends";
+import { CategoryTrends } from "./CategoryTrends";
 
 const { exportCsv } = vi.hoisted(() => ({ exportCsv: vi.fn() }));
 vi.mock("@/hooks/useCsvExport", () => ({

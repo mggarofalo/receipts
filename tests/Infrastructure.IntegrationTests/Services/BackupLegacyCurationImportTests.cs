@@ -85,7 +85,7 @@ public class BackupLegacyCurationImportTests(PostgresFixture server) : IClassFix
 				Execute(sqlite, "INSERT INTO source_revision_archive VALUES('ReceiptItems',$id,$revision)", ("$id", item.ToString()), ("$revision", itemRevision.ToString()));
 			}
 			await using var stream = File.OpenRead(path);
-			await new BackupImportService(new Factory(options), NullLogger<BackupImportService>.Instance).ImportFromSqliteAsync(stream, CancellationToken.None);
+			await new BackupImportService(new Factory(options), NullLogger<BackupImportService>.Instance, TimeProvider.System).ImportFromSqliteAsync(stream, CancellationToken.None);
 			await using var read = new ApplicationDbContext(options);
 			var restored = await read.ReceiptItems.SingleAsync();
 			restored.Description.Should().Be(description); restored.Quantity.Should().Be(2);

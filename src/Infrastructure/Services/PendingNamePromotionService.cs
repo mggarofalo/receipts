@@ -17,7 +17,8 @@ namespace Infrastructure.Services;
 /// </summary>
 public sealed class PendingNamePromotionService(
 	IDbContextFactory<ApplicationDbContext> contextFactory,
-	ICommittedChangePublisher committedChangePublisher) : IPendingNamePromotionService
+	ICommittedChangePublisher committedChangePublisher,
+	TimeProvider timeProvider) : IPendingNamePromotionService
 {
 	/// <summary>A second purchase under the same name is the first evidence that it is reused.</summary>
 	internal const int MinimumPurchases = 2;
@@ -61,7 +62,7 @@ public sealed class PendingNamePromotionService(
 		{
 			Id = Guid.NewGuid(),
 			CreatedBy = actor,
-			CreatedAt = DateTimeOffset.UtcNow,
+			CreatedAt = timeProvider.GetUtcNow(),
 			MinimumPurchases = MinimumPurchases,
 			PurchaseCount = names.Where(name => ids.Contains(name.Id)).Sum(name => name.PurchaseCount),
 			Entries = ids.Select(id => new PendingNamePromotionEntryEntity { NormalizedDescriptionId = id, RevisionAfter = revisions[id] }).ToList(),
@@ -130,7 +131,7 @@ public sealed class PendingNamePromotionService(
 				&& !verified.Contains(name.Id);
 			if (entry.Restored == true) { name!.Status = NormalizedDescriptionStatus.PendingReview; }
 		}
-		promotion.UndoneAt = DateTimeOffset.UtcNow;
+		promotion.UndoneAt = timeProvider.GetUtcNow();
 		promotion.UndoneBy = actor;
 		promotion.RestoredCount = promotion.Entries.Count(entry => entry.Restored == true);
 		promotion.KeptCount = promotion.Entries.Count - promotion.RestoredCount;

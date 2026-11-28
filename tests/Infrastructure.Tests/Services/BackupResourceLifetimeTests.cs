@@ -23,7 +23,7 @@ public class BackupResourceLifetimeTests
 		factory.Setup(row => row.CreateDbContextAsync(It.IsAny<CancellationToken>()))
 			.Returns((CancellationToken token) => cancel ? Task.FromCanceled<ApplicationDbContext>(token) : Task.FromException<ApplicationDbContext>(expected));
 		PathLogger logger = new();
-		BackupService service = new(factory.Object, logger);
+		BackupService service = new(factory.Object, logger, TimeProvider.System);
 		try
 		{
 			Func<Task> export = () => service.ExportToSqliteAsync(cancellation.Token);
@@ -61,7 +61,7 @@ public class BackupResourceLifetimeTests
 		Mock<IDbContextFactory<ApplicationDbContext>> factory = new();
 		factory.Setup(row => row.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => new ApplicationDbContext(options));
 		PathLogger logger = new();
-		BackupService service = new(factory.Object, logger);
+		BackupService service = new(factory.Object, logger, TimeProvider.System);
 		try
 		{
 			string path = await service.ExportToSqliteAsync();

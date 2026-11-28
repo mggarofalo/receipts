@@ -9,7 +9,7 @@ namespace Infrastructure.Repositories;
 
 public class TransactionRepository(IDbContextFactory<ApplicationDbContext> contextFactory) : ITransactionRepository
 {
-	private static readonly Dictionary<string, Expression<Func<TransactionEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
+	internal static readonly Dictionary<string, Expression<Func<TransactionEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
 	{
 		["amount"] = e => e.Amount,
 		["date"] = e => e.Date,

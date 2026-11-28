@@ -9,7 +9,7 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace Infrastructure.Services;
 
-public class TokenService(IConfiguration configuration) : ITokenService
+public class TokenService(IConfiguration configuration, TimeProvider timeProvider) : ITokenService
 {
 	public string GenerateAccessToken(string userId, string email, IList<string> roles, bool mustResetPassword, string securityStamp, Guid? refreshSessionId = null)
 	{
@@ -38,13 +38,13 @@ public class TokenService(IConfiguration configuration) : ITokenService
 
 		if (mustResetPassword)
 		{
-			claims.Add(new Claim("must_reset_password", "true"));
+			claims.Add(new Claim(AuthClaimTypes.MustResetPassword, "true"));
 		}
 
 		SecurityTokenDescriptor descriptor = new()
 		{
 			Subject = new ClaimsIdentity(claims),
-			Expires = DateTime.UtcNow.AddHours(1),
+			Expires = timeProvider.GetUtcNow().UtcDateTime.AddHours(1),
 			Issuer = issuer,
 			Audience = audience,
 			SigningCredentials = credentials,

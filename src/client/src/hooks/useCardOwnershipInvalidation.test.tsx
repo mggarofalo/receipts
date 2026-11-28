@@ -19,7 +19,7 @@ const connection = vi.hoisted(() => ({
   onclose: vi.fn(),
   connectionId: "local-connection",
 }));
-vi.mock("@/lib/api-client", () => ({ default: transport }));
+vi.mock("@/lib/api-client", () => ({ client: transport }));
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));

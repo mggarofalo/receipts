@@ -13,10 +13,8 @@ import {
   parseSelectedItemParam,
   serializeSelectedItemParam,
   parseNormalizedDescriptionParam,
-  NOT_NORMALIZED_LABEL,
   NO_LOCATION_LABEL,
   buildLocationDrillDownHref,
-  buildItemCostDrillDownHref,
 } from "./report-params";
 
 function paramsFrom(query: string): URLSearchParams {
@@ -361,46 +359,6 @@ describe("buildLocationDrillDownHref", () => {
 
   it("returns null for an empty location", () => {
     expect(buildLocationDrillDownHref("")).toBeNull();
-  });
-});
-
-describe("buildItemCostDrillDownHref", () => {
-  const range = { startDate: "2023-01-01", endDate: "2023-06-30" };
-
-  it("builds the item-cost-over-time URL with the report slug, canonical name, and date range", () => {
-    expect(buildItemCostDrillDownHref("Organic Milk", range)).toBe(
-      "/reports?report=item-cost-over-time&normalized=Organic+Milk&startDate=2023-01-01&endDate=2023-06-30",
-    );
-  });
-
-  it("URL-encodes special characters in the canonical name", () => {
-    const canonicalName = "Ben & Jerry's #1";
-    const href = buildItemCostDrillDownHref(canonicalName, range);
-    expect(href).not.toBeNull();
-    const params = new URLSearchParams(href!.split("?")[1]);
-    expect(params.get("report")).toBe("item-cost-over-time");
-    expect(params.get("normalized")).toBe(canonicalName);
-    expect(params.get("startDate")).toBe("2023-01-01");
-    expect(params.get("endDate")).toBe("2023-06-30");
-  });
-
-  it("writes the 'all' sentinel for an open-ended range", () => {
-    expect(
-      buildItemCostDrillDownHref("Organic Milk", {
-        startDate: undefined,
-        endDate: undefined,
-      }),
-    ).toBe(
-      "/reports?report=item-cost-over-time&normalized=Organic+Milk&startDate=all",
-    );
-  });
-
-  it("returns null for the synthetic (Not Normalized) bucket", () => {
-    expect(buildItemCostDrillDownHref(NOT_NORMALIZED_LABEL, range)).toBeNull();
-  });
-
-  it("returns null for an empty canonical name", () => {
-    expect(buildItemCostDrillDownHref("", range)).toBeNull();
   });
 });
 

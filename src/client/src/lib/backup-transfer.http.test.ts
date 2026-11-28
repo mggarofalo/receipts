@@ -11,7 +11,7 @@ function deferred() {
 }
 const binary = new Uint8Array([0, 83, 81, 76, 105, 116, 101, 0, 255, 128]);
 let server: Server;
-let client: typeof import("./api-client").default;
+let client: typeof import("./api-client").client;
 let auth: typeof import("./auth");
 let timeout: typeof import("./request-timeout");
 let policy: typeof import("./request-error-policy");
@@ -125,7 +125,7 @@ beforeEach(async () => {
   if (!address || typeof address === "string")
     throw new Error("TCP server required");
   vi.stubEnv("VITE_API_URL", `http://127.0.0.1:${address.port}/gateway`);
-  ({ default: client } = await import("./api-client"));
+  ({ client } = await import("./api-client"));
   auth = await import("./auth");
   timeout = await import("./request-timeout");
   policy = await import("./request-error-policy");

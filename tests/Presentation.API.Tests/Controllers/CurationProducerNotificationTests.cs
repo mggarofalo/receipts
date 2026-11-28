@@ -9,6 +9,7 @@ using Application.Commands.NormalizedDescription.RequeuePending;
 using Application.Commands.NormalizedDescription.Split;
 using Application.Commands.NormalizedDescription.UpdateStatus;
 using Application.Commands.Reports;
+using Application.Models.CommittedChanges;
 using Application.Models.NormalizedDescriptions;
 using Application.Queries.NormalizedDescription.GetById;
 using Domain.NormalizedDescriptions;
@@ -47,6 +48,7 @@ public class CurationProducerNotificationTests
 	{
 		ServiceCollection services = new();
 		services.AddSingleton(_mediator.Object);
+		services.AddSingleton(TimeProvider.System);
 		services.AddSingleton(_notifier.Object);
 		using ServiceProvider provider = services.BuildServiceProvider();
 		// DI activation lets this regression compile against both the old constructor
@@ -56,7 +58,7 @@ public class CurationProducerNotificationTests
 		NormalizedDescriptionDetail detail = new(
 			new NormalizedDescription(_id, "Milk", invalidProjection ? (DomainStatus)999 : DomainStatus.Active, DateTimeOffset.UtcNow),
 			1, null, ["MILK"]);
-		_notifier.Setup(n => n.NotifyAllChanged(It.IsAny<string>(), It.IsAny<string>()))
+		_notifier.Setup(n => n.NotifyAllChanged(It.IsAny<CommittedEntityType>(), It.IsAny<CommittedChangeType>()))
 			.Callback(() => _commandCompleted.Should().BeTrue("the producer must complete before publishing repair"))
 			.Returns(Task.CompletedTask);
 
@@ -115,12 +117,12 @@ public class CurationProducerNotificationTests
 		_commandCompleted.Should().BeTrue();
 		IStatusCodeHttpResult result = ResponseStatus();
 		result.StatusCode.Should().BeOneOf(200, 204);
-		string domain = operation switch
+		CommittedEntityType domain = operation switch
 		{
-			"accept" or "unaccept" => "duplicate-acceptance",
-			_ => "normalized-description",
+			"accept" or "unaccept" => CommittedEntityType.DuplicateAcceptance,
+			_ => CommittedEntityType.NormalizedDescription,
 		};
-		_notifier.Verify(n => n.NotifyAllChanged(domain, "updated"), Times.Once);
+		_notifier.Verify(n => n.NotifyAllChanged(domain, CommittedChangeType.Updated), Times.Once);
 		_notifier.VerifyNoOtherCalls();
 	}
 

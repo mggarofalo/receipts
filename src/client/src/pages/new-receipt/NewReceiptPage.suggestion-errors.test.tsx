@@ -24,7 +24,7 @@ import { clearServerErrorPageFlag } from "@/lib/server-error-bus";
 import { locationHistory } from "@/lib/location-history";
 import type { ReceiptLineItem } from "./LineItemsSection";
 import type { ReceiptTransaction } from "./TransactionsSection";
-import NewReceiptPage from "./NewReceiptPage";
+import { NewReceiptPage } from "./NewReceiptPage";
 import "@/test/setup-combobox-polyfills";
 
 // Typed child-input fixtures supply valid rows. The actual page/header, MRU,
@@ -185,7 +185,7 @@ it.each([false, true])(
   "preserves a manually entered complete-receipt draft after held location503 and submits with retry=%s",
   async (retry) => {
     const router = renderPage();
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     await locationStarted.promise;
     await user.click(screen.getByRole("combobox"));
     expect(
@@ -200,7 +200,8 @@ it.each([false, true])(
     );
     await user.type(screen.getByPlaceholderText("MM/DD/YYYY"), "01/15/2024");
     await user.clear(screen.getByLabelText("Tax Amount"));
-    await user.type(screen.getByLabelText("Tax Amount"), "17.42");
+    // Typing is not under test: the cleared field keeps focus for one paste.
+    await user.paste("17.42");
     await user.click(screen.getByRole("button", { name: "Enter valid item" }));
     await user.click(
       screen.getByRole("button", { name: "Enter matching payment" }),

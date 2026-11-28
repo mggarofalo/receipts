@@ -138,7 +138,7 @@ function DateRangePicker({
   );
 }
 
-function AuditLog() {
+export function AuditLog() {
   usePageTitle("Audit Log");
   const { entityTypes, entityTypeLabels, auditActions } = useEnumMetadata();
   const [search, setSearch] = useState("");
@@ -311,5 +311,3 @@ function AuditLog() {
     </>
   );
 }
-
-export default AuditLog;

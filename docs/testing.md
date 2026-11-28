@@ -290,7 +290,7 @@ Test the hook in isolation. Mock at the **API client boundary**.
 
 ```typescript
 vi.mock("@/lib/api-client", () => ({
-  default: { GET: vi.fn(), POST: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
+  client: { GET: vi.fn(), POST: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
 vi.mock("sonner", () => ({
@@ -302,6 +302,8 @@ vi.mock("sonner", () => ({
   data: { data: accounts, total: 1, offset: 0, limit: 50 },
   error: undefined,
 });
+// A failure mock returns what errorNormalizationMiddleware delivers in production:
+// a ProblemDetails-shaped object with a numeric status, e.g. { status: 409, detail: "…" }.
 
 const { result } = renderHook(() => useAccounts(), { wrapper: createWrapper() });
 await waitFor(() => expect(result.current.isSuccess).toBe(true));

@@ -1,5 +1,5 @@
-using System.Security.Claims;
 using System.Text.Json;
+using API.Authentication;
 using API.Generated.Dtos;
 using Application.Interfaces.Services;
 using Asp.Versioning;
@@ -20,13 +20,14 @@ namespace API.Controllers;
 public class ApiKeyController(
 	IApiKeyService apiKeyService,
 	IAuthAuditService authAuditService,
-	ILogger<ApiKeyController> logger) : ControllerBase
+	ILogger<ApiKeyController> logger,
+	TimeProvider timeProvider) : ControllerBase
 {
 	[HttpGet]
 	[EndpointSummary("Get all API keys for the authenticated user")]
 	public async Task<Results<Ok<List<ApiKeyResponse>>, UnauthorizedHttpResult>> GetApiKeys()
 	{
-		string? userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+		string? userId = User.FindUserId();
 		if (userId is null)
 		{
 			return TypedResults.Unauthorized();
@@ -51,7 +52,7 @@ public class ApiKeyController(
 	[EndpointSummary("Create a new API key")]
 	public async Task<Results<Ok<CreateApiKeyResponse>, UnauthorizedHttpResult, ForbidHttpResult>> CreateApiKey([FromBody] CreateApiKeyRequest request)
 	{
-		string? userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+		string? userId = User.FindUserId();
 		if (userId is null)
 		{
 			return TypedResults.Unauthorized();
@@ -83,7 +84,7 @@ public class ApiKeyController(
 	[EndpointSummary("Revoke an API key")]
 	public async Task<Results<NoContent, UnauthorizedHttpResult>> RevokeApiKey([FromRoute] Guid id)
 	{
-		string? userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+		string? userId = User.FindUserId();
 		if (userId is null)
 		{
 			return TypedResults.Unauthorized();
@@ -108,7 +109,7 @@ public class ApiKeyController(
 				failureReason,
 				HttpContext.Connection.RemoteIpAddress?.ToString(),
 				Request.Headers.UserAgent.ToString(),
-				DateTimeOffset.UtcNow,
+				timeProvider.GetUtcNow(),
 				metadataJson));
 		}
 		catch (Exception ex)

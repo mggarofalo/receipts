@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo } from "react";
+import { formatCurrencyWhole } from "@/lib/format";
 import { differenceInDays, parseISO } from "date-fns";
 import { ChartCard, AreaTimeChart } from "@/components/charts";
 import { useDashboardSpendingOverTime } from "@/hooks/useDashboard";
@@ -33,15 +34,6 @@ const windowSizeOptions: { value: WindowSize; label: string }[] = [
   { value: "6", label: "6-period" },
   { value: "12", label: "12-period" },
 ];
-
-function formatCurrency(value: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(value);
-}
 
 function getAutoGranularity(dateRange: DateRange): Granularity {
   if (!dateRange.startDate || !dateRange.endDate) {
@@ -166,14 +158,14 @@ export function SpendingOverTimeWidget({
         const summary =
           chartData.length === 0
             ? null
-            : `${chartData.length} ${chartData.length === 1 ? "period" : "periods"}, total ${formatCurrency(totals)}. Peak: ${peak?.period ?? ""} at ${formatCurrency(peak?.amount ?? 0)}.`;
+            : `${chartData.length} ${chartData.length === 1 ? "period" : "periods"}, total ${formatCurrencyWhole(totals)}. Peak: ${peak?.period ?? ""} at ${formatCurrencyWhole(peak?.amount ?? 0)}.`;
         return (
           <>
             {summary && <p className="sr-only">{summary}</p>}
             <AreaTimeChart
               data={chartData}
               trendlineData={trendlineData}
-              formatValue={formatCurrency}
+              formatValue={formatCurrencyWhole}
               aria-labelledby={titleId}
             />
           </>

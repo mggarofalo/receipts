@@ -114,8 +114,8 @@ describe("connection expiry hints over native refresh HTTP", () => {
 
 describe("API base path and authentication endpoint ownership", () => {
   it("uses the normalized prefix for actual HTTP reads and rejects login without attempting refresh", async () => {
-    const accounts = await api.default.GET("/api/accounts");
-    const login = await api.default.POST("/api/auth/login", { body: { email: "alice@example.test", password: "incorrect" } });
+    const accounts = await api.client.GET("/api/accounts");
+    const login = await api.client.POST("/api/auth/login", { body: { email: "alice@example.test", password: "incorrect" } });
     expect(accounts.response.status).toBe(200);
     expect(login.response.status).toBe(401);
     expect(paths).toEqual(["/proxy/api/accounts", "/proxy/api/auth/login"]);
@@ -124,7 +124,7 @@ describe("API base path and authentication endpoint ownership", () => {
 
   it("lets captured prefixed logout finish after immediate local clearing without replay or replacement-token mutation", async () => {
     responseGate = deferred();
-    const request = api.default.POST("/api/auth/logout");
+    const request = api.client.POST("/api/auth/logout");
     await vi.waitFor(() => expect(paths).toEqual(["/proxy/api/auth/logout"]));
     auth.clearTokens();
     auth.setTokens("bob-access", "bob-refresh");

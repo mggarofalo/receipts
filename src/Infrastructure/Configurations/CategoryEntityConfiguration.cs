@@ -20,8 +20,6 @@ public class CategoryEntityConfiguration : IEntityTypeConfiguration<CategoryEnti
 			.IsUnique()
 			.HasFilter("\"DeletedAt\" IS NULL");
 
-		builder.HasQueryFilter(e => e.DeletedAt == null);
-
 		builder.HasData(
 			new CategoryEntity { Id = new Guid("83a7f4ea-f771-40b3-850f-35b90a3bd05e"), Name = "Groceries", Description = "Food and household supplies", IsActive = true },
 			new CategoryEntity { Id = new Guid("e37ce004-56ea-4a33-8983-55a9552d05be"), Name = "Dining", Description = "Restaurants, takeout, and delivery", IsActive = true },

@@ -5,8 +5,10 @@ using Application.Commands.Category.Create;
 using Application.Commands.Category.Delete;
 using Application.Commands.Category.Restore;
 using Application.Commands.Category.Update;
+using Application.Exceptions;
 using Application.Interfaces.Services;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Application.Queries.Core.Category;
 using Asp.Versioning;
 using Domain.Core;
@@ -21,7 +23,7 @@ namespace API.Controllers.Core;
 [ApiController]
 [Route("api/categories")]
 [Authorize]
-public class CategoriesController(IMediator mediator, CategoryMapper mapper, ILogger<CategoriesController> logger, IEntityChangeNotifier notifier, ICategoryService categoryService) : ControllerBase
+public class CategoriesController(IMediator mediator, CategoryMapper mapper, ILogger<CategoriesController> logger, IEntityChangeNotifier notifier) : ControllerBase
 {
 	public const string RouteGetById = "{id}";
 	public const string RouteGetAll = "";
@@ -55,24 +57,9 @@ public class CategoriesController(IMediator mediator, CategoryMapper mapper, ILo
 	[EndpointSummary("Get all categories")]
 	public async Task<Results<Ok<CategoryListResponse>, BadRequestProblem>> GetAllCategories([FromQuery] bool? isActive = null, [FromQuery] string? q = null, [FromQuery] int offset = 0, [FromQuery] int limit = 50, [FromQuery] string? sortBy = null, [FromQuery] string? sortDirection = null, CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.Category) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be >= 0");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.Category.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.Category)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -93,24 +80,9 @@ public class CategoriesController(IMediator mediator, CategoryMapper mapper, ILo
 	[EndpointDescription("Returns all categories that have been soft-deleted.")]
 	public async Task<Results<Ok<CategoryListResponse>, BadRequestProblem>> GetDeletedCategories([FromQuery] int offset = 0, [FromQuery] int limit = 50, [FromQuery] string? sortBy = null, [FromQuery] string? sortDirection = null, CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.Category) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be >= 0");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.Category.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.Category)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -132,7 +104,7 @@ public class CategoriesController(IMediator mediator, CategoryMapper mapper, ILo
 	{
 		CreateCategoryCommand command = new([mapper.ToDomain(model)]);
 		List<Category> categories = await mediator.Send(command, cancellationToken);
-		await notifier.NotifyCreated("category", categories[0].Id);
+		await notifier.NotifyCreated(CommittedEntityType.Category, categories[0].Id);
 		return TypedResults.Ok(mapper.ToResponse(categories[0]));
 	}
 
@@ -142,7 +114,7 @@ public class CategoriesController(IMediator mediator, CategoryMapper mapper, ILo
 	{
 		CreateCategoryCommand command = new([.. models.Select(mapper.ToDomain)]);
 		List<Category> categories = await mediator.Send(command, cancellationToken);
-		await notifier.NotifyBulkChanged("category", "created", categories.Select(c => c.Id));
+		await notifier.NotifyBulkChanged(CommittedEntityType.Category, CommittedChangeType.Created, categories.Select(c => c.Id));
 		return TypedResults.Ok(categories.Select(mapper.ToResponse).ToList());
 	}
 
@@ -161,7 +133,7 @@ public class CategoriesController(IMediator mediator, CategoryMapper mapper, ILo
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyUpdated("category", id);
+		await notifier.NotifyUpdated(CommittedEntityType.Category, id);
 		return TypedResults.NoContent();
 	}
 
@@ -178,7 +150,7 @@ public class CategoriesController(IMediator mediator, CategoryMapper mapper, ILo
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyBulkChanged("category", "updated", models.Select(m => m.Id));
+		await notifier.NotifyBulkChanged(CommittedEntityType.Category, CommittedChangeType.Updated, models.Select(m => m.Id));
 		return TypedResults.NoContent();
 	}
 
@@ -194,19 +166,18 @@ public class CategoriesController(IMediator mediator, CategoryMapper mapper, ILo
 			return TypedResults.NotFound();
 		}
 
-		int receiptItemCount = await categoryService.GetReceiptItemCountByCategoryNameAsync(category.Name, cancellationToken);
-		if (receiptItemCount > 0)
+		DeleteCategoryCommand command = new([id]);
+		try
 		{
-			logger.LogWarning("Category {Id} cannot be deleted — {Count} receipt items reference its category name", id, receiptItemCount);
-			return ApiProblem.Conflict(
-				$"Cannot delete — {receiptItemCount} receipt item(s) use this category",
-				new Dictionary<string, object?> { ["receiptItemCount"] = receiptItemCount });
+			await mediator.Send(command, cancellationToken);
+		}
+		catch (ResourceInUseException ex)
+		{
+			logger.LogWarning("Category {Id} cannot be deleted — {Detail}", id, ex.Message);
+			return ApiProblem.Conflict(ex);
 		}
 
-		DeleteCategoryCommand command = new([id]);
-		await mediator.Send(command, cancellationToken);
-
-		await notifier.NotifyDeleted("category", id);
+		await notifier.NotifyDeleted(CommittedEntityType.Category, id);
 		return TypedResults.NoContent();
 	}
 
@@ -224,7 +195,7 @@ public class CategoriesController(IMediator mediator, CategoryMapper mapper, ILo
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyUpdated("category", id);
+		await notifier.NotifyUpdated(CommittedEntityType.Category, id);
 		return TypedResults.NoContent();
 	}
 }

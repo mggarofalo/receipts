@@ -18,11 +18,11 @@ import { AuthProvider } from "@/contexts/AuthContext";
 import { AppearanceProvider } from "@/contexts/AppearanceContext";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { RootLayout } from "@/components/RootLayout";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { createAppQueryClient } from "@/lib/query-client";
 import { clearTokens, setTokens } from "@/lib/auth";
 import { clearServerErrorPageFlag } from "@/lib/server-error-bus";
-import ReceiptDetail from "./ReceiptDetail";
+import { ReceiptDetail } from "./ReceiptDetail";
 import "@/test/setup-combobox-polyfills";
 
 const receiptId = "95000000-0000-4000-8000-000000000002";
@@ -191,12 +191,13 @@ afterEach(() => {
   server.resetHandlers();
 });
 async function enterTaxAndSave() {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   await screen.findByRole("heading", { name: "Draft grocery" });
   await user.click(screen.getByRole("button", { name: /^Edit$/ }));
   const dialog = screen.getByRole("dialog", { name: "Edit receipt" });
   await user.clear(within(dialog).getByLabelText("Tax Amount"));
-  await user.type(within(dialog).getByLabelText("Tax Amount"), "42.25");
+  // The cleared field keeps focus; one paste avoids a render per keystroke.
+  await user.paste("42.25");
   await user.click(
     within(dialog).getByRole("button", { name: "Update Receipt" }),
   );
@@ -311,7 +312,7 @@ it("retains the first-error route for an unrelated default global read", async (
   renderReceipt();
   await screen.findByRole("heading", { name: "Draft grocery" });
   await userEvent
-    .setup()
+    .setup({ delay: null })
     .click(screen.getByRole("link", { name: "Load default global read" }));
   expect(
     await screen.findByRole("heading", { name: "Global server error route" }),

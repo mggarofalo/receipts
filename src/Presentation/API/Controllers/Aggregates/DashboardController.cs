@@ -5,6 +5,7 @@ using Application.Models.Dashboard;
 using Application.Models.Reports;
 using Application.Queries.Aggregates.Dashboard;
 using Asp.Versioning;
+using Common;
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -16,7 +17,7 @@ namespace API.Controllers.Aggregates;
 [ApiController]
 [Route("api/dashboard")]
 [Authorize]
-public class DashboardController(IMediator mediator) : ControllerBase
+public class DashboardController(IMediator mediator, TimeProvider timeProvider) : ControllerBase
 {
 	private const string InvalidCategoryView = "categoryView must be asClassified or currentHierarchy";
 
@@ -40,7 +41,7 @@ public class DashboardController(IMediator mediator) : ControllerBase
 		[FromQuery] string? categoryView = null)
 	{
 		DateOnly start = startDate ?? DateOnly.MinValue;
-		DateOnly end = endDate ?? DateOnly.FromDateTime(DateTime.Today);
+		DateOnly end = endDate ?? timeProvider.LocalToday();
 
 		if (start > end)
 		{
@@ -83,7 +84,7 @@ public class DashboardController(IMediator mediator) : ControllerBase
 		CancellationToken cancellationToken)
 	{
 		DateOnly start = startDate ?? DateOnly.MinValue;
-		DateOnly end = endDate ?? DateOnly.FromDateTime(DateTime.Today);
+		DateOnly end = endDate ?? timeProvider.LocalToday();
 		string gran = granularity ?? "monthly";
 
 		if (start > end)
@@ -140,16 +141,16 @@ public class DashboardController(IMediator mediator) : ControllerBase
 		[FromQuery] Guid? capturedCurrentRevisionId = null)
 	{
 		DateOnly start = startDate ?? DateOnly.MinValue;
-		DateOnly end = endDate ?? DateOnly.FromDateTime(DateTime.Today);
+		DateOnly end = endDate ?? timeProvider.LocalToday();
 
 		if (start > end)
 		{
 			return ApiProblem.BadRequest("startDate must be before or equal to endDate");
 		}
 
-		if (limit <= 0 || limit > 100)
+		if (PageRequest.ValidateLimit(limit, 100) is { } problem)
 		{
-			return ApiProblem.BadRequest("limit must be between 1 and 100");
+			return problem;
 		}
 
 		if (!TryParseCategoryView(categoryView, out CategoryReportView view))
@@ -215,7 +216,7 @@ public class DashboardController(IMediator mediator) : ControllerBase
 		CancellationToken cancellationToken)
 	{
 		DateOnly start = startDate ?? DateOnly.MinValue;
-		DateOnly end = endDate ?? DateOnly.FromDateTime(DateTime.Today);
+		DateOnly end = endDate ?? timeProvider.LocalToday();
 
 		if (start > end)
 		{
@@ -246,7 +247,7 @@ public class DashboardController(IMediator mediator) : ControllerBase
 		CancellationToken cancellationToken)
 	{
 		DateOnly start = startDate ?? DateOnly.MinValue;
-		DateOnly end = endDate ?? DateOnly.FromDateTime(DateTime.Today);
+		DateOnly end = endDate ?? timeProvider.LocalToday();
 
 		if (start > end)
 		{

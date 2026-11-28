@@ -4,6 +4,7 @@ using Infrastructure.Entities.Core;
 using Infrastructure.Services;
 using Infrastructure.Tests.Repositories;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Infrastructure.Tests.Services;
 
@@ -37,7 +38,7 @@ public class DashboardServiceTests
 			await context.SaveChangesAsync();
 		}
 
-		DashboardService service = new(contextFactory);
+		DashboardService service = new(contextFactory, TimeProvider.System);
 
 		// Act
 		SpendingOverTimeResult result = await service.GetSpendingOverTimeAsync(
@@ -60,7 +61,7 @@ public class DashboardServiceTests
 		// Arrange
 		IDbContextFactory<ApplicationDbContext> contextFactory = DbContextHelpers.CreateInMemoryContextFactory();
 
-		DashboardService service = new(contextFactory);
+		DashboardService service = new(contextFactory, TimeProvider.System);
 
 		// Act
 		SpendingOverTimeResult result = await service.GetSpendingOverTimeAsync(
@@ -99,7 +100,7 @@ public class DashboardServiceTests
 			await context.SaveChangesAsync();
 		}
 
-		DashboardService service = new(contextFactory);
+		DashboardService service = new(contextFactory, TimeProvider.System);
 
 		// Act
 		SpendingOverTimeResult result = await service.GetSpendingOverTimeAsync(
@@ -143,7 +144,7 @@ public class DashboardServiceTests
 			await context.SaveChangesAsync();
 		}
 
-		DashboardService service = new(contextFactory);
+		DashboardService service = new(contextFactory, TimeProvider.System);
 
 		// Act
 		SpendingOverTimeResult result = await service.GetSpendingOverTimeAsync(
@@ -188,7 +189,7 @@ public class DashboardServiceTests
 			await context.SaveChangesAsync();
 		}
 
-		DashboardService service = new(contextFactory);
+		DashboardService service = new(contextFactory, TimeProvider.System);
 
 		// Act
 		SpendingOverTimeResult result = await service.GetSpendingOverTimeAsync(
@@ -231,7 +232,7 @@ public class DashboardServiceTests
 			await context.SaveChangesAsync();
 		}
 
-		DashboardService service = new(contextFactory);
+		DashboardService service = new(contextFactory, TimeProvider.System);
 
 		// Act
 		SpendingOverTimeResult result = await service.GetSpendingOverTimeAsync(
@@ -269,7 +270,7 @@ public class DashboardServiceTests
 			await context.SaveChangesAsync();
 		}
 
-		DashboardService service = new(contextFactory);
+		DashboardService service = new(contextFactory, TimeProvider.System);
 
 		// Act
 		int result = await service.GetEarliestReceiptYearAsync(CancellationToken.None);
@@ -281,18 +282,21 @@ public class DashboardServiceTests
 	}
 
 	[Fact]
-	public async Task GetEarliestReceiptYearAsync_ReturnsCurrentYear_WhenNoReceipts()
+	public async Task GetEarliestReceiptYearAsync_ReturnsClocksLocalYear_WhenNoReceipts()
 	{
 		// Arrange
 		IDbContextFactory<ApplicationDbContext> contextFactory = DbContextHelpers.CreateInMemoryContextFactory();
 
-		DashboardService service = new(contextFactory);
+		// 02:00 UTC on 1 January 2041 is still 2040 five hours west of UTC.
+		FakeTimeProvider clock = new(new DateTimeOffset(2041, 1, 1, 2, 0, 0, TimeSpan.Zero));
+		clock.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("UTC-5", TimeSpan.FromHours(-5), "UTC-5", "UTC-5"));
+		DashboardService service = new(contextFactory, clock);
 
 		// Act
 		int result = await service.GetEarliestReceiptYearAsync(CancellationToken.None);
 
 		// Assert
-		result.Should().Be(DateTime.Today.Year);
+		result.Should().Be(2040);
 
 		contextFactory.ResetDatabase();
 	}
@@ -324,7 +328,7 @@ public class DashboardServiceTests
 			await context.SaveChangesAsync();
 		}
 
-		DashboardService service = new(contextFactory);
+		DashboardService service = new(contextFactory, TimeProvider.System);
 
 		// Act
 		SpendingByStoreResult result = await service.GetSpendingByStoreAsync(
@@ -352,7 +356,7 @@ public class DashboardServiceTests
 		// Arrange
 		IDbContextFactory<ApplicationDbContext> contextFactory = DbContextHelpers.CreateInMemoryContextFactory();
 
-		DashboardService service = new(contextFactory);
+		DashboardService service = new(contextFactory, TimeProvider.System);
 
 		// Act
 		SpendingByStoreResult result = await service.GetSpendingByStoreAsync(
@@ -390,7 +394,7 @@ public class DashboardServiceTests
 			await context.SaveChangesAsync();
 		}
 
-		DashboardService service = new(contextFactory);
+		DashboardService service = new(contextFactory, TimeProvider.System);
 
 		// Act
 		SpendingByStoreResult result = await service.GetSpendingByStoreAsync(
@@ -451,7 +455,7 @@ public class DashboardServiceTests
 			await context.SaveChangesAsync();
 		}
 
-		DashboardService service = new(contextFactory);
+		DashboardService service = new(contextFactory, TimeProvider.System);
 
 		// Act
 		SpendingByAccountResult result = await service.GetSpendingByAccountAsync(
@@ -501,7 +505,7 @@ public class DashboardServiceTests
 			await context.SaveChangesAsync();
 		}
 
-		DashboardService service = new(contextFactory);
+		DashboardService service = new(contextFactory, TimeProvider.System);
 
 		// Act
 		SpendingByAccountResult result = await service.GetSpendingByAccountAsync(
@@ -523,7 +527,7 @@ public class DashboardServiceTests
 	{
 		IDbContextFactory<ApplicationDbContext> contextFactory = DbContextHelpers.CreateInMemoryContextFactory();
 
-		DashboardService service = new(contextFactory);
+		DashboardService service = new(contextFactory, TimeProvider.System);
 
 		// Act
 		SpendingByAccountResult result = await service.GetSpendingByAccountAsync(

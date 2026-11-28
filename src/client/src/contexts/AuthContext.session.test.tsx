@@ -19,16 +19,16 @@ import { AuthContext, type AuthContextValue } from "./auth-context";
 import { AppearanceProvider } from "./AppearanceContext";
 import { ShortcutsProvider } from "./ShortcutsContext";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import ApiKeys from "@/pages/ApiKeys";
+import { ApiKeys } from "@/pages/ApiKeys";
 import { useMyAuthAuditLog } from "@/hooks/useAuthAudit";
 import { clearTokens, getAccessToken, setTokens } from "@/lib/auth";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { createAppQueryClient } from "@/lib/query-client";
 import { toast } from "sonner";
 import {
   bufferToast,
   _flushForTesting,
-  _resetForTesting,
+  clearBufferedToasts,
 } from "@/lib/signalr-toast-buffer";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 
@@ -135,7 +135,7 @@ afterAll(() => {
 });
 beforeEach(() => {
   clearTokens();
-  _resetForTesting();
+  clearBufferedToasts();
   vi.clearAllMocks();
   renders = [];
   releasePendingResponses = [];

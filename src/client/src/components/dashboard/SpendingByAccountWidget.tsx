@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { formatCurrencyWhole } from "@/lib/format";
 import { ChartCard, BarChart } from "@/components/charts";
 import { useDashboardSpendingByAccount } from "@/hooks/useDashboard";
 import type { DateRange } from "@/hooks/useDashboard";
@@ -6,15 +7,6 @@ import type { DateRange } from "@/hooks/useDashboard";
 interface SpendingByAccountWidgetProps {
   dateRange: DateRange;
   className?: string;
-}
-
-function formatCurrency(value: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(value);
 }
 
 export function SpendingByAccountWidget({
@@ -38,7 +30,7 @@ export function SpendingByAccountWidget({
   const summary =
     chartData.length === 0
       ? null
-      : `Top account ${top.name} at ${formatCurrency(top.value)} across ${chartData.length} ${chartData.length === 1 ? "account" : "accounts"}.`;
+      : `Top account ${top.name} at ${formatCurrencyWhole(top.value)} across ${chartData.length} ${chartData.length === 1 ? "account" : "accounts"}.`;
 
   return (
     <ChartCard
@@ -55,7 +47,7 @@ export function SpendingByAccountWidget({
           <BarChart
             data={chartData}
             layout="horizontal"
-            formatValue={formatCurrency}
+            formatValue={formatCurrencyWhole}
             aria-labelledby={titleId}
           />
         </>

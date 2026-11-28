@@ -11,7 +11,7 @@ using Npgsql;
 
 namespace Infrastructure.Services;
 
-public sealed class TaxonomyService(IDbContextFactory<ApplicationDbContext> factory, TimeProvider clock, ICommittedChangePublisher? publisher = null) : ITaxonomyService
+public sealed class TaxonomyService(IDbContextFactory<ApplicationDbContext> factory, TimeProvider clock, ICommittedChangePublisher publisher) : ITaxonomyService
 {
 	public async Task<TaxonomyRevision?> ReadAsync(Guid? revisionId, CancellationToken cancellationToken = default)
 	{
@@ -72,7 +72,7 @@ public sealed class TaxonomyService(IDbContextFactory<ApplicationDbContext> fact
 		catch (Exception error) when (RestructureRunning(error))
 		{ throw new TaxonomyException(409, "A category restructure is still running. Finish or undo it before changing categories."); }
 		await transaction.CommitAsync(cancellationToken);
-		if (affected != 0 && publisher != null)
+		if (affected != 0)
 		{
 			await publisher.PublishAsync(new(CommittedEntityType.Taxonomy, CommittedChangeType.Updated));
 		}

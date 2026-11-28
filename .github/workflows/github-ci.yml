@@ -134,6 +134,29 @@ jobs:
       - name: Generate server API contract
         run: dotnet run scripts/generate-api-contract.cs
 
+      # The pre-commit hook runs these too; CI repeats them so a --no-verify
+      # commit cannot land a spec that drifts from the server or breaks lint.
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install spec tooling
+        run: npm ci
+
+      - name: Check spec drift and problem contract
+        run: npm run check:drift
+
+      - name: Lint OpenAPI spec
+        run: npm run lint:spec
+
+      - name: Test repository scripts and the ChatGPT runner
+        run: |
+          node --test scripts/*.test.mjs
+          (cd runner && node --test)
+
       - name: Test
         run: >-
           dotnet test Receipts.slnx
@@ -455,6 +478,14 @@ jobs:
       # --no-verify commit would otherwise reach main unchallenged.
       - name: Lint client
         run: npm run lint
+        working-directory: src/client
+
+      # Compiler-based reachability audit (docs/dead-code-client.md): fails on
+      # unreachable files and unused exports outside its retainedExports list.
+      - name: Audit dead code
+        run: |
+          npm run test:dead-code
+          npm run audit:dead-code
         working-directory: src/client
 
   security:

@@ -1,4 +1,5 @@
 using Application.Commands.Ynab.PushTransactions;
+using Application.Exceptions;
 using Application.Interfaces.Services;
 using Application.Models;
 using Application.Models.Ynab;

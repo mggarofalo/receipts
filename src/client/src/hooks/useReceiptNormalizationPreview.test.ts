@@ -1,9 +1,9 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createQueryWrapper } from "@/test/test-utils";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { useReceiptNormalizationPreview } from "./useReceiptNormalizationPreview";
 
-vi.mock("@/lib/api-client", () => ({ default: { POST: vi.fn() } }));
+vi.mock("@/lib/api-client", () => ({ client: { POST: vi.fn() } }));
 
 const sourceA = {
   location: "Market A",
@@ -91,7 +91,7 @@ it("does not expose an old store's preview after a late response arrives", async
 
 it("surfaces a failed lookup rather than presenting it as an empty successful catalog", async () => {
   vi.mocked(client.POST).mockResolvedValue({
-    error: { detail: "Catalog lookup is temporarily unavailable" },
+    error: { status: 503, detail: "Catalog lookup is temporarily unavailable" },
     response: new Response(null, { status: 503 }),
   } as never);
   const { result } = renderHook(() => useReceiptNormalizationPreview(sourceA), {

@@ -1,13 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { toast } from "sonner";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { queryKeys, repairDomainChange } from "@/lib/query-invalidation";
 import { getSessionVersion } from "@/lib/auth";
 
-export const ACCEPTED_DUPLICATES_QUERY_KEY = [
-  ...queryKeys.acceptedDuplicates,
-] as const;
 
 function repairDuplicateAcceptance(queryClient: ReturnType<typeof useQueryClient>) {
   const sessionVersion = getSessionVersion();
@@ -21,10 +18,10 @@ function repairDuplicateAcceptance(queryClient: ReturnType<typeof useQueryClient
 /** Groups the user has accepted as genuinely separate purchases. */
 export function useAcceptedDuplicates() {
   return useQuery({
-    queryKey: ACCEPTED_DUPLICATES_QUERY_KEY,
-    queryFn: async () => {
+    queryKey: queryKeys.acceptedDuplicates,
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
-        "/api/reports/duplicates/accepted",
+        "/api/reports/duplicates/accepted", { signal },
       );
       if (error) throw error;
       return data;

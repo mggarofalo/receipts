@@ -14,7 +14,7 @@ namespace API.Controllers;
 [ApiVersion("1.0")]
 [ApiController]
 [Route("api/users/{userId}/roles")]
-[Authorize(Policy = "RequireAdmin")]
+[Authorize(Policy = AuthPolicies.RequireAdmin)]
 public class UserRolesController(
 	UserManager<ApplicationUser> userManager,
 	IRoleManagementService roleManagementService) : ControllerBase

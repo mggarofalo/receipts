@@ -35,7 +35,7 @@ public sealed class BackupEmbeddingLockOrderTests(PostgresFixture fixture) : ICl
 		}
 
 		Factory factory = new(fixture);
-		string path = await new BackupService(factory, NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(factory, NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
 		try
 		{
@@ -48,7 +48,7 @@ public sealed class BackupEmbeddingLockOrderTests(PostgresFixture fixture) : ICl
 			await canonical.ExecuteNonQueryAsync(timeout.Token);
 
 			await using FileStream input = File.OpenRead(path);
-			Task import = new BackupImportService(factory, NullLogger<BackupImportService>.Instance)
+			Task import = new BackupImportService(factory, NullLogger<BackupImportService>.Instance, TimeProvider.System)
 				.ImportFromSqliteAsync(input, timeout.Token);
 			await using NpgsqlCommand waiting = new("""
                 SELECT EXISTS (SELECT 1 FROM pg_locks

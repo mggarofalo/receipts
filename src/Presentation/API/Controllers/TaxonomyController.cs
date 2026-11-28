@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using API.Authentication;
 using API.Generated.Dtos;
 using API.Http;
 using Application.Taxonomy;
@@ -33,7 +33,7 @@ public sealed class TaxonomyController(ITaxonomyService service) : ControllerBas
 	}
 
 	[HttpPost("changes")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[EndpointSummary("Apply an atomic taxonomy change batch")]
 	public async Task<Results<Ok<TaxonomyRevisionResponse>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> Change(
 		[FromBody] TaxonomyChangeRequest request, CancellationToken cancellationToken)
@@ -42,7 +42,7 @@ public sealed class TaxonomyController(ITaxonomyService service) : ControllerBas
 		{ return ApiProblem.BadRequest("Changes must contain non-null taxonomy changes."); }
 		try
 		{
-			TaxonomyRevision revision = await service.ChangeAsync(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "",
+			TaxonomyRevision revision = await service.ChangeAsync(User.ActorId(),
 				new(request.ExpectedRevisionId, request.OperationId, request.Reason, request.Changes.Select(change =>
 					new TaxonomyEdit(change.Kind.ToString().ToLowerInvariant(), change.CategoryId, change.ParentId, change.Name, change.Definition)).ToArray()), cancellationToken);
 			return TypedResults.Ok(Map(revision));
@@ -51,9 +51,9 @@ public sealed class TaxonomyController(ITaxonomyService service) : ControllerBas
 		{
 			return error.Status switch
 			{
-				403 => new ForbiddenProblem(error.Message, "admin_required"),
-				409 => ApiProblem.Conflict(error.Message),
-				_ => ApiProblem.BadRequest(error.Message)
+				403 => ApiProblem.Forbidden(error, "admin_required"),
+				409 => ApiProblem.Conflict(error),
+				_ => ApiProblem.BadRequest(error)
 			};
 		}
 	}

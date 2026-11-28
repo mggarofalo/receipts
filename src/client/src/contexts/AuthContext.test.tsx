@@ -12,7 +12,7 @@ vi.mock("@/lib/api-client", () => {
     DELETE: vi.fn(),
     use: vi.fn(),
   };
-  return { default: mockClient };
+  return { client: mockClient };
 });
 
 vi.mock("@/lib/auth", async (importOriginal) => ({
@@ -25,7 +25,7 @@ vi.mock("@/lib/auth", async (importOriginal) => ({
   addPasswordChangeRequiredListener: vi.fn(() => vi.fn()),
 }));
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import * as auth from "@/lib/auth";
 import type { Mock } from "vitest";
 

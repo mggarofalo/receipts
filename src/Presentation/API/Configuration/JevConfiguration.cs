@@ -1,4 +1,5 @@
 using Application.Classification;
+using Common;
 using Infrastructure.Jev;
 using Infrastructure.Services;
 
@@ -11,10 +12,9 @@ public static class JevConfiguration
 		services.AddOptions<JevOptions>()
 			.Configure<IConfiguration>((options, configuration) =>
 			{
-				options.Enabled = configuration.GetValue("Jev:Enabled", true);
-				options.ApiKey = configuration["TYPESAFE_API_KEY"];
+				options.Enabled = configuration.GetValue(ConfigurationVariables.JevEnabled, true);
+				options.ApiKey = configuration[ConfigurationVariables.TypesafeApiKey];
 			});
-#pragma warning disable EXTEXP0001 // Framework API explicitly removes inherited resilience for this one-shot check.
 		services.AddSingleton<JevSuggestionConcurrency>();
 		services.AddScoped<CategoryAssistanceConnectionCoordinator>();
 		services.AddScoped<ICategoryAssistanceConnectionReconciler>(provider =>
@@ -26,7 +26,7 @@ public static class JevConfiguration
 		services.AddScoped<ICategoryAssistanceDecisionStore, CategoryAssistanceDecisionStore>();
 		services.AddScoped<ICategoryAssistanceReviewPreferenceStore, CategoryAssistanceReviewPreferenceStore>();
 		services.AddScoped<CategoryAssistanceDispatcher>();
-		services.AddOptions<CategoryAutoWriteOptions>().BindConfiguration("CategoryAssistance")
+		services.AddOptions<CategoryAutoWriteOptions>().BindConfiguration(CategoryAutoWriteOptions.SectionName)
 			.Validate(options => options.IsValid(), "CategoryAssistance auto-write thresholds must be between 0.7 and 1.")
 			.ValidateOnStart();
 		services.AddSingleton<CategoryAssistanceAutoWriteCursor>();
@@ -36,6 +36,7 @@ public static class JevConfiguration
 				provider.GetRequiredService<JevCategoryAssistanceSelectedProvider>());
 		services.AddScoped<ICategoryAssistanceCapabilitySource>(provider =>
 				provider.GetRequiredService<JevCategoryAssistanceSelectedProvider>());
+#pragma warning disable EXTEXP0001 // RemoveAllResilienceHandlers: these clients own their single attempt.
 		services.AddHttpClient<JevSuggestionProvider>()
 	.RemoveAllResilienceHandlers()
 	.ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })

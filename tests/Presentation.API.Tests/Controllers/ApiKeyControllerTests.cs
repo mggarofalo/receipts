@@ -28,7 +28,8 @@ public class ApiKeyControllerTests
 		_controller = new ApiKeyController(
 			_apiKeyServiceMock.Object,
 			_authAuditServiceMock.Object,
-			_loggerMock.Object);
+			_loggerMock.Object,
+			TimeProvider.System);
 
 		_controller.ControllerContext = new ControllerContext
 		{

@@ -37,7 +37,7 @@ public class TransactionBalanceValidationTests(PostgresFixture fixture) : IClass
 			factory,
 			new ReceiptMapper(),
 			new ReceiptItemMapper(),
-			new AdjustmentMapper());
+			new AdjustmentMapper(), new NullCommittedChangePublisher());
 	}
 
 	// Seeds a receipt (tax $0) with one internally-consistent item (TotalAmount == Quantity *

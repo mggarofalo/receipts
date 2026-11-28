@@ -51,7 +51,8 @@ public class AuthControllerTests
 			_tokenServiceMock.Object,
 			_userServiceMock.Object,
 			_authAuditServiceMock.Object,
-			loggerMock.Object);
+			loggerMock.Object,
+			TimeProvider.System);
 
 		_controller.ControllerContext = new ControllerContext
 		{

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import type { components } from "@/generated/api";
 import { renderWithQueryClient } from "@/test/test-utils";
 import { mockQueryResult } from "@/test/mock-hooks";
-import ApiKeys from "./ApiKeys";
+import { ApiKeys } from "./ApiKeys";
 
 describe("API key complete-cache table controls", () => {
   beforeEach(() => localStorage.clear());
@@ -145,7 +145,7 @@ vi.mock("@/lib/toast", () => ({
 }));
 
 vi.mock("@/lib/api-client", () => ({
-  default: {
+  client: {
     GET: vi.fn(),
     POST: vi.fn(),
     DELETE: vi.fn(),

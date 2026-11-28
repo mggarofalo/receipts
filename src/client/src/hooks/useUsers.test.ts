@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ReactNode } from "react";
 
 vi.mock("@/lib/api-client", () => ({
-  default: {
+  client: {
     GET: vi.fn(),
     POST: vi.fn(),
     PUT: vi.fn(),
@@ -17,7 +17,7 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
-import client, { attemptTokenRefresh } from "@/lib/api-client";
+import { client, attemptTokenRefresh } from "@/lib/api-client";
 import { toast } from "sonner";
 import {
   useUsers,
@@ -59,6 +59,7 @@ describe("useUsers", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.GET).toHaveBeenCalledWith("/api/users", {
+      signal: expect.any(AbortSignal),
       params: { query: { offset: 0, limit: 10 } },
     });
     expect(result.current.data).toEqual(mockUsers);

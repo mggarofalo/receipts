@@ -4,6 +4,7 @@ using Application.Models.Search;
 using Domain.NormalizedDescriptions;
 using Domain.Taxonomy;
 using Infrastructure.Entities.Taxonomy;
+using Infrastructure.Extensions;
 using Microsoft.EntityFrameworkCore;
 
 namespace Infrastructure.Services;
@@ -30,7 +31,7 @@ public class PurchaseSearchReader(IDbContextFactory<ApplicationDbContext> contex
 												|| later.RecordedAt == assignment.RecordedAt && later.Sequence > assignment.Sequence))
 						: context.CurrentClassifications.Any(pointer => pointer.ReceiptItemId == assignment.ReceiptItemId
 								&& pointer.AssignmentId == assignment.Id));
-		string pattern = LiteralPattern(query);
+		string pattern = LikePattern.Contains(query);
 		var purchases =
 			from item in context.ReceiptItems.IgnoreAutoIncludes().AsNoTracking()
 			where item.DeletedAt == null
@@ -42,14 +43,14 @@ public class PurchaseSearchReader(IDbContextFactory<ApplicationDbContext> contex
 			from canonical in canonicalGroup.DefaultIfEmpty()
 			join assignment in assignments on item.Id equals assignment.ReceiptItemId into assignmentGroup
 			from assignment in assignmentGroup.DefaultIfEmpty()
-			where query == "" || EF.Functions.ILike(item.Description, pattern, @"\")
-								|| (item.ReceiptItemCode != null && EF.Functions.ILike(item.ReceiptItemCode!, pattern, @"\"))
-				|| EF.Functions.ILike(receipt.Location, pattern, @"\")
+			where query == "" || EF.Functions.ILike(item.Description, pattern, LikePattern.EscapeCharacter)
+								|| (item.ReceiptItemCode != null && EF.Functions.ILike(item.ReceiptItemCode!, pattern, LikePattern.EscapeCharacter))
+				|| EF.Functions.ILike(receipt.Location, pattern, LikePattern.EscapeCharacter)
 				|| (canonical != null
 					&& item.NormalizationReviewState != NormalizationReviewState.Excluded
 					&& (options.IncludeUnreviewed || item.NormalizationReviewState == NormalizationReviewState.Verified)
-					&& (EF.Functions.ILike(canonical.CanonicalName, pattern, @"\")
-						|| (canonical.DisplayLabel != null && EF.Functions.ILike(canonical.DisplayLabel, pattern, @"\"))))
+					&& (EF.Functions.ILike(canonical.CanonicalName, pattern, LikePattern.EscapeCharacter)
+						|| (canonical.DisplayLabel != null && EF.Functions.ILike(canonical.DisplayLabel, pattern, LikePattern.EscapeCharacter))))
 			select new { Item = item, Receipt = receipt, Canonical = canonical, Assignment = assignment };
 
 		if (options.CategoryId is Guid filterId)
@@ -75,8 +76,8 @@ public class PurchaseSearchReader(IDbContextFactory<ApplicationDbContext> contex
 
 		if (!string.IsNullOrEmpty(options.Location))
 		{
-			string locationPattern = LiteralPattern(options.Location);
-			purchases = purchases.Where(x => EF.Functions.ILike(x.Receipt.Location, locationPattern, @"\"));
+			string locationPattern = LikePattern.Contains(options.Location);
+			purchases = purchases.Where(x => EF.Functions.ILike(x.Receipt.Location, locationPattern, LikePattern.EscapeCharacter));
 		}
 		if (options.StartDate.HasValue)
 		{
@@ -185,9 +186,6 @@ public class PurchaseSearchReader(IDbContextFactory<ApplicationDbContext> contex
 					options.CategoryView, head).Buckets.Single();
 		}
 	}
-
-	private static string LiteralPattern(string value)
-		=> "%" + value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
 
 	// The first walk validates the filter node's path to a root in each immutable revision.
 	// The second walks its subtree. Both use stable IDs and guard against corrupt cycles.

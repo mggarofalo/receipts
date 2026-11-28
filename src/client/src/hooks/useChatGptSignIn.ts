@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { addSessionChangeListener, getSessionVersion } from "@/lib/auth";
 import { localErrorPolicy } from "@/lib/request-error-policy";
+import { queryKeys } from "@/lib/query-invalidation";
 import type { components } from "@/generated/api";
 
 type Snapshot = components["schemas"]["ChatGptSignInResponse"];
@@ -43,9 +44,9 @@ export function useChatGptSignIn() {
   }, [stop]);
 
   const refresh = useCallback(() => {
-    void cache.invalidateQueries({ queryKey: ["normalization-ai"] });
+    void cache.invalidateQueries({ queryKey: queryKeys.normalizationAi });
     void cache.invalidateQueries({
-      queryKey: ["normalization-catalog", "inbox", "preferences"],
+      queryKey: queryKeys.normalizationInboxPreferences,
     });
   }, [cache]);
 

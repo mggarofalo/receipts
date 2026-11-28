@@ -69,7 +69,7 @@ public class EmbeddingGenerationTrashConcurrencyTests(PostgresFixture fixture) :
 		using EmbeddingGenerationService worker = new(
 			provider.GetRequiredService<IServiceScopeFactory>(),
 			NullLogger<EmbeddingGenerationService>.Instance,
-			publisher.Object);
+			publisher.Object, TimeProvider.System);
 
 		Task<int> generation = worker.ProcessPendingEmbeddingsAsync(CancellationToken.None);
 		IReadOnlyList<string> selected = await embeddings.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));

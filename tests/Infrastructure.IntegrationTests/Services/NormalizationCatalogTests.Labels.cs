@@ -72,7 +72,7 @@ public sealed partial class NormalizationCatalogTests
 		}
 		Func<Task> approve = () => service.ApproveLabelAsync(Actor, target.Id,
 			new(review.ProposedDisplayLabel, review.TargetRevision, review.AffectedItemCount), CancellationToken.None);
-		(await approve.Should().ThrowAsync<NormalizationCatalogException>()).Which.StatusCode.Should().Be(409);
+		(await approve.Should().ThrowAsync<NormalizationCatalogException>()).Which.Status.Should().Be(409);
 		await using var verify = fixture.CreateDbContext();
 		(await verify.NormalizedDescriptions.SingleAsync(x => x.Id == target.Id)).DisplayLabel
 			.Should().Be(change == "rename" ? "Later human curation" : null);

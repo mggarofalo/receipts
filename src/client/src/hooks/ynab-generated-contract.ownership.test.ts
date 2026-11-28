@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import type { components } from "@/generated/api";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import type {
   useBulkPushYnabTransactions,
   usePushYnabTransactions,

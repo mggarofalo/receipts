@@ -2,10 +2,10 @@ import type { Mock } from "vitest";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createQueryWrapper } from "@/test/test-utils";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { useCategoryMapping } from "./useCategoryMapping";
 vi.mock("@/lib/api-client", () => ({
-  default: { POST: vi.fn(), GET: vi.fn() },
+  client: { POST: vi.fn(), GET: vi.fn() },
 }));
 const post = client.POST as unknown as Mock<
   (path: string, options?: { body?: unknown }) => Promise<unknown>

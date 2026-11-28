@@ -1,6 +1,6 @@
 import { screen } from "@testing-library/react";
 import { renderWithQueryClient } from "@/test/test-utils";
-import BackupRestore from "./BackupRestore";
+import { BackupRestore } from "./BackupRestore";
 
 vi.mock("@/hooks/useSessionMutation", async () => {
   const { useMutation } = await import("@tanstack/react-query");

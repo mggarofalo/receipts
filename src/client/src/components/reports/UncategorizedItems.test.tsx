@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { format } from "date-fns";
 import { renderWithQueryClient } from "@/test/test-utils";
-import UncategorizedItems from "./UncategorizedItems";
+import { UncategorizedItems } from "./UncategorizedItems";
 import { taxonomyFixture } from "@/test/taxonomy-fixture";
 
 const mockNavigate = vi.fn();
@@ -11,12 +11,14 @@ vi.mock("react-router", async () => {
   return { ...actual, useNavigate: () => mockNavigate };
 });
 
-vi.mock("@/hooks/useUncategorizedItemsReport", () => ({
+// Keep the real page fetcher so CSV export exercises the shared request.
+vi.mock("@/hooks/useUncategorizedItemsReport", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useUncategorizedItemsReport")>()),
   useUncategorizedItemsReport: vi.fn(),
 }));
 
 vi.mock("@/lib/api-client", () => ({
-  default: { GET: vi.fn(), PUT: vi.fn() },
+  client: { GET: vi.fn(), PUT: vi.fn() },
 }));
 
 vi.mock("@/lib/export-csv", async (importOriginal) => {
@@ -25,7 +27,7 @@ vi.mock("@/lib/export-csv", async (importOriginal) => {
 });
 
 import { useUncategorizedItemsReport } from "@/hooks/useUncategorizedItemsReport";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { downloadCsv } from "@/lib/export-csv";
 import {
   chooseCategoryOption,

@@ -2,7 +2,8 @@ import { useMemo } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { useStableQuery } from "@/hooks/useStableQuery";
 import { useQuery } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-invalidation";
 
 export function useMyAuthAuditLog(
   offset = 0,
@@ -12,9 +13,10 @@ export function useMyAuthAuditLog(
 ) {
   const { user } = useAuth();
   const query = useQuery({
-    queryKey: ["auth-audit", "me", user?.userId, offset, limit, sortBy, sortDirection],
-    queryFn: async () => {
+    queryKey: queryKeys.myAuthAudit(user?.userId, offset, limit, sortBy, sortDirection),
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/auth/audit/me", {
+        signal,
         params: {
           query: {
             offset,
@@ -41,10 +43,11 @@ export function useRecentAuthAuditLogs(
 ) {
   const { enabled = true } = options;
   const query = useQuery({
-    queryKey: ["auth-audit", "recent", offset, limit, sortBy, sortDirection],
+    queryKey: queryKeys.recentAuthAudit(offset, limit, sortBy, sortDirection),
     enabled,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/auth/audit/recent", {
+        signal,
         params: {
           query: {
             offset,
@@ -71,10 +74,11 @@ export function useFailedAuthAttempts(
 ) {
   const { enabled = true } = options;
   const query = useQuery({
-    queryKey: ["auth-audit", "failed", offset, limit, sortBy, sortDirection],
+    queryKey: queryKeys.failedAuthAttempts(offset, limit, sortBy, sortDirection),
     enabled,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/auth/audit/failed", {
+        signal,
         params: {
           query: {
             offset,

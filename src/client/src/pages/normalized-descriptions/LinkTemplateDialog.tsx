@@ -16,7 +16,7 @@ import { useItemTemplates } from "@/hooks/useItemTemplates";
 import { useLinkTemplateMutation } from "@/hooks/useNormalizedDescriptionActions";
 import { useMemo, useState } from "react";
 import { itemsPhrase } from "./action-copy";
-import type { ItemTemplate, NormalizedDescription } from "./types";
+import type { NormalizedDescription } from "./types";
 
 interface LinkTemplateDialogProps {
   source: NormalizedDescription;
@@ -59,7 +59,7 @@ export function LinkTemplateDialog({
     });
 
   const templates = useMemo(
-    () => (data as ItemTemplate[] | undefined) ?? [],
+    () => data ?? [],
     [data],
   );
 

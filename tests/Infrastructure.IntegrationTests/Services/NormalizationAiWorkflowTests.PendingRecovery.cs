@@ -25,7 +25,7 @@ public sealed partial class NormalizationAiWorkflowTests
 		Func<Task> start = () => Service().StartSourcesAsync(Owner, Guid.NewGuid(),
 			[new(new("Synthetic store", "Milk", null), false, true)], "test-model", CancellationToken.None);
 		var error = (await start.Should().ThrowAsync<NormalizationAiException>()).Which;
-		error.StatusCode.Should().Be(409);
+		error.Status.Should().Be(409);
 		error.Code.Should().Be(code);
 		error.Extensions.Should().Contain("normalizedDescriptionId", target.Id)
 			.And.Contain("normalizedDescriptionStatus", wireStatus);

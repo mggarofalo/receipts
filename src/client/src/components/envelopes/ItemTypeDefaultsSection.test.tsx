@@ -21,8 +21,11 @@ import {
   useItemTypeEnvelopeDefaults,
   useSetItemTypeEnvelopeDefault,
   type Envelope,
-  type ItemTypeEnvelopeDefault,
 } from "@/hooks/useEnvelopes";
+import type { components } from "@/generated/api";
+
+type ItemTypeEnvelopeDefault =
+  components["schemas"]["ItemTypeEnvelopeDefaultResponse"];
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture ??= () => false;

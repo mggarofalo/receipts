@@ -8,9 +8,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Infrastructure.Services;
 
-public class AuthAuditService(IDbContextFactory<ApplicationDbContext> contextFactory) : IAuthAuditService
+public class AuthAuditService(IDbContextFactory<ApplicationDbContext> contextFactory, TimeProvider timeProvider) : IAuthAuditService
 {
-	private static readonly Dictionary<string, Expression<Func<AuthAuditLogEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
+	internal static readonly Dictionary<string, Expression<Func<AuthAuditLogEntity, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
 	{
 		["timestamp"] = a => a.Timestamp,
 		["eventType"] = a => a.EventType,
@@ -102,7 +102,7 @@ public class AuthAuditService(IDbContextFactory<ApplicationDbContext> contextFac
 	{
 		await using ApplicationDbContext context = await contextFactory.CreateDbContextAsync(cancellationToken);
 
-		DateTimeOffset cutoff = DateTimeOffset.UtcNow.AddDays(-retentionDays);
+		DateTimeOffset cutoff = timeProvider.GetUtcNow().AddDays(-retentionDays);
 
 		return await context.AuthAuditLogs
 			.Where(a => a.Timestamp < cutoff)

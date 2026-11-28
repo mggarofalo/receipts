@@ -4,7 +4,7 @@ Conventions for building pages, forms, and reusable components in this project.
 
 ## List Pages
 
-Every entity list page (`Accounts.tsx`, `Receipts.tsx`, `Transactions.tsx`, etc.) follows a standard structure. When creating a new list page, replicate this pattern.
+Every entity list page (`Accounts.tsx`, `Cards.tsx`, `Receipts.tsx`, etc.) follows a standard structure. When creating a new list page, replicate this pattern.
 
 ### Setup block
 
@@ -14,7 +14,7 @@ function Entities() {
 
   // 1. Server hooks
   const { sortBy, sortDirection, toggleSort } = useServerSort({ defaultSortBy: "name", defaultSortDirection: "asc" });
-  const { offset, limit, currentPage, pageSize, totalPages, setPage, setPageSize, resetPage } = useServerPagination();
+  const { offset, limit, currentPage, pageSize, totalPages, setPage, setPageSize, resetPage } = useServerPagination({ tableId: "entities", sortBy, sortDirection });
   const { data: entitiesData, total: serverTotal, isLoading } = useEntities(offset, limit, sortBy, sortDirection);
 
   // 2. Client state
@@ -201,7 +201,7 @@ pickers rely on server-side auto-pagination to make every value searchable and
 selectable. If a list becomes too large to render efficiently, add explicit
 virtualization or server-backed search with loading and error states instead of
 discarding entries.
-- Toasts: `sonner` — call `toast.success()` / `toast.error()` in mutation hooks
+- Toasts: `sonner`. Mutation hooks toast success; error toasts belong to the cache presenter selected by `request-error-policy.ts` ([Request error presentation](../request-errors.md))
 - Icons: `lucide-react`
 ## Keyboard command selection and labels
 

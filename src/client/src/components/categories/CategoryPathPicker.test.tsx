@@ -11,10 +11,10 @@ import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import type { CategoryNode, CategoryRevision } from "@/lib/category-paths";
 import { renderWithQueryClient } from "@/test/test-utils";
-import mockClient, { resetMockClient } from "@/test/mock-api-client";
+import { mockClient, resetMockClient } from "@/test/mock-api-client";
 import { CategoryPathPicker } from "./CategoryPathPicker";
 
-vi.mock("@/lib/api-client", () => ({ default: mockClient }));
+vi.mock("@/lib/api-client", () => ({ client: mockClient }));
 
 const RECENT_KEY = "category-picker:recent";
 

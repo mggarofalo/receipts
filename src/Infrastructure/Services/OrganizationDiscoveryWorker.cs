@@ -1,4 +1,5 @@
 using Application.Classification;
+using Infrastructure.Utilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -7,7 +8,7 @@ namespace Infrastructure.Services;
 
 /// <summary>Resumes durable discovery after restart. Never sends provider requests or applies classifications.</summary>
 public sealed class OrganizationDiscoveryWorker(IServiceScopeFactory scopes,
-	ILogger<OrganizationDiscoveryWorker> logger) : BackgroundService
+	ILogger<OrganizationDiscoveryWorker> logger, TimeProvider clock) : BackgroundService
 {
 	private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
 	private static readonly TimeSpan PassTimeout = TimeSpan.FromSeconds(15);
@@ -27,8 +28,7 @@ public sealed class OrganizationDiscoveryWorker(IServiceScopeFactory scopes,
 			{
 				logger.LogWarning("Organization discovery deferred ({ExceptionType})", exception.GetType().Name);
 			}
-			try { await Task.Delay(PollInterval, stoppingToken); }
-			catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+			if (!await PollingDelay.WaitAsync(clock, PollInterval, stoppingToken)) { break; }
 		}
 	}
 

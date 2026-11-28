@@ -19,7 +19,7 @@ import { AppearanceProvider } from "@/contexts/AppearanceContext";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { RootLayout } from "@/components/RootLayout";
 import { ReceiptItemForm } from "./ReceiptItemForm";
-import NormalizedDescriptions from "@/pages/NormalizedDescriptions";
+import { NormalizedDescriptions } from "@/pages/NormalizedDescriptions";
 import { createAppQueryClient } from "@/lib/query-client";
 import { clearTokens, setTokens } from "@/lib/auth";
 import {

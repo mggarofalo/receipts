@@ -10,7 +10,7 @@ const transport = vi.hoisted(() => ({
   PUT: vi.fn(),
   DELETE: vi.fn(),
 }));
-vi.mock("@/lib/api-client", () => ({ default: transport }));
+vi.mock("@/lib/api-client", () => ({ client: transport }));
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();

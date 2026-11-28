@@ -1,10 +1,10 @@
 import { renderHook, waitFor } from "@testing-library/react";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { createQueryWrapper } from "@/test/test-utils";
 import { extractErrorMessage } from "@/lib/problem-details";
 import { useReceiptNormalizationCandidates } from "./useReceiptNormalizationCandidates";
 
-vi.mock("@/lib/api-client", () => ({ default: { GET: vi.fn() } }));
+vi.mock("@/lib/api-client", () => ({ client: { GET: vi.fn() } }));
 const api = vi.mocked(client);
 const source = { location: "Store A", description: "BF FRANKS", itemCode: null as string | null };
 beforeEach(() => vi.clearAllMocks());

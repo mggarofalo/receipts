@@ -29,7 +29,7 @@ const loginSchema = z.object({
 
 type LoginFormValues = z.infer<typeof loginSchema>;
 
-function Login() {
+export function Login() {
   usePageTitle("Sign In");
   const { user, mustResetPassword, login } = useAuth();
   const [error, setError] = useState<string | null>(null);
@@ -137,5 +137,3 @@ function Login() {
     </div>
   );
 }
-
-export default Login;

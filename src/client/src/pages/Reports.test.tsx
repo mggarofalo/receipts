@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route, useLocation } from "react-router";
 import { renderWithProviders } from "@/test/test-utils";
-import Reports, { REPORTS, REPORT_GROUPS } from "./Reports";
+import { Reports, REPORTS, REPORT_GROUPS } from "./Reports";
 
 // jsdom polyfills required by Radix UI Select (used for the report picker).
 beforeAll(() => {
@@ -32,47 +32,47 @@ vi.mock("@/hooks/useReportsHealthSummary", () => ({
 }));
 
 vi.mock("@/components/reports/OutOfBalance", () => ({
-  default: () => <div data-testid="report-out-of-balance">Out of Balance</div>,
+  OutOfBalance: () => <div data-testid="report-out-of-balance">Out of Balance</div>,
 }));
 
 vi.mock("@/components/reports/ItemCostOverTime", () => ({
-  default: () => (
+  ItemCostOverTime: () => (
     <div data-testid="report-item-cost-over-time">Item Cost Over Time</div>
   ),
 }));
 
 vi.mock("@/components/reports/SpendingByLocation", () => ({
-  default: () => (
+  SpendingByLocation: () => (
     <div data-testid="report-spending-by-location">Spending by Location</div>
   ),
 }));
 
 vi.mock("@/components/reports/CategoryTrends", () => ({
-  default: () => (
+  CategoryTrends: () => (
     <div data-testid="report-category-trends">Category Trends</div>
   ),
 }));
 
 vi.mock("@/components/reports/BudgetTrends", () => ({
-  default: () => (
+  BudgetTrends: () => (
     <div data-testid="report-spending-by-envelope">Spending by Envelope</div>
   ),
 }));
 
 vi.mock("@/components/reports/DuplicateDetection", () => ({
-  default: () => (
+  DuplicateDetection: () => (
     <div data-testid="report-duplicate-detection">Duplicate Detection</div>
   ),
 }));
 
 vi.mock("@/components/reports/UncategorizedItems", () => ({
-  default: () => (
+  UncategorizedItems: () => (
     <div data-testid="report-uncategorized-items">Uncategorized Items</div>
   ),
 }));
 
 vi.mock("@/components/reports/SpendingByNormalizedDescription", () => ({
-  default: () => (
+  SpendingByNormalizedDescription: () => (
     <div data-testid="report-spending-by-normalized-description">
       Spending by Normalized Description
     </div>

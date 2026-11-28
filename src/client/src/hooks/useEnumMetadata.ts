@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
+import { queryKeys } from "@/lib/query-invalidation";
 
 type EnumValuePair = components["schemas"]["EnumValuePair"];
 type EnumMetadataResponse = components["schemas"]["EnumMetadataResponse"];
@@ -16,9 +17,9 @@ function toLabelMap(pairs: EnumValuePair[]): Record<string, string> {
 
 export function useEnumMetadata() {
   const query = useQuery({
-    queryKey: ["metadata", "enums"],
-    queryFn: async () => {
-      const { data, error } = await client.GET("/api/metadata/enums");
+    queryKey: queryKeys.enumMetadata,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await client.GET("/api/metadata/enums", { signal });
       if (error) throw error;
       return data as EnumMetadataResponse;
     },

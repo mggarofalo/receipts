@@ -181,12 +181,12 @@ public sealed partial class CategoryAssistanceAutoWriterTests
 	}
 
 	private Task<string> ExportAsync() =>
-		new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 
 	private async Task ImportAsync(string path)
 	{
 		await using var stream = File.OpenRead(path);
-		await new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance).ImportFromSqliteAsync(stream, default);
+		await new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance, TimeProvider.System).ImportFromSqliteAsync(stream, default);
 	}
 
 	private static async Task<object?> ArchiveScalarAsync(string path, string sql)

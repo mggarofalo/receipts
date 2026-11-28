@@ -3,14 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithQueryClient } from "@/test/test-utils";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { RememberCategory, RememberCategoryControl } from "./RememberCategory";
 const permissions = vi.hoisted(() => ({ admin: true }));
 vi.mock("@/hooks/usePermission", () => ({
   usePermission: () => ({ isAdmin: () => permissions.admin }),
 }));
 vi.mock("@/lib/api-client", () => ({
-  default: { POST: vi.fn(), GET: vi.fn() },
+  client: { POST: vi.fn(), GET: vi.fn() },
 }));
 const post = client.POST as unknown as Mock<
   (path: string, options?: { body?: unknown }) => Promise<unknown>

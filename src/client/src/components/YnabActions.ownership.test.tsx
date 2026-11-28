@@ -30,7 +30,7 @@ import { mockReceiptListItemResponse } from "@/test/mock-api";
 import { YnabMemoSyncContent } from "./YnabMemoSyncContent";
 import { YnabPushButton } from "./YnabPushButton";
 import { YnabBulkSyncCard } from "./YnabBulkSyncCard";
-import Receipts from "@/pages/Receipts";
+import { Receipts } from "@/pages/Receipts";
 import { CommandPalette } from "./CommandPalette";
 import { TooltipProvider } from "./ui/tooltip";
 import "@/test/setup-combobox-polyfills";
@@ -145,11 +145,16 @@ const server = setupServer(
   ),
   ...actionPaths.map((path) =>
     http.post(`*/api/ynab/${path}`, async ({ request }) => {
-      calls.push({ path, body: await request.json() });
-      if (path === heldPath) {
-        heldSignal = request.signal;
-        started.resolve();
-        await gate.promise;
+      // Bind this test's recorder and gate before the first await, so a request
+      // left over from an earlier (e.g. timed-out) test records into that test,
+      // never into the next one after beforeEach replaces them.
+      const recorder = calls;
+      const hold = path === heldPath ? { gate, started } : undefined;
+      if (hold) heldSignal = request.signal;
+      recorder.push({ path, body: await request.json() });
+      if (hold) {
+        hold.started.resolve();
+        await hold.gate.promise;
       }
       if (path === failurePath)
         return HttpResponse.json(
@@ -261,7 +266,7 @@ it("keeps selected receipts and presents one local bulk-push transport failure",
   const selection = await screen.findByRole("checkbox", {
     name: "Select Action store",
   });
-  await userEvent.setup().click(selection);
+  await userEvent.setup({ delay: null }).click(selection);
   await clickAction("Push to YNAB");
   await waitFor(() =>
     expect(errorToast).toHaveBeenCalledWith(
@@ -303,7 +308,7 @@ it.each([1, 2])(
       }),
     );
     renderAction(<PaletteHost />);
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     try {
       for (let index = 0; index < count; index++) {
         if (index)
@@ -362,7 +367,7 @@ it.each([1, 2])(
 async function clickAction(name: string) {
   const button = await screen.findByRole("button", { name });
   await waitFor(() => expect(button).toBeEnabled());
-  await userEvent.setup().click(button);
+  await userEvent.setup({ delay: null }).click(button);
 }
 async function settled() {
   await waitFor(() => expect(queryClient.isMutating()).toBe(0));
@@ -499,7 +504,7 @@ it.each(["failed", "reconciledSkipped", "synced", "alreadySynced"] as const)(
     resolveOutcome = outcome;
     const dialog = await openCandidate();
     await userEvent
-      .setup()
+      .setup({ delay: null })
       .click(within(dialog).getByRole("button", { name: "Select" }));
     await settled();
     expect(calls.filter((call) => call.path === "sync-memos/resolve")).toEqual([
@@ -536,7 +541,7 @@ it("blocks concurrent memo actions and refuses dialog dismissal while resolution
   const dialog = await openCandidate(2);
   const selects = within(dialog).getAllByRole("button", { name: "Select" });
   expect(selects).toHaveLength(2);
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   await user.click(selects[0]);
   await started.promise;
   try {
@@ -570,7 +575,7 @@ it("blocks concurrent memo actions and refuses dialog dismissal while resolution
 
 it("cannot dispatch an obsolete candidate choice while a new memo sync is pending", async () => {
   const dialog = await openCandidate(2);
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   await user.keyboard("{Escape}");
   await waitFor(() => expect(dialog).not.toBeInTheDocument());
   heldPath = "sync-memos";
@@ -606,7 +611,7 @@ it("suppresses obsolete resolution feedback and follow-up after a real session t
   const dialog = await openCandidate();
   const oldClient = queryClient;
   await userEvent
-    .setup()
+    .setup({ delay: null })
     .click(within(dialog).getByRole("button", { name: "Select" }));
   await started.promise;
   const mutation = oldClient
@@ -732,7 +737,7 @@ it.each([
     } else {
       owner = await openCandidate();
       await userEvent
-        .setup()
+        .setup({ delay: null })
         .click(within(owner).getByRole("button", { name: "Select" }));
     }
     await settled();

@@ -3,12 +3,12 @@ import { usePersistedTablePageSize } from "@/hooks/usePersistedTablePageSize";
 import { isPageSize } from "@/lib/page-size";
 import { useNavigate } from "react-router";
 import {
+  fetchOutOfBalanceReportPage,
   useOutOfBalanceReport,
   type OutOfBalanceParams,
 } from "@/hooks/useOutOfBalanceReport";
 import { useCsvExport } from "@/hooks/useCsvExport";
 import { useReportSearchParams } from "@/hooks/useReportSearchParams";
-import client from "@/lib/api-client";
 import { csvFilename } from "@/lib/export-csv";
 import { fetchAllReportPages } from "@/lib/fetch-all-report-pages";
 import { formatCurrency } from "@/lib/format";
@@ -53,7 +53,7 @@ function parseOutOfBalanceParams(
   };
 }
 
-export default function OutOfBalance() {
+export function OutOfBalance() {
   const navigate = useNavigate();
   const [urlParams, updateParams] = useReportSearchParams(
     parseOutOfBalanceParams,
@@ -92,20 +92,12 @@ export default function OutOfBalance() {
       rows: async () => {
         const items = await fetchAllReportPages(
           async (exportPage, exportPageSize) => {
-            const { data: pageData, error } = await client.GET(
-              "/api/reports/out-of-balance",
-              {
-                params: {
-                  query: {
-                    sortBy,
-                    sortDirection,
-                    page: exportPage,
-                    pageSize: exportPageSize,
-                  },
-                },
-              },
-            );
-            if (error) throw error;
+            const pageData = await fetchOutOfBalanceReportPage({
+              sortBy,
+              sortDirection,
+              page: exportPage,
+              pageSize: exportPageSize,
+            });
             return {
               items: pageData?.items ?? [],
               totalCount: Number(pageData?.totalCount ?? 0),

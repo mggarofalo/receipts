@@ -8,6 +8,7 @@ public class GetYnabCategoriesQueryHandler(IYnabApiClient ynabApiClient) : IRequ
 {
 	public async ValueTask<List<YnabCategory>> Handle(GetYnabCategoriesQuery request, CancellationToken cancellationToken)
 	{
-		return await ynabApiClient.GetCategoriesAsync(request.BudgetId, cancellationToken);
+		List<YnabCategory> categories = await ynabApiClient.GetCategoriesAsync(request.BudgetId, cancellationToken);
+		return categories.Where(category => !category.Hidden).ToList();
 	}
 }

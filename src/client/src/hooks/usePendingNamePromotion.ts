@@ -1,22 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
-import client from "@/lib/api-client";
-import { parseProblemDetails, toApiError } from "@/lib/problem-details";
+import { client } from "@/lib/api-client";
+import { parseProblemDetails } from "@/lib/problem-details";
 import { toast } from "sonner";
-import { repairDomainChange } from "@/lib/query-invalidation";
+import { queryKeys, repairDomainChange } from "@/lib/query-invalidation";
 import { getSessionVersion } from "@/lib/auth";
-
-export const promotionPreviewQueryKey = [
-  "normalized-descriptions",
-  "promotions",
-  "preview",
-] as const;
-
-export const promotionHistoryQueryKey = [
-  "normalized-descriptions",
-  "promotions",
-  "history",
-] as const;
 
 function plural(count: number, one: string, many: string) {
   return `${count} ${count === 1 ? one : many}`;
@@ -25,13 +13,13 @@ function plural(count: number, one: string, many: string) {
 /** The pending-review names a promotion would make active (RECEIPTS-1107). */
 export function usePendingNamePromotionPreview() {
   return useQuery({
-    queryKey: promotionPreviewQueryKey,
-    queryFn: async () => {
-      const { data, error, response } = await client.GET(
-        "/api/normalized-descriptions/promotions/preview",
+    queryKey: queryKeys.promotionPreview,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await client.GET(
+        "/api/normalized-descriptions/promotions/preview", { signal },
       );
       // Admin-gated: a bodiless 403 must not read as "nothing to promote".
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data;
     },
   });
@@ -39,12 +27,12 @@ export function usePendingNamePromotionPreview() {
 
 export function usePendingNamePromotions() {
   return useQuery({
-    queryKey: promotionHistoryQueryKey,
-    queryFn: async () => {
-      const { data, error, response } = await client.GET(
-        "/api/normalized-descriptions/promotions",
+    queryKey: queryKeys.promotionHistory,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await client.GET(
+        "/api/normalized-descriptions/promotions", { signal },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data;
     },
   });
@@ -67,11 +55,11 @@ export function usePromotePendingNamesMutation() {
     }: {
       expectedFingerprint: string;
     }) => {
-      const { data, error, response } = await client.POST(
+      const { data, error } = await client.POST(
         "/api/normalized-descriptions/promotions",
         { body: { expectedFingerprint } },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data;
     },
     onSuccess: (data) => {
@@ -86,7 +74,7 @@ export function usePromotePendingNamesMutation() {
       // The global handler shows the server's message. A 409 means the eligible set moved,
       // so refetch it before the operator confirms again.
       if (parseProblemDetails(error)?.status === 409) {
-        queryClient.invalidateQueries({ queryKey: promotionPreviewQueryKey });
+        queryClient.invalidateQueries({ queryKey: queryKeys.promotionPreview });
       }
     },
     onSettled: () => repairAfterWrite(queryClient),
@@ -97,11 +85,11 @@ export function useUndoPendingNamePromotionMutation() {
   const queryClient = useQueryClient();
   return useSessionMutation({
     mutationFn: async ({ id }: { id: string }) => {
-      const { data, error, response } = await client.POST(
+      const { data, error } = await client.POST(
         "/api/normalized-descriptions/promotions/{id}/undo",
         { params: { path: { id } } },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data;
     },
     onSuccess: (data) => {

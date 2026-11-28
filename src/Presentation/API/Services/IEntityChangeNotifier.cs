@@ -1,11 +1,13 @@
+using Application.Models.CommittedChanges;
+
 namespace API.Services;
 
 public interface IEntityChangeNotifier
 {
-	Task NotifyCreated(string entityType, Guid id);
-	Task NotifyUpdated(string entityType, Guid id);
-	Task NotifyDeleted(string entityType, Guid id);
-	Task NotifyBulkChanged(string entityType, string changeType, IEnumerable<Guid> ids);
-	Task NotifyAllChanged(string entityType, string changeType);
-	Task NotifyAllChanged(string entityType, string changeType, bool suppressToast);
+	Task NotifyCreated(CommittedEntityType entityType, Guid id);
+	Task NotifyUpdated(CommittedEntityType entityType, Guid id);
+	Task NotifyDeleted(CommittedEntityType entityType, Guid id);
+	Task NotifyBulkChanged(CommittedEntityType entityType, CommittedChangeType changeType, IEnumerable<Guid> ids);
+	Task NotifyAllChanged(CommittedEntityType entityType, CommittedChangeType changeType);
+	Task NotifyAllChanged(CommittedEntityType entityType, CommittedChangeType changeType, bool suppressToast);
 }

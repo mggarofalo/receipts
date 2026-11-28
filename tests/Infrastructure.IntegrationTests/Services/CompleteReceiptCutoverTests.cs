@@ -54,7 +54,7 @@ public sealed class CompleteReceiptCutoverTests(PostgresFixture server) : Isolat
 		var migration = new LegacyTaxonomyMigrationService(new Factory(fixture));
 		var plan = await migration.PreflightAsync(new("receipt-cutover", Guid.NewGuid(), ActorId, DateTimeOffset.UtcNow));
 		await migration.ApplyAsync(LegacyMigrationFreeze.Source(plan));
-		var tree = new TaxonomyService(new Factory(fixture), TimeProvider.System);
+		var tree = new TaxonomyService(new Factory(fixture), TimeProvider.System, new NullCommittedChangePublisher());
 		var head = (await tree.ReadAsync(null))!;
 		Guid category = Guid.NewGuid();
 		var revision = await tree.ChangeAsync(ActorId, new(head.Id, Guid.NewGuid(), "Receipt cutover category",
@@ -76,12 +76,12 @@ public sealed class CompleteReceiptCutoverTests(PostgresFixture server) : Isolat
 	private async Task VerifyPortableBackupAsync()
 	{
 		var factory = new Factory(fixture);
-		string path = await new BackupService(factory, NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(factory, NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
 			await using var target = await fixture.CreateIsolatedAsync();
 			await using var stream = File.OpenRead(path);
-			await new BackupImportService(new Factory(target), NullLogger<BackupImportService>.Instance)
+			await new BackupImportService(new Factory(target), NullLogger<BackupImportService>.Instance, TimeProvider.System)
 				.ImportFromSqliteAsync(stream, default);
 			await using var sourceDb = fixture.CreateDbContext();
 			await using var targetDb = target.CreateDbContext();

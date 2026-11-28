@@ -40,7 +40,7 @@ public sealed partial class NormalizationCatalogTests
 
 		Func<Task> save = () => EntryWriter().CreateAsync(EntryReceipt(), [], [EntryItem(null), stale], [], CancellationToken.None);
 		var failure = (await save.Should().ThrowAsync<NormalizationCatalogException>()).Which;
-		failure.StatusCode.Should().Be(409);
+		failure.Status.Should().Be(409);
 		failure.Code.Should().Be("normalization_mapping_changed");
 
 		await using var after = fixture.CreateDbContext();

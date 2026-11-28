@@ -67,7 +67,7 @@ export function CardForm({
   const { data: accounts } = accountsQuery;
 
   const accountOptions = useMemo(() => {
-    const active = (accounts as { id: string; name: string }[] | undefined) ?? [];
+    const active = accounts ?? [];
     return active.map((a) => ({ value: a.id, label: a.name }));
   }, [accounts]);
 

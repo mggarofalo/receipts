@@ -6,8 +6,10 @@ using API.Services;
 using Application.Commands.Account.Create;
 using Application.Commands.Account.Delete;
 using Application.Commands.Account.Update;
+using Application.Exceptions;
 using Application.Interfaces.Services;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Application.Queries.Core.Account;
 using Application.Queries.Core.Card;
 using Domain.Core;
@@ -390,11 +392,6 @@ public class AccountsControllerTests
 		// Arrange
 		Guid id = Guid.NewGuid();
 
-		_accountServiceMock.Setup(s => s.GetCardCountByAccountIdAsync(id, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(0);
-		_accountServiceMock.Setup(s => s.GetTransactionCountByAccountIdAsync(id, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(0);
-
 		_mediatorMock.Setup(m => m.Send(
 			It.Is<DeleteAccountCommand>(c => c.Id == id),
 			It.IsAny<CancellationToken>()))
@@ -412,11 +409,6 @@ public class AccountsControllerTests
 	{
 		// Arrange
 		Guid id = Guid.NewGuid();
-
-		_accountServiceMock.Setup(s => s.GetCardCountByAccountIdAsync(id, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(0);
-		_accountServiceMock.Setup(s => s.GetTransactionCountByAccountIdAsync(id, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(0);
 
 		_mediatorMock.Setup(m => m.Send(
 			It.Is<DeleteAccountCommand>(c => c.Id == id),
@@ -436,38 +428,19 @@ public class AccountsControllerTests
 		// Arrange
 		Guid id = Guid.NewGuid();
 
-		_accountServiceMock.Setup(s => s.GetCardCountByAccountIdAsync(id, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(5);
+		_mediatorMock.Setup(m => m.Send(
+			It.Is<DeleteAccountCommand>(c => c.Id == id),
+			It.IsAny<CancellationToken>()))
+			.ThrowsAsync(ResourceInUseException.AccountHasCards(5));
 
 		// Act
 		Results<NoContent, NotFound, ConflictProblem> result = await _controller.DeleteAccount(id);
 
 		// Assert
-		Assert.IsType<ConflictProblem>(result.Result);
-	}
-
-	[Fact]
-	public async Task DeleteAccount_ReturnsConflict_WhenTransactionsExist_EvenWithNoCards()
-	{
-		// RECEIPTS-754: transactions can outlive the card that created them, so an account
-		// with zero cards can still own transactions. Deleting it must not cascade-destroy
-		// them — the guard rejects the delete with 409 and never reaches the delete command.
-		// Arrange
-		Guid id = Guid.NewGuid();
-
-		_accountServiceMock.Setup(s => s.GetCardCountByAccountIdAsync(id, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(0);
-		_accountServiceMock.Setup(s => s.GetTransactionCountByAccountIdAsync(id, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(7);
-
-		// Act
-		Results<NoContent, NotFound, ConflictProblem> result = await _controller.DeleteAccount(id);
-
-		// Assert
-		Assert.IsType<ConflictProblem>(result.Result);
-		_mediatorMock.Verify(
-			m => m.Send(It.IsAny<DeleteAccountCommand>(), It.IsAny<CancellationToken>()),
-			Times.Never);
+		ConflictProblem conflict = Assert.IsType<ConflictProblem>(result.Result);
+		conflict.Value!.Detail.Should().Be("Cannot delete — 5 card(s) reference this account");
+		conflict.Value.Extensions["cardCount"].Should().Be(5);
+		_notifierMock.Verify(n => n.NotifyDeleted(It.IsAny<CommittedEntityType>(), It.IsAny<Guid>()), Times.Never);
 	}
 
 	[Fact]
@@ -475,11 +448,6 @@ public class AccountsControllerTests
 	{
 		// Arrange
 		Guid id = Guid.NewGuid();
-
-		_accountServiceMock.Setup(s => s.GetCardCountByAccountIdAsync(id, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(0);
-		_accountServiceMock.Setup(s => s.GetTransactionCountByAccountIdAsync(id, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(0);
 
 		_mediatorMock.Setup(m => m.Send(
 			It.Is<DeleteAccountCommand>(c => c.Id == id),

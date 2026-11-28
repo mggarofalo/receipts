@@ -13,7 +13,7 @@ public static class ChatGptCatalogEvaluationCommand
 	private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
 	public static async Task<int> RunAsync(string model, string split, string reportPath, IChatGptRunner runner,
-		TextWriter output, CancellationToken cancellationToken)
+		TextWriter output, TimeProvider timeProvider, CancellationToken cancellationToken)
 	{
 		if (split is not ("example" or "holdout") || string.IsNullOrWhiteSpace(model) || model.Length > 128 || model.Any(char.IsControl))
 		{ throw new ArgumentException("Choose an explicit model and split."); }
@@ -46,7 +46,7 @@ public static class ChatGptCatalogEvaluationCommand
 		int attempted = 0;
 		int exitCode = 0;
 		string? errorCode = null;
-		DateTimeOffset startedAt = DateTimeOffset.UtcNow;
+		DateTimeOffset startedAt = timeProvider.GetUtcNow();
 		await output.WriteLineAsync($"Synthetic catalog {split} experiment: at most {cases.Count} model requests. Requests may consume plan allowance. No receipt database is read or changed.");
 		try
 		{
@@ -127,7 +127,7 @@ public static class ChatGptCatalogEvaluationCommand
 			qualityGate = "Not established: human labels and representative live baseline required.",
 			retrievalEvidence = "Candidate presence in synthetic fixtures only; production retrieval recall requires separate database tests.",
 			startedAt,
-			completedAt = DateTimeOffset.UtcNow,
+			completedAt = timeProvider.GetUtcNow(),
 			plannedRequests = cases.Count,
 			attemptedRequests = attempted,
 			status = exitCode == 0 ? "completed" : exitCode == 130 ? "cancelled" : "stopped_on_failure",

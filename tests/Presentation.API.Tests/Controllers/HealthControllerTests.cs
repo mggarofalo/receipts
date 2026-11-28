@@ -1,49 +1,47 @@
 using API.Controllers;
-using Infrastructure;
+using Application.Interfaces;
+using FluentAssertions;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.HttpResults;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
 namespace Presentation.API.Tests.Controllers;
 
+/// <summary>
+/// <c>GET /api/health</c> is the Docker HEALTHCHECK and the update/rollback scripts' probe, so
+/// its status codes and bodies are pinned byte for byte.
+/// </summary>
 public class HealthControllerTests
 {
-	[Fact]
-	public async Task Get_WhenDatabaseIsHealthy_ReturnsOk()
+	[Theory]
+	[InlineData(true, StatusCodes.Status200OK, "{\"status\":\"Healthy\",\"database\":true}")]
+	[InlineData(false, StatusCodes.Status503ServiceUnavailable, "{\"status\":\"Unhealthy\",\"database\":false}")]
+	public async Task Get_ReportsTheDatabaseProbe(bool canConnect, int status, string body)
 	{
-		Mock<DatabaseFacade> dbFacadeMock = new(Mock.Of<DbContext>());
-		dbFacadeMock.Setup(d => d.CanConnectAsync(It.IsAny<CancellationToken>()))
-			.ReturnsAsync(true);
-
-		Mock<ApplicationDbContext> dbContextMock = new(
-			new DbContextOptionsBuilder<ApplicationDbContext>().Options);
-		dbContextMock.Setup(c => c.Database).Returns(dbFacadeMock.Object);
-
+		// Arrange
+		Mock<IDatabaseHealthProbe> probe = new();
+		probe.Setup(p => p.CanConnectAsync(It.IsAny<CancellationToken>())).ReturnsAsync(canConnect);
 		HealthController controller = new();
 
-		IResult result = await controller.Get(dbContextMock.Object, CancellationToken.None);
+		// Act
+		IResult result = await controller.Get(probe.Object, CancellationToken.None);
+		(int actualStatus, string actualBody) = await ExecuteAsync(result);
 
-		Ok<object> okResult = Assert.IsType<Ok<object>>(result);
-		Assert.NotNull(okResult.Value);
+		// Assert
+		actualStatus.Should().Be(status);
+		actualBody.Should().Be(body);
 	}
 
-	[Fact]
-	public async Task Get_WhenDatabaseIsUnhealthy_Returns503()
+	private static async Task<(int Status, string Body)> ExecuteAsync(IResult result)
 	{
-		Mock<DatabaseFacade> dbFacadeMock = new(Mock.Of<DbContext>());
-		dbFacadeMock.Setup(d => d.CanConnectAsync(It.IsAny<CancellationToken>()))
-			.ReturnsAsync(false);
-
-		Mock<ApplicationDbContext> dbContextMock = new(
-			new DbContextOptionsBuilder<ApplicationDbContext>().Options);
-		dbContextMock.Setup(c => c.Database).Returns(dbFacadeMock.Object);
-
-		HealthController controller = new();
-
-		IResult result = await controller.Get(dbContextMock.Object, CancellationToken.None);
-
-		Assert.IsNotType<Ok<object>>(result);
+		DefaultHttpContext context = new()
+		{
+			RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
+			Response = { Body = new MemoryStream() },
+		};
+		await result.ExecuteAsync(context);
+		context.Response.Body.Position = 0;
+		using StreamReader reader = new(context.Response.Body);
+		return (context.Response.StatusCode, await reader.ReadToEndAsync());
 	}
 }

@@ -25,13 +25,13 @@ public class CommittedChangePublisherTests
 		switch (changeType)
 		{
 			case CommittedChangeType.Created:
-				_notifier.Verify(n => n.NotifyCreated("normalized-description", id), Times.Once);
+				_notifier.Verify(n => n.NotifyCreated(CommittedEntityType.NormalizedDescription, id), Times.Once);
 				break;
 			case CommittedChangeType.Updated:
-				_notifier.Verify(n => n.NotifyUpdated("normalized-description", id), Times.Once);
+				_notifier.Verify(n => n.NotifyUpdated(CommittedEntityType.NormalizedDescription, id), Times.Once);
 				break;
 			case CommittedChangeType.Deleted:
-				_notifier.Verify(n => n.NotifyDeleted("normalized-description", id), Times.Once);
+				_notifier.Verify(n => n.NotifyDeleted(CommittedEntityType.NormalizedDescription, id), Times.Once);
 				break;
 			default:
 				throw new ArgumentOutOfRangeException(nameof(changeType));
@@ -40,26 +40,19 @@ public class CommittedChangePublisherTests
 	}
 
 	[Theory]
-	[InlineData(CommittedEntityType.Taxonomy, CommittedChangeType.Updated, "taxonomy", "updated")]
-	[InlineData(CommittedEntityType.NormalizedDescription, CommittedChangeType.Updated, "normalized-description", "updated")]
-	[InlineData(CommittedEntityType.YnabBudget, CommittedChangeType.Updated, "ynab-budget", "updated")]
-	[InlineData(CommittedEntityType.YnabMapping, CommittedChangeType.Deleted, "ynab-mapping", "deleted")]
-	[InlineData(CommittedEntityType.YnabSyncRecord, CommittedChangeType.Created, "ynab-sync-record", "created")]
-	[InlineData(CommittedEntityType.YnabSyncEvent, CommittedChangeType.Created, "ynab-sync-event", "created")]
-	[InlineData(CommittedEntityType.ReceiptItem, CommittedChangeType.Updated, "receipt-item", "updated")]
-	[InlineData(CommittedEntityType.ItemEmbedding, CommittedChangeType.Updated, "item-embedding", "updated")]
+	[InlineData(CommittedEntityType.Taxonomy, CommittedChangeType.Updated)]
+	[InlineData(CommittedEntityType.YnabMapping, CommittedChangeType.Deleted)]
+	[InlineData(CommittedEntityType.YnabSyncRecord, CommittedChangeType.Created)]
 	public async Task PublishAsync_EntityIdAbsent_PublishesNeutralCollectionRepair(
 		CommittedEntityType entityType,
-		CommittedChangeType changeType,
-		string expectedEntityType,
-		string expectedChangeType)
+		CommittedChangeType changeType)
 	{
 		CommittedChangePublisher publisher = new(_notifier.Object);
 
 		await publisher.PublishAsync(new(entityType, changeType));
 
 		_notifier.Verify(
-			n => n.NotifyAllChanged(expectedEntityType, expectedChangeType, false),
+			n => n.NotifyAllChanged(entityType, changeType, false),
 			Times.Once);
 		_notifier.VerifyNoOtherCalls();
 	}
@@ -75,7 +68,7 @@ public class CommittedChangePublisherTests
 			SuppressToast: true));
 
 		_notifier.Verify(
-			n => n.NotifyAllChanged("item-embedding", "updated", true),
+			n => n.NotifyAllChanged(CommittedEntityType.ItemEmbedding, CommittedChangeType.Updated, true),
 			Times.Once);
 		_notifier.VerifyNoOtherCalls();
 	}

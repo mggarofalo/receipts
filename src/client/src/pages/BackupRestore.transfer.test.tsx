@@ -9,7 +9,7 @@ import { showError, showSuccess } from "@/lib/toast";
 import { useDashboardEarliestReceiptYear } from "@/hooks/useDashboard";
 import { renderWithProviders } from "@/test/test-utils";
 import { server } from "@/test/msw/server";
-import BackupRestore from "./BackupRestore";
+import { BackupRestore } from "./BackupRestore";
 
 vi.hoisted(() => vi.stubEnv("VITE_API_URL", "http://backup-transfer.test"));
 vi.mock("@/lib/toast", () => ({ showSuccess: vi.fn(), showError: vi.fn() }));

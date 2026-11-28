@@ -57,25 +57,6 @@ public class AccountServiceTests
 	}
 
 	[Fact]
-	public async Task GetAllAsync_ReturnsAllAccounts()
-	{
-		// Arrange
-		List<AccountEntity> entities = AccountEntityGenerator.GenerateList(3);
-
-		_mockRepository.Setup(r => r.GetCountAsync(It.IsAny<CancellationToken>())).ReturnsAsync(entities.Count);
-		_mockRepository.Setup(r => r.GetAllAsync(0, 50, It.IsAny<SortParams>(), It.IsAny<CancellationToken>())).ReturnsAsync(entities);
-
-		// Act
-		PagedResult<Account> actual = await _service.GetAllAsync(0, 50, SortParams.Default, CancellationToken.None);
-
-		// Assert
-		Assert.Equal(entities.Count, actual.Data.Count);
-		Assert.Equal(entities.Count, actual.Total);
-		Assert.Equal(0, actual.Offset);
-		Assert.Equal(50, actual.Limit);
-	}
-
-	[Fact]
 	public async Task GetAllAsync_WithIsActive_FiltersAndReturnsCorrectCount()
 	{
 		// Arrange
@@ -157,20 +138,6 @@ public class AccountServiceTests
 	}
 
 	[Fact]
-	public async Task GetCountAsync_ReturnsCorrectCount()
-	{
-		// Arrange
-		int expected = 5;
-		_mockRepository.Setup(r => r.GetCountAsync(It.IsAny<CancellationToken>())).ReturnsAsync(expected);
-
-		// Act
-		int actual = await _service.GetCountAsync(CancellationToken.None);
-
-		// Assert
-		Assert.Equal(expected, actual);
-	}
-
-	[Fact]
 	public async Task UpdateAsync_ValidAccounts_CallsRepositoryUpdateAsync()
 	{
 		// Arrange
@@ -194,36 +161,5 @@ public class AccountServiceTests
 
 		// Assert
 		_mockRepository.Verify(r => r.DeleteAsync(id, It.IsAny<CancellationToken>()), Times.Once);
-	}
-
-	[Fact]
-	public async Task GetCardCountByAccountIdAsync_ReturnsCorrectCount()
-	{
-		// Arrange
-		Guid accountId = Guid.NewGuid();
-		int expected = 3;
-		_mockRepository.Setup(r => r.GetCardCountByAccountIdAsync(accountId, It.IsAny<CancellationToken>())).ReturnsAsync(expected);
-
-		// Act
-		int actual = await _service.GetCardCountByAccountIdAsync(accountId, CancellationToken.None);
-
-		// Assert
-		Assert.Equal(expected, actual);
-	}
-
-	[Fact]
-	public async Task GetTransactionCountByAccountIdAsync_DelegatesToRepositoryAndReturnsCount()
-	{
-		// Arrange
-		Guid accountId = Guid.NewGuid();
-		int expected = 4;
-		_mockRepository.Setup(r => r.GetTransactionCountByAccountIdAsync(accountId, It.IsAny<CancellationToken>())).ReturnsAsync(expected);
-
-		// Act
-		int actual = await _service.GetTransactionCountByAccountIdAsync(accountId, CancellationToken.None);
-
-		// Assert
-		Assert.Equal(expected, actual);
-		_mockRepository.Verify(r => r.GetTransactionCountByAccountIdAsync(accountId, It.IsAny<CancellationToken>()), Times.Once);
 	}
 }

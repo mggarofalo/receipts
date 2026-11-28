@@ -4,7 +4,9 @@ using API.Generated.Dtos;
 using API.Http;
 using API.Mapping.Core;
 using API.Services;
+using Application.Commands.Card.Delete;
 using Application.Commands.Reports;
+using Application.Exceptions;
 using Application.Interfaces.Services;
 using FluentAssertions;
 using Mediator;
@@ -32,7 +34,7 @@ public class ProblemDetailsContractTests
 	[Fact]
 	public async Task Rejected400_CarriesAWholeProblemDocument_NotJustAMessage()
 	{
-		CardsController controller = BuildCardsController(out _, out _);
+		CardsController controller = BuildCardsController(out _);
 
 		Results<Ok<CardListResponse>, BadRequestProblem> result =
 			await controller.GetAllCards(null, null, -1, 50, null, null);
@@ -47,11 +49,11 @@ public class ProblemDetailsContractTests
 	[Fact]
 	public async Task Rejected409_CarriesAWholeProblemDocument_AndItsCountAsAnExtension()
 	{
-		CardsController controller = BuildCardsController(out Mock<ICardService> cardService, out _);
+		CardsController controller = BuildCardsController(out Mock<IMediator> mediator);
 		Guid cardId = Guid.NewGuid();
-		cardService
-			.Setup(s => s.GetTransactionCountByCardIdAsync(cardId, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(3);
+		mediator
+			.Setup(m => m.Send(It.Is<DeleteCardCommand>(c => c.Id == cardId), It.IsAny<CancellationToken>()))
+			.ThrowsAsync(ResourceInUseException.CardHasTransactions(3));
 
 		Results<NoContent, NotFound, ConflictProblem> result = await controller.DeleteCard(cardId);
 
@@ -76,7 +78,7 @@ public class ProblemDetailsContractTests
 			.Setup(m => m.Send(It.IsAny<AcceptDuplicateGroupCommand>(), It.IsAny<CancellationToken>()))
 			.ThrowsAsync(new KeyNotFoundException("Receipt 123 not found"));
 
-		ReportsController controller = new(mediator.Object, Mock.Of<global::API.Services.IEntityChangeNotifier>());
+		ReportsController controller = new(mediator.Object, Mock.Of<global::API.Services.IEntityChangeNotifier>(), TimeProvider.System);
 
 		Results<Ok<AcceptDuplicateGroupResponse>, NotFoundProblem> result =
 			await controller.AcceptDuplicateGroup(
@@ -107,12 +109,9 @@ public class ProblemDetailsContractTests
 	}
 
 	private static CardsController BuildCardsController(
-		out Mock<ICardService> cardService,
-		out Mock<IEntityChangeNotifier> notifier)
+		out Mock<IMediator> mediator)
 	{
-		Mock<IMediator> mediator = new();
-		cardService = new Mock<ICardService>();
-		notifier = new Mock<IEntityChangeNotifier>();
+		mediator = new Mock<IMediator>();
 		Mock<IAccountService> accountService = new();
 		accountService
 			.Setup(s => s.ExistsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
@@ -122,8 +121,7 @@ public class ProblemDetailsContractTests
 			mediator.Object,
 			new CardMapper(),
 			ControllerTestHelpers.GetLoggerMock<CardsController>().Object,
-			notifier.Object,
-			cardService.Object,
+			Mock.Of<IEntityChangeNotifier>(),
 			accountService.Object)
 		{
 			ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },

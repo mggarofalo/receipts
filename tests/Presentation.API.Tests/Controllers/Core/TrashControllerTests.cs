@@ -2,6 +2,7 @@ using API.Controllers.Core;
 using API.Services;
 using Application.Commands.Trash.Purge;
 using Application.Interfaces.Services;
+using Application.Models.CommittedChanges;
 using FluentAssertions;
 using Mediator;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -46,10 +47,20 @@ public class TrashControllerTests
 
 		Assert.IsType<NoContent>(result.Result);
 
-		string[] expectedEntityTypes = ["receipt", "receipt-item", "transaction", "adjustment", "account", "category", "subcategory", "item-template"];
-		foreach (string entityType in expectedEntityTypes)
+		CommittedEntityType[] expectedEntityTypes =
+		[
+			CommittedEntityType.Receipt,
+			CommittedEntityType.ReceiptItem,
+			CommittedEntityType.Transaction,
+			CommittedEntityType.Adjustment,
+			CommittedEntityType.Account,
+			CommittedEntityType.Category,
+			CommittedEntityType.Subcategory,
+			CommittedEntityType.ItemTemplate,
+		];
+		foreach (CommittedEntityType entityType in expectedEntityTypes)
 		{
-			_notifierMock.Verify(n => n.NotifyAllChanged(entityType, "deleted"), Times.Once);
+			_notifierMock.Verify(n => n.NotifyAllChanged(entityType, CommittedChangeType.Deleted), Times.Once);
 		}
 	}
 

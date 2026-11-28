@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ReactNode } from "react";
 
 vi.mock("@/lib/api-client", () => ({
-  default: {
+  client: {
     GET: vi.fn(),
     POST: vi.fn(),
     PUT: vi.fn(),
@@ -16,7 +16,7 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { toast } from "sonner";
 import {
   useEnvelopes,
@@ -63,7 +63,6 @@ const projectionKeys = {
   occasions: ["occasions", "all"],
   defaults: ["item-type-envelope-defaults"],
   envelopeMappings: ["ynab", "envelope-mappings", "budget-1"],
-  unmappedEnvelopes: ["ynab", "envelope-mappings", "unmapped", "budget-1"],
   unrelated: ["receipts"],
 } as const;
 
@@ -174,7 +173,6 @@ describe("envelope mutations", () => {
       "defaults",
       "envelopeMappings",
       "envelopes",
-      "unmappedEnvelopes",
     ]);
   });
 

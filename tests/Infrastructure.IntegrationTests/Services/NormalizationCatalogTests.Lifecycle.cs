@@ -19,7 +19,7 @@ public sealed partial class NormalizationCatalogTests
 		var target = await CanonicalAsync("Proposed replacement");
 		var ids = await ItemsAsync(Source, 1, "automatic", old.Id);
 		using var provider = OfflineProvider();
-		var manual = await new NormalizedDescriptionService(new EntryActorFactory(fixture.CreateOptions(), Actor), new UnavailableEmbeddingService(), new NormalizedDescriptionMapper())
+		var manual = await new NormalizedDescriptionService(new EntryActorFactory(fixture.CreateOptions(), Actor), new UnavailableEmbeddingService(), new NormalizedDescriptionMapper(), new NullCommittedChangePublisher(), TimeProvider.System)
 			.SplitAsync(ids, "Human chosen identity", CancellationToken.None);
 		var stored = (await ReadAsync(ids)).Single();
 		stored.NormalizationOrigin.Should().Be("reviewed");
@@ -51,7 +51,7 @@ public sealed partial class NormalizationCatalogTests
 		var resolver = new NormalizedDescriptionResolutionService(
 			provider.GetRequiredService<IServiceScopeFactory>(),
 			provider.GetRequiredService<IDescriptionChangeSignal>(),
-			NullLogger<NormalizedDescriptionResolutionService>.Instance);
+			NullLogger<NormalizedDescriptionResolutionService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System);
 		await resolver.ProcessPendingResolutionsAsync(CancellationToken.None);
 		await resolver.ProcessPendingResolutionsAsync(CancellationToken.None);
 
@@ -90,7 +90,7 @@ public sealed partial class NormalizationCatalogTests
 		var mappings = await service.ListMappingsAsync(Actor, Source, CancellationToken.None);
 		mappings.Should().ContainSingle().Which.State.Should().Be("revoked");
 		Func<Task> resume = () => service.ResumeAsync(Actor, second.Id, CancellationToken.None);
-		(await resume.Should().ThrowAsync<NormalizationCatalogException>()).Which.StatusCode.Should().Be(409);
+		(await resume.Should().ThrowAsync<NormalizationCatalogException>()).Which.Status.Should().Be(409);
 		(await AuditCountAsync(ids)).Should().Be(audits + 400, "each of 200 dependent assignments has a separate audited verification revocation");
 		await using var verifyCancellation = fixture.CreateDbContext();
 		var revocations = await verifyCancellation.AuditLogs.Where(x => !beforeCancelAuditIds.Contains(x.Id) && x.EntityType == "ReceiptItem").ToListAsync();
@@ -137,8 +137,10 @@ public sealed partial class NormalizationCatalogTests
 		ServiceCollection services = new();
 		services.AddSingleton<IEmbeddingService, UnavailableEmbeddingService>();
 		services.AddSingleton<NormalizedDescriptionMapper>();
+		services.AddSingleton(TimeProvider.System);
 		services.AddSingleton<IDbContextFactory<ApplicationDbContext>>(new Factory(fixture));
 		services.AddScoped<INormalizedDescriptionService, NormalizedDescriptionService>();
+		services.AddSingleton<ICommittedChangePublisher, NullCommittedChangePublisher>();
 		services.AddSingleton<IDescriptionChangeSignal, DescriptionChangeSignal>();
 		return services.BuildServiceProvider();
 	}

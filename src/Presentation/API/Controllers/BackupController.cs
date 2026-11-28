@@ -1,8 +1,10 @@
+using API.Authentication;
 using API.Generated.Dtos;
 using API.Services;
 using Application.Exceptions;
 using Application.Interfaces.Services;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -13,12 +15,13 @@ namespace API.Controllers;
 [ApiVersion("1.0")]
 [ApiController]
 [Route("api/backup")]
-[Authorize(Policy = "RequireAdmin")]
+[Authorize(Policy = AuthPolicies.RequireAdmin)]
 public class BackupController(
 	IBackupService backupService,
 	IBackupImportService importService,
 	ILogger<BackupController> logger,
-	IEntityChangeNotifier notifier) : ControllerBase
+	IEntityChangeNotifier notifier,
+	TimeProvider timeProvider) : ControllerBase
 {
 	// Upload cap. Exports are gzip-compressed, so this admits backups several times larger as SQLite.
 	private const long MaxFileSizeBytes = 100 * 1024 * 1024; // 100 MB
@@ -57,7 +60,7 @@ public class BackupController(
 				throw;
 			}
 
-			string fileName = $"receipts-backup-{DateTime.UtcNow:yyyyMMdd-HHmmss}.db.gz";
+			string fileName = $"receipts-backup-{timeProvider.GetUtcNow():yyyyMMdd-HHmmss}.db.gz";
 			return TypedResults.Stream(stream, "application/octet-stream", fileName);
 		}
 		catch (Exception ex) when (ex is not OperationCanceledException)
@@ -97,7 +100,7 @@ public class BackupController(
 
 			// The service has committed. Even zero counters or a now-cancelled request
 			// must refresh other sessions; settings are not represented in every counter.
-			await notifier.NotifyAllChanged("backup-import", "updated");
+			await notifier.NotifyAllChanged(CommittedEntityType.BackupImport, CommittedChangeType.Updated);
 
 			logger.LogInformation(
 				"Backup import completed: {TotalCreated} created, {TotalUpdated} updated",

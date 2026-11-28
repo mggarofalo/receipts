@@ -1,3 +1,4 @@
+using API.Authentication;
 using API.Generated.Dtos;
 using API.Mapping.Core;
 using API.Services;
@@ -5,8 +6,10 @@ using Application.Commands.Card.Create;
 using Application.Commands.Card.Delete;
 using Application.Commands.Card.Merge;
 using Application.Commands.Card.Update;
+using Application.Exceptions;
 using Application.Interfaces.Services;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Application.Models.Merge;
 using Application.Queries.Core.Card;
 using Asp.Versioning;
@@ -22,7 +25,7 @@ namespace API.Controllers.Core;
 [ApiController]
 [Route("api/cards")]
 [Authorize]
-public class CardsController(IMediator mediator, CardMapper mapper, ILogger<CardsController> logger, IEntityChangeNotifier notifier, ICardService cardService, IAccountService accountService) : ControllerBase
+public class CardsController(IMediator mediator, CardMapper mapper, ILogger<CardsController> logger, IEntityChangeNotifier notifier, IAccountService accountService) : ControllerBase
 {
 	public const string RouteGetById = "{id}";
 	public const string RouteGetAll = "";
@@ -58,24 +61,9 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 	[EndpointSummary("Get all cards")]
 	public async Task<Results<Ok<CardListResponse>, BadRequestProblem>> GetAllCards([FromQuery] bool? isActive = null, [FromQuery] string? q = null, [FromQuery] int offset = 0, [FromQuery] int limit = 50, [FromQuery] string? sortBy = null, [FromQuery] string? sortDirection = null, CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.Card) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be >= 0");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.Card.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.Card)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -103,7 +91,7 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 
 		CreateCardCommand command = new([mapper.ToDomain(model)]);
 		List<Card> cards = await mediator.Send(command, cancellationToken);
-		await notifier.NotifyCreated("card", cards[0].Id);
+		await notifier.NotifyCreated(CommittedEntityType.Card, cards[0].Id);
 		return TypedResults.Ok(mapper.ToResponse(cards[0]));
 	}
 
@@ -120,7 +108,7 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 
 		CreateCardCommand command = new([.. models.Select(mapper.ToDomain)]);
 		List<Card> cards = await mediator.Send(command, cancellationToken);
-		await notifier.NotifyBulkChanged("card", "created", cards.Select(a => a.Id));
+		await notifier.NotifyBulkChanged(CommittedEntityType.Card, CommittedChangeType.Created, cards.Select(a => a.Id));
 		return TypedResults.Ok(cards.Select(mapper.ToResponse).ToList());
 	}
 
@@ -145,7 +133,7 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyUpdated("card", id);
+		await notifier.NotifyUpdated(CommittedEntityType.Card, id);
 		return TypedResults.NoContent();
 	}
 
@@ -169,7 +157,7 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyBulkChanged("card", "updated", models.Select(m => m.Id));
+		await notifier.NotifyBulkChanged(CommittedEntityType.Card, CommittedChangeType.Updated, models.Select(m => m.Id));
 		return TypedResults.NoContent();
 	}
 
@@ -192,22 +180,22 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 	}
 
 	[HttpDelete(RouteDelete)]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[EndpointSummary("Hard-delete a card")]
 	[EndpointDescription("Permanently deletes a card. Requires the Admin role. Returns 409 Conflict if transactions reference this card.")]
 	public async Task<Results<NoContent, NotFound, ConflictProblem>> DeleteCard([FromRoute] Guid id, CancellationToken cancellationToken = default)
 	{
-		int transactionCount = await cardService.GetTransactionCountByCardIdAsync(id, cancellationToken);
-		if (transactionCount > 0)
-		{
-			logger.LogWarning("Card {Id} cannot be deleted — {Count} transactions reference it", id, transactionCount);
-			return ApiProblem.Conflict(
-				$"Cannot delete — {transactionCount} transaction(s) reference this card",
-				new Dictionary<string, object?> { ["transactionCount"] = transactionCount });
-		}
-
 		DeleteCardCommand command = new(id);
-		bool result = await mediator.Send(command, cancellationToken);
+		bool result;
+		try
+		{
+			result = await mediator.Send(command, cancellationToken);
+		}
+		catch (ResourceInUseException ex)
+		{
+			logger.LogWarning("Card {Id} cannot be deleted — {Detail}", id, ex.Message);
+			return ApiProblem.Conflict(ex);
+		}
 
 		if (!result)
 		{
@@ -215,12 +203,12 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyDeleted("card", id);
+		await notifier.NotifyDeleted(CommittedEntityType.Card, id);
 		return TypedResults.NoContent();
 	}
 
 	[HttpPost(RouteMerge)]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[EndpointSummary("Merge cards into a target account")]
 	[EndpointDescription("Repoints the listed cards (and their transactions) to the target account and deletes any now-orphaned accounts. Requires the Admin role. One conflicting YNAB budget returns 409 and can be resolved with ynabMappingWinnerAccountId. Conflicts in multiple budgets return 400 and require obsolete mappings to be removed first.")]
 	public async Task<Results<Ok<MergeCardsResponse>, BadRequestProblem, NotFound, Conflict<MergeCardsConflictResponse>>> MergeCards([FromBody] MergeCardsRequest model, CancellationToken cancellationToken = default)
@@ -286,7 +274,7 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 		}
 		else
 		{
-			await notifier.NotifyBulkChanged("card", "updated", model.SourceCardIds);
+			await notifier.NotifyBulkChanged(CommittedEntityType.Card, CommittedChangeType.Updated, model.SourceCardIds);
 		}
 
 		return TypedResults.Ok(new MergeCardsResponse
@@ -298,7 +286,7 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 	}
 
 	[HttpPost(RouteMergePreview)]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	[EndpointSummary("Preview what a card merge would do")]
 	[EndpointDescription("Runs the merge's validation and reports its impact without writing anything. Requires the Admin role. Conflicts in multiple YNAB budgets return 400 and require obsolete mappings to be removed first.")]
 	public async Task<Results<Ok<MergeCardsPreviewResponse>, BadRequestProblem, NotFound>> PreviewMergeCards(

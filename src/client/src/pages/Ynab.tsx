@@ -1,4 +1,5 @@
 import { RequestFailure } from "@/components/RequestFailure";
+import { formatRelativeTime } from "@/lib/format";
 import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { usePageTitle } from "@/hooks/usePageTitle";
@@ -25,24 +26,13 @@ import { Spinner } from "@/components/ui/spinner";
 import { Combobox } from "@/components/ui/combobox";
 import { EmptyState, Icon, PageHead } from "@/components/primitives";
 
-function formatRelativeTime(dateStr: string): string {
-  const diffMs = Date.now() - new Date(dateStr).getTime();
-  const diffMin = Math.floor(diffMs / 60000);
-  const diffHrs = Math.floor(diffMs / 3600000);
-  const diffDays = Math.floor(diffMs / 86400000);
-  if (diffMin < 1) return "just now";
-  if (diffMin < 60) return `${diffMin}m ago`;
-  if (diffHrs < 24) return `${diffHrs}h ago`;
-  return `${diffDays}d ago`;
-}
-
 const OUTCOME_OPTIONS = [
   { value: "all", label: "All outcomes" },
   { value: "success", label: "Success" },
   { value: "failure", label: "Failure" },
 ];
 
-export default function Ynab() {
+export function Ynab() {
   usePageTitle("YNAB Status");
 
   const {

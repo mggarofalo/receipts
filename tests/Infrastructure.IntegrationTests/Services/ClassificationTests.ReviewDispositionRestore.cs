@@ -51,11 +51,11 @@ public sealed class ClassificationReviewDispositionRestoreTests(PostgresFixture 
 		await service.SetDispositionAsync("other-actor", otherActor);
 		await service.SetDispositionAsync("unknown-actor", otherFirst);
 		await service.SetDispositionAsync("unknown-actor", otherReopened);
-		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
-			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance);
-			var failing = new BackupImportService(new FailAfterDispositionFactory(destination), NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance, TimeProvider.System);
+			var failing = new BackupImportService(new FailAfterDispositionFactory(destination), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			await using (var input = File.OpenRead(path))
 			{
 				Func<Task> fail = () => failing.ImportFromSqliteAsync(input, default);
@@ -106,12 +106,12 @@ public sealed class ClassificationReviewDispositionRestoreTests(PostgresFixture 
 		var request = new HistoricalDispositionRequest(group, HistoricalGroupDisposition.Later, 0, Guid.NewGuid());
 		var sourceService = new HistoricalReclassificationService(new Factory(source), TimeProvider.System, Options.Create(new ClassificationOptions()));
 		await sourceService.SetDispositionAsync("actor", request);
-		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
 			var restoreGate = new HistoricalRaceGate(true, writeGateOnly: true);
 			var writerGate = new HistoricalRaceGate(false, writeGateOnly: true);
-			var importer = new BackupImportService(new HistoricalRaceFactory(destination, restoreGate), NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(new HistoricalRaceFactory(destination, restoreGate), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			var writer = new HistoricalReclassificationService(new HistoricalRaceFactory(destination, writerGate), TimeProvider.System, Options.Create(new ClassificationOptions()));
 			await using var input = File.OpenRead(path);
 			Task restoring = importer.ImportFromSqliteAsync(input, default);

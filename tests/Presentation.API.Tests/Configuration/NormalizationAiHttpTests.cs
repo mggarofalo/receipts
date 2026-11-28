@@ -37,16 +37,19 @@ public class NormalizationAiHttpTests
 		service.VerifyNoOtherCalls();
 	}
 
+	// The catch-all arm answers 409, so a 502 rejection reads as a coded conflict (an open owner decision).
 	[Theory]
-	[InlineData(400, "invalid_selection")]
-	[InlineData(403, "owner_required")]
-	[InlineData(404, "not_found")]
-	[InlineData(409, "source_changed")]
-	[InlineData(503, "not_configured")]
-	public async Task ReasonedRejectionPreservesStatusAndHumanDetail(int status, string code)
+	[InlineData(400, 400, "invalid_selection", false, false)]
+	[InlineData(403, 403, "owner_required", true, false)]
+	[InlineData(404, 404, "not_found", false, false)]
+	[InlineData(409, 409, "source_changed", true, true)]
+	[InlineData(502, 409, "invalid_output", true, true)]
+	[InlineData(503, 503, "not_configured", true, false)]
+	public async Task ReasonedRejectionPreservesStatusAndHumanDetail(int thrown, int status, string code, bool codeOnWire, bool extensionsOnWire)
 	{
 		var service = new Mock<INormalizationAiService>(MockBehavior.Strict);
-		service.Setup(x => x.GetConnectionAsync("owner", It.IsAny<CancellationToken>())).ThrowsAsync(new NormalizationAiException(status, code, "Specific actionable reason"));
+		service.Setup(x => x.GetConnectionAsync("owner", It.IsAny<CancellationToken>())).ThrowsAsync(new NormalizationAiException(thrown, code, "Specific actionable reason",
+			new Dictionary<string, object?> { ["itemCount"] = 3 }));
 		await using var app = await Start(service);
 		using var client = app.GetTestClient(); client.DefaultRequestHeaders.Add("Test-Role", "Admin");
 		using var response = await client.GetAsync("/api/normalization-ai/connection");
@@ -55,10 +58,13 @@ public class NormalizationAiHttpTests
 		using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 		json.RootElement.GetProperty("status").GetInt32().Should().Be(status);
 		json.RootElement.GetProperty("detail").GetString().Should().Be("Specific actionable reason");
-		if (status is 403 or 409 or 503)
+		json.RootElement.TryGetProperty("code", out var wireCode).Should().Be(codeOnWire);
+		if (codeOnWire)
 		{
-			json.RootElement.GetProperty("code").GetString().Should().Be(code);
+			wireCode.GetString().Should().Be(code);
 		}
+
+		json.RootElement.TryGetProperty("itemCount", out _).Should().Be(extensionsOnWire);
 	}
 
 	[Fact]

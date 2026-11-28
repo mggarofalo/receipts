@@ -1,4 +1,5 @@
 import { RequestFailure } from "@/components/RequestFailure";
+import { formatRelativeTime } from "@/lib/format";
 import { useMemo } from "react";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useAllAccounts } from "@/hooks/useAccounts";
@@ -47,21 +48,7 @@ import { Link } from "react-router";
 
 const UNMAPPED_VALUE = "__unmapped__";
 
-function formatRelativeTime(dateStr: string): string {
-  const date = new Date(dateStr);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffMin = Math.floor(diffMs / 60000);
-  const diffHrs = Math.floor(diffMs / 3600000);
-  const diffDays = Math.floor(diffMs / 86400000);
-
-  if (diffMin < 1) return "just now";
-  if (diffMin < 60) return `${diffMin}m ago`;
-  if (diffHrs < 24) return `${diffHrs}h ago`;
-  return `${diffDays}d ago`;
-}
-
-export default function YnabSettings() {
+export function YnabSettings() {
   usePageTitle("YNAB Settings");
 
   const {

@@ -81,7 +81,7 @@ const headerSchema = z.object({
 
 type HeaderFormValues = z.output<typeof headerSchema>;
 
-export default function NewReceiptPage() {
+export function NewReceiptPage() {
   usePageTitle("New Receipt");
   const navigate = useNavigate();
   const locationRef = useRef<HTMLButtonElement>(null);

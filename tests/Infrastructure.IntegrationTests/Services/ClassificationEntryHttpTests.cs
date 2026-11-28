@@ -72,7 +72,7 @@ public sealed class ClassificationEntryHttpTests(PostgresFixture fixture) : ICla
 		WebApplicationBuilder builder = WebApplication.CreateBuilder();
 		builder.WebHost.UseTestServer();
 		builder.Logging.SetMinimumLevel(LogLevel.Warning);
-		builder.Services.AddVersioningServices().AddApplicationServices(builder.Configuration).RegisterProgramServices().RegisterApplicationServices(builder.Configuration);
+		builder.Services.AddVersioningServices().AddApplicationServices(builder.Configuration).RegisterProgramServices().RegisterApplicationServices();
 		builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Jwt:Key"] = new string('k', 40) });
 		builder.Services.AddAuthServices(builder.Configuration);
 		builder.Services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, TestIdentity>("TestIdentity", _ => { });
@@ -112,7 +112,7 @@ public sealed class ClassificationEntryHttpTests(PostgresFixture fixture) : ICla
 			var plan = await migration.PreflightAsync(new("entry-http", Guid.NewGuid(), Actor, DateTimeOffset.UtcNow));
 			await migration.ApplyAsync(LegacyMigrationFreeze.Source(plan));
 		}
-		var tree = new TaxonomyService(new Factory(fixture), TimeProvider.System);
+		var tree = new TaxonomyService(new Factory(fixture), TimeProvider.System, new NullCommittedChangePublisher());
 		var head = (await tree.ReadAsync(null))!;
 		var root = seedRoot = Guid.NewGuid(); var parent = Guid.NewGuid(); var leaf = Guid.NewGuid();
 		await tree.ChangeAsync(Actor, new(head.Id, Guid.NewGuid(), "HTTP entry fixture",
@@ -178,7 +178,7 @@ public sealed class ClassificationEntryHttpTests(PostgresFixture fixture) : ICla
 		itemReplay.StatusCode.Should().Be(HttpStatusCode.OK, await itemReplay.Content.ReadAsStringAsync());
 		using var itemReplayJson = JsonDocument.Parse(await itemReplay.Content.ReadAsStringAsync());
 		itemReplayJson.RootElement.GetProperty("id").GetGuid().Should().Be(itemId);
-		var service = new ClassificationService(new Factory(fixture), TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }));
+		var service = new ClassificationService(new Factory(fixture), TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }), new NullCommittedChangePublisher());
 		foreach (var id in new[] { completeItem, itemId })
 		{
 			var history = await service.HistoryAsync(id, null, 10);
@@ -224,7 +224,7 @@ public sealed class ClassificationEntryHttpTests(PostgresFixture fixture) : ICla
 		await using var app = await CreateHostAsync(Mock.Of<IEntityChangeNotifier>());
 		using var client = app.GetTestClient();
 		client.DefaultRequestHeaders.Add("X-Test-Role", AppRoles.User);
-		var service = new ClassificationService(new Factory(fixture), TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }));
+		var service = new ClassificationService(new Factory(fixture), TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }), new NullCommittedChangePublisher());
 		async Task<ReceiptItemEntity> ReadItemAsync(Guid id)
 		{
 			await using var read = fixture.CreateDbContext();
@@ -349,7 +349,7 @@ public sealed class ClassificationEntryHttpTests(PostgresFixture fixture) : ICla
 				$"UPDATE receipts.\"ReceiptItems\" SET \"Category\" = {"Historical"}, \"Subcategory\" = {"Kept"} WHERE \"Id\" = {itemId}");
 		}
 		var before = (await new ClassificationService(new Factory(fixture), TimeProvider.System,
-			Options.Create(new ClassificationOptions { WritesEnabled = true })).HistoryAsync(itemId, null, 10)).Items;
+			Options.Create(new ClassificationOptions { WritesEnabled = true }), new NullCommittedChangePublisher()).HistoryAsync(itemId, null, 10)).Items;
 		string updateBody = $$"""{ "id": "{{itemId}}", {{labels}} "description": "Updated {{shape}}", "quantity": 3, "unitPrice": 1.5 }""";
 		using var updated = await client.PutAsync($"/api/receipt-items/{itemId}?clientRequestId={Guid.NewGuid()}", Json(updateBody));
 		updated.StatusCode.Should().Be(HttpStatusCode.NoContent, await updated.Content.ReadAsStringAsync());
@@ -358,7 +358,7 @@ public sealed class ClassificationEntryHttpTests(PostgresFixture fixture) : ICla
 		afterUpdate.Quantity.Should().Be(3);
 		afterUpdate.Category.Should().Be("Historical"); afterUpdate.Subcategory.Should().Be("Kept");
 		(await new ClassificationService(new Factory(fixture), TimeProvider.System,
-			Options.Create(new ClassificationOptions { WritesEnabled = true })).HistoryAsync(itemId, null, 10)).Items
+			Options.Create(new ClassificationOptions { WritesEnabled = true }), new NullCommittedChangePublisher()).HistoryAsync(itemId, null, 10)).Items
 			.Should().BeEquivalentTo(before, "an edit without a choice appends no assignment");
 	}
 

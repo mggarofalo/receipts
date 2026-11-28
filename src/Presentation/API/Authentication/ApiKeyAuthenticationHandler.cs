@@ -66,7 +66,7 @@ public class ApiKeyAuthenticationHandler(
 		List<Claim> claims =
 		[
 			new Claim(ClaimTypes.NameIdentifier, validationResult.UserId),
-			new Claim("ApiKeyId", validationResult.KeyId.ToString()),
+			new Claim(AuthClaimTypes.ApiKeyId, validationResult.KeyId.ToString()),
 			new Claim("BypassRateLimit", validationResult.BypassRateLimit.ToString().ToLowerInvariant()),
 		];
 
@@ -104,7 +104,7 @@ public class ApiKeyAuthenticationHandler(
 				failureReason,
 				Context.Connection.RemoteIpAddress?.ToString(),
 				Request.Headers.UserAgent.ToString(),
-				DateTimeOffset.UtcNow,
+				TimeProvider.GetUtcNow(),
 				null));
 		}
 		catch (Exception ex)

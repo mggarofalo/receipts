@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using API.Authentication;
 using API.Http;
 using Application.Classification;
 using Application.Taxonomy;
@@ -11,7 +11,7 @@ namespace API.Controllers;
 
 [ApiVersion("1.0")]
 [ApiController]
-[Authorize(Policy = "RequireAdmin")]
+[Authorize(Policy = AuthPolicies.RequireAdmin)]
 [Route("api/category-assistance/historical-requests")]
 [ProducesResponseType(StatusCodes.Status401Unauthorized)]
 public sealed class CategoryAssistanceHistoricalRequestsController(
@@ -23,14 +23,14 @@ public sealed class CategoryAssistanceHistoricalRequestsController(
 		ForbiddenProblem, ConflictProblem>> Enroll([FromBody] CategoryAssistanceHistoricalRequest request,
 		CancellationToken ct)
 	{
-		try { return TypedResults.Ok(await store.EnrollAsync(Actor(), request, ct)); }
+		try { return TypedResults.Ok(await store.EnrollAsync(User.ActorId(), request, ct)); }
 		catch (TaxonomyException error)
 		{
 			return error.Status switch
 			{
-				403 => new ForbiddenProblem(error.Message, "writer_required"),
-				409 => ApiProblem.Conflict(error.Message, error.Extensions),
-				_ => ApiProblem.BadRequest(error.Message)
+				403 => ApiProblem.Forbidden(error, "writer_required"),
+				409 => ApiProblem.Conflict(error),
+				_ => ApiProblem.BadRequest(error)
 			};
 		}
 	}
@@ -46,7 +46,7 @@ public sealed class CategoryAssistanceHistoricalRequestsController(
 			return ApiProblem.BadRequest("Operation ID is required.");
 		}
 
-		try { return TypedResults.Ok(await store.GetAsync(Actor(), operationId, ct)); }
+		try { return TypedResults.Ok(await store.GetAsync(User.ActorId(), operationId, ct)); }
 		catch (TaxonomyException) { return ApiProblem.NotFound("Historical assistance request does not exist."); }
 	}
 
@@ -61,8 +61,7 @@ public sealed class CategoryAssistanceHistoricalRequestsController(
 			return ApiProblem.BadRequest("Use a nonnegative offset and limit of 1 to 25.");
 		}
 
-		return TypedResults.Ok(await store.ListAsync(Actor(), offset, limit, ct));
+		return TypedResults.Ok(await store.ListAsync(User.ActorId(), offset, limit, ct));
 	}
 
-	private string Actor() => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
 }

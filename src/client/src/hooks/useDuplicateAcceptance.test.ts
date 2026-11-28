@@ -2,15 +2,15 @@ import { createElement, type ReactNode } from "react";
 import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { createQueryClient, createQueryWrapper } from "@/test/test-utils";
+import { queryKeys } from "@/lib/query-invalidation";
 import {
-  ACCEPTED_DUPLICATES_QUERY_KEY,
   useAcceptDuplicateGroup,
   useAcceptedDuplicates,
   useUnacceptDuplicateGroup,
 } from "./useDuplicateAcceptance";
 
 vi.mock("@/lib/api-client", () => ({
-  default: {
+  client: {
     GET: vi.fn(),
     POST: vi.fn(),
   },
@@ -20,7 +20,7 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { toast } from "sonner";
 
 const mockClient = vi.mocked(client);
@@ -81,7 +81,7 @@ describe("useAcceptedDuplicates", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(acceptedGroupsResponse);
     expect(mockClient.GET).toHaveBeenCalledWith(
-      "/api/reports/duplicates/accepted",
+      "/api/reports/duplicates/accepted", { signal: expect.any(AbortSignal) },
     );
   });
 
@@ -124,7 +124,7 @@ describe("useAcceptDuplicateGroup", () => {
     mockClient.POST.mockResolvedValue(apiSuccess({ acceptedPairCount: 1 }));
     const queryClient = createQueryClient();
     queryClient.setDefaultOptions({ queries: { gcTime: Infinity, retry: false } });
-    for (const queryKey of [["reports", "duplicates", "cached-filter"], ACCEPTED_DUPLICATES_QUERY_KEY, ["reports", "spending"]]) {
+    for (const queryKey of [["reports", "duplicates", "cached-filter"], queryKeys.acceptedDuplicates, ["reports", "spending"]]) {
       queryClient.setQueryData(queryKey, { cached: true });
       expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(false);
     }
@@ -137,7 +137,7 @@ describe("useAcceptDuplicateGroup", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     await waitFor(() => expect(queryClient.getQueryState(["reports", "duplicates", "cached-filter"])?.isInvalidated).toBe(true));
-    await waitFor(() => expect(queryClient.getQueryState(ACCEPTED_DUPLICATES_QUERY_KEY)?.isInvalidated).toBe(true));
+    await waitFor(() => expect(queryClient.getQueryState(queryKeys.acceptedDuplicates)?.isInvalidated).toBe(true));
     expect(queryClient.getQueryState(["reports", "spending"])?.isInvalidated).toBe(false);
   });
 
@@ -198,7 +198,7 @@ describe("useUnacceptDuplicateGroup", () => {
     mockClient.POST.mockResolvedValue(apiSuccess({ removedPairCount: 1 }));
     const queryClient = createQueryClient();
     queryClient.setDefaultOptions({ queries: { gcTime: Infinity, retry: false } });
-    for (const queryKey of [["reports", "duplicates", "cached-filter"], ACCEPTED_DUPLICATES_QUERY_KEY, ["reports", "spending"]]) {
+    for (const queryKey of [["reports", "duplicates", "cached-filter"], queryKeys.acceptedDuplicates, ["reports", "spending"]]) {
       queryClient.setQueryData(queryKey, { cached: true });
       expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(false);
     }
@@ -211,7 +211,7 @@ describe("useUnacceptDuplicateGroup", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     await waitFor(() => expect(queryClient.getQueryState(["reports", "duplicates", "cached-filter"])?.isInvalidated).toBe(true));
-    await waitFor(() => expect(queryClient.getQueryState(ACCEPTED_DUPLICATES_QUERY_KEY)?.isInvalidated).toBe(true));
+    await waitFor(() => expect(queryClient.getQueryState(queryKeys.acceptedDuplicates)?.isInvalidated).toBe(true));
     expect(queryClient.getQueryState(["reports", "spending"])?.isInvalidated).toBe(false);
   });
 
@@ -246,11 +246,11 @@ describe("useUnacceptDuplicateGroup", () => {
   });
 });
 
-describe("ACCEPTED_DUPLICATES_QUERY_KEY", () => {
+describe("queryKeys.acceptedDuplicates", () => {
   it("is not a prefix match of the duplicate report key", () => {
     // Both invalidations are required precisely because the accepted-groups
     // key does not sit under ["reports", "duplicates"].
-    expect(ACCEPTED_DUPLICATES_QUERY_KEY).toEqual([
+    expect(queryKeys.acceptedDuplicates).toEqual([
       "reports",
       "accepted-duplicates",
     ]);

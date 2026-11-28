@@ -36,7 +36,7 @@ public class ApiKeyServiceTests
 			await context.SaveChangesAsync();
 		}
 
-		ApiKeyService service = new(contextFactory);
+		ApiKeyService service = new(contextFactory, TimeProvider.System);
 
 		// Act
 		int revokedCount = await service.RevokeAllForUserAsync("user-a");
@@ -61,7 +61,7 @@ public class ApiKeyServiceTests
 	{
 		// Arrange
 		(IDbContextFactory<ApplicationDbContext> contextFactory, _) = DbContextWithUserHelpers.CreateInMemoryContextFactoryWithUser();
-		ApiKeyService service = new(contextFactory);
+		ApiKeyService service = new(contextFactory, TimeProvider.System);
 
 		// Act
 		int revokedCount = await service.RevokeAllForUserAsync("user-with-no-keys");
@@ -81,7 +81,7 @@ public class ApiKeyServiceTests
 			DbContextWithUserHelpers.CreateInMemoryContextFactoryWithUser();
 		accessor.UserId = "user-a";
 
-		ApiKeyService service = new(contextFactory);
+		ApiKeyService service = new(contextFactory, TimeProvider.System);
 		CreateApiKeyResult created = await service.CreateApiKeyAsync("user-a", "my-key", expiresAt: null);
 
 		// Act — the auth hot path.
@@ -110,7 +110,7 @@ public class ApiKeyServiceTests
 		// Arrange — a key whose LastUsedAt was stamped moments ago (inside the ~1-minute throttle).
 		(IDbContextFactory<ApplicationDbContext> contextFactory, _) =
 			DbContextWithUserHelpers.CreateInMemoryContextFactoryWithUser();
-		ApiKeyService service = new(contextFactory);
+		ApiKeyService service = new(contextFactory, TimeProvider.System);
 		CreateApiKeyResult created = await service.CreateApiKeyAsync("user-a", "my-key", expiresAt: null);
 
 		DateTimeOffset recent = DateTimeOffset.UtcNow.AddSeconds(-10);
@@ -141,7 +141,7 @@ public class ApiKeyServiceTests
 	{
 		// Arrange — a real key that validates before revocation.
 		(IDbContextFactory<ApplicationDbContext> contextFactory, _) = DbContextWithUserHelpers.CreateInMemoryContextFactoryWithUser();
-		ApiKeyService service = new(contextFactory);
+		ApiKeyService service = new(contextFactory, TimeProvider.System);
 		CreateApiKeyResult created = await service.CreateApiKeyAsync("user-a", "my-key", expiresAt: null);
 
 		(await service.GetUserIdByApiKeyAsync(created.RawKey)).Should().NotBeNull();

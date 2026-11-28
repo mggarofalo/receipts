@@ -3,6 +3,7 @@ using Application.Normalization;
 using Domain.NormalizedDescriptions;
 using FluentAssertions;
 using Infrastructure.Entities.Core;
+using Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -29,14 +30,14 @@ public sealed partial class NormalizationCatalogTests
 		cancelled.State.Should().Be("cancelled");
 		cancelled.ErrorCode.Should().Be("target_changed");
 		using (var provider = OfflineProvider())
-		using (var resolver = new Infrastructure.Services.NormalizedDescriptionResolutionService(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IDescriptionChangeSignal>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Infrastructure.Services.NormalizedDescriptionResolutionService>.Instance))
+		using (var resolver = new Infrastructure.Services.NormalizedDescriptionResolutionService(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IDescriptionChangeSignal>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Infrastructure.Services.NormalizedDescriptionResolutionService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System))
 		{ await resolver.ProcessPendingResolutionsAsync(CancellationToken.None); }
 		var afterMerge = await ReadAsync(ids);
 		afterMerge.Count(x => x.NormalizedDescriptionId == survivor.Id).Should().Be(100);
 		afterMerge.Count(x => x.NormalizedDescriptionId == null).Should().Be(5);
 		afterMerge.Should().NotContain(x => x.NormalizedDescriptionId == original.Id);
 		Func<Task> staleResume = () => service.ResumeAsync(Actor, first.Id, CancellationToken.None);
-		(await staleResume.Should().ThrowAsync<NormalizationCatalogException>()).Which.StatusCode.Should().Be(409);
+		(await staleResume.Should().ThrowAsync<NormalizationCatalogException>()).Which.Status.Should().Be(409);
 		var mapping = (await service.ListMappingsAsync(Actor, Source, CancellationToken.None)).Single();
 		mapping.State.Should().Be("active");
 		mapping.TargetId.Should().Be(survivor.Id);
@@ -45,7 +46,7 @@ public sealed partial class NormalizationCatalogTests
 		var fresh = await service.PreviewAsync(Actor, Request(current), CancellationToken.None);
 		fresh.Eligible.Should().Be(5);
 		Func<Task> implicitReuse = () => service.ApproveAsync(Actor, fresh.Id, fresh.Revision, CancellationToken.None);
-		(await implicitReuse.Should().ThrowAsync<NormalizationCatalogException>()).Which.StatusCode.Should().Be(409);
+		(await implicitReuse.Should().ThrowAsync<NormalizationCatalogException>()).Which.Status.Should().Be(409);
 		await service.RevokeAsync(Actor, mapping.Id, mapping.Revision, CancellationToken.None);
 		var revokedRows = await ReadAsync(ids);
 		revokedRows.Should().OnlyContain(x => x.NormalizationReviewState == NormalizationReviewState.NeedsReview);

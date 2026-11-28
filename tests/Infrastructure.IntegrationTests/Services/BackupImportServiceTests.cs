@@ -24,7 +24,7 @@ public class BackupImportServiceTests : IAsyncLifetime
 		await _fixture.InitializeAsync(); _options = _fixture.CreateOptions();
 		var factory = new Moq.Mock<IDbContextFactory<ApplicationDbContext>>();
 		factory.Setup(f => f.CreateDbContextAsync(Moq.It.IsAny<CancellationToken>())).Returns(() => Task.FromResult(new ApplicationDbContext(_options)));
-		_service = new(factory.Object, NullLogger<BackupImportService>.Instance);
+		_service = new(factory.Object, NullLogger<BackupImportService>.Instance, TimeProvider.System);
 		Directory.CreateDirectory(_tempDir);
 	}
 	public async Task DisposeAsync() { Directory.Delete(_tempDir, true); await _fixture.DisposeAsync(); }

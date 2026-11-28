@@ -297,7 +297,7 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 		return new(
 			Options.Create(new EmbeddingModelOptions { BaseUrl = "https://models.test" }),
 			factory,
-			logger ?? NullLogger<EmbeddingModelProvisioningService>.Instance);
+			logger ?? NullLogger<EmbeddingModelProvisioningService>.Instance, TimeProvider.System);
 	}
 
 	private static EmbeddingModelFile FileDefinition(string fileName, byte[] contents) =>

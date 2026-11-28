@@ -1,10 +1,16 @@
 import { useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import client from "@/lib/api-client";
-import { useCategoryTaxonomy } from "@/hooks/useCategoryTaxonomy";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  fetchCurrentTaxonomy,
+  useCategoryTaxonomy,
+} from "@/hooks/useCategoryTaxonomy";
+import {
+  useAutomaticClassificationActivity,
+  useUndoHistoricalOperation,
+} from "@/hooks/useHistoricalOperations";
 import { useAuth } from "@/hooks/useAuth";
 import { categoryPaths } from "@/lib/category-paths";
-import { localErrorPolicy } from "@/lib/request-error-policy";
+import { queryKeys } from "@/lib/query-invalidation";
 import { extractErrorMessage } from "@/lib/problem-details";
 import { Button } from "@/components/ui/button";
 
@@ -17,24 +23,12 @@ export function AutomaticClassificationActivity() {
   const intents = useRef<Record<string, string>>({});
   const queryClient = useQueryClient();
   const taxonomy = useCategoryTaxonomy(open);
-  const activity = useQuery({
-    ...localErrorPolicy.query,
-    queryKey: ["historical-automatic-activity", user?.userId, offset],
-    enabled: open,
-    refetchInterval: open ? 10000 : false,
-    queryFn: async ({ signal }) => {
-      const { data, error } = await client.GET(
-        "/api/historical-reclassifications/activity",
-        {
-          ...localErrorPolicy.request,
-          params: { query: { offset, limit: 10 } },
-          signal,
-        },
-      );
-      if (error || !data) throw error ?? new Error("Activity unavailable");
-      return data;
-    },
-  });
+  const activity = useAutomaticClassificationActivity(
+    user?.userId,
+    offset,
+    open,
+  );
+  const undoOperation = useUndoHistoricalOperation();
   const paths = categoryPaths(taxonomy.data?.nodes ?? []);
   async function undo(id: string, savedRevision?: string | null) {
     setBusy(id);
@@ -44,36 +38,29 @@ export function AutomaticClassificationActivity() {
       let revision = savedRevision ?? intents.current[id];
       if (!revision) {
         checkingCategories = true;
-        const { data, error } = await client.GET("/api/taxonomy", {
-          ...localErrorPolicy.request,
-        });
-        if (error || !data)
-          throw error ?? new Error("Current categories unavailable");
-        revision = data.id;
+        revision = (await fetchCurrentTaxonomy()).id;
         checkingCategories = false;
       }
       intents.current[id] = revision;
       // A click completes ordinary batches. A larger batch remains resumable.
       for (let chunk = 0; chunk < 100; chunk++) {
-        const { data, error } = await client.POST(
-          "/api/historical-reclassifications/{id}/undo",
-          {
-            ...localErrorPolicy.request,
-            params: { path: { id } },
-            body: {
-              taxonomyRevisionId: revision,
-              reason: "User undid automatic classification",
-              limit: 100,
-            },
+        const data = await undoOperation.mutateAsync({
+          id,
+          body: {
+            taxonomyRevisionId: revision,
+            reason: "User undid automatic classification",
+            limit: 100,
           },
-        );
-        if (error || !data) throw error ?? new Error("Undo unavailable");
+        });
+        if (!data) throw new Error("Undo unavailable");
         if (data.state === "undone") break;
       }
       await queryClient.invalidateQueries({
-        queryKey: ["historical-automatic-activity"],
+        queryKey: queryKeys.historicalAutomaticActivity,
       });
-      await queryClient.invalidateQueries({ queryKey: ["historical-groups"] });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.historicalGroups,
+      });
     } catch (cause) {
       // This server preflight code guarantees that no undo intent or effects
       // were committed. Other failures must retain the revision for safe replay.

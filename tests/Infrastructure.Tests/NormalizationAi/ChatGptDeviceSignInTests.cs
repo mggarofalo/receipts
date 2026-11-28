@@ -123,7 +123,7 @@ public sealed class ChatGptDeviceSignInTests : IAsyncDisposable
 		Guid unknown = Guid.NewGuid();
 		signIn.Get("owner", unknown).Should().Be(new ChatGptSignInAttempt(unknown, "restart"));
 		Action act = () => signIn.Get("another-admin", unknown);
-		act.Should().Throw<NormalizationAiException>().Which.StatusCode.Should().Be(403);
+		act.Should().Throw<NormalizationAiException>().Which.Status.Should().Be(403);
 	}
 
 	public async ValueTask DisposeAsync()

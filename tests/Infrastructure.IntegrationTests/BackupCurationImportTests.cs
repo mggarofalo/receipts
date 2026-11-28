@@ -53,7 +53,7 @@ public partial class BackupCurationImportTests
 		using ServiceProvider workerProvider = BuildWorkerProvider(heldEmbedding, workerBarrier);
 		using EmbeddingGenerationService worker = new(
 			workerProvider.GetRequiredService<IServiceScopeFactory>(),
-			NullLogger<EmbeddingGenerationService>.Instance);
+			NullLogger<EmbeddingGenerationService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System);
 		Task<int> generation = worker.ProcessPendingEmbeddingsAsync(CancellationToken.None);
 		(await heldEmbedding.Started.Task.WaitAsync(TimeSpan.FromSeconds(10)))
 			.Should().ContainSingle().Which.Should().Be("Old canonical name");
@@ -65,7 +65,7 @@ public partial class BackupCurationImportTests
 			new DbContextOptionsBuilder<ApplicationDbContext>(target.CreateOptions())
 				.AddInterceptors(importConnection)
 				.Options;
-		BackupImportService importer = new(new Factory(importOptions), NullLogger<BackupImportService>.Instance);
+		BackupImportService importer = new(new Factory(importOptions), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 		artifact.CloseForRead();
 		FileStream stream = File.OpenRead(artifact.Path);
 		await using (stream)
@@ -91,7 +91,7 @@ public partial class BackupCurationImportTests
 		using ServiceProvider rebuildProvider = BuildWorkerProvider(new ImmediateEmbeddingService());
 		using EmbeddingGenerationService rebuild = new(
 			rebuildProvider.GetRequiredService<IServiceScopeFactory>(),
-			NullLogger<EmbeddingGenerationService>.Instance);
+			NullLogger<EmbeddingGenerationService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System);
 		(await rebuild.ProcessPendingEmbeddingsAsync(CancellationToken.None)).Should().Be(2,
 			"the imported canonical name and its label each get a vector (RECEIPTS-1096)");
 		await using ApplicationDbContext verify = target.CreateDbContext();
@@ -486,7 +486,7 @@ public partial class BackupCurationImportTests
 
 	private async Task<BackupImportResult> Import(Artifact artifact)
 	{
-		BackupImportService importer = new(new Factory(target.CreateOptions()), NullLogger<BackupImportService>.Instance);
+		BackupImportService importer = new(new Factory(target.CreateOptions()), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 		artifact.CloseForRead();
 		await using FileStream stream = File.OpenRead(artifact.Path);
 		return await importer.ImportFromSqliteAsync(stream, CancellationToken.None);

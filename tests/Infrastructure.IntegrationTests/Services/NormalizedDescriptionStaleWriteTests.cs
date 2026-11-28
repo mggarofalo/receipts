@@ -239,7 +239,7 @@ public partial class NormalizedDescriptionStaleWriteTests(PostgresFixture server
 		}
 		else if (change == "candidate-merged")
 		{
-			NormalizedDescriptionService service = new(factory, Embedding(), new NormalizedDescriptionMapper());
+			NormalizedDescriptionService service = new(factory, Embedding(), new NormalizedDescriptionMapper(), new NullCommittedChangePublisher(), TimeProvider.System);
 			await service.MergeAsync(seed.Bread, seed.Milk, CancellationToken.None);
 		}
 		else if (change == "candidate-renamed")
@@ -256,7 +256,7 @@ public partial class NormalizedDescriptionStaleWriteTests(PostgresFixture server
 		}
 		else if (change == "candidate-rejected")
 		{
-			NormalizedDescriptionService service = new(factory, Embedding(), new NormalizedDescriptionMapper());
+			NormalizedDescriptionService service = new(factory, Embedding(), new NormalizedDescriptionMapper(), new NullCommittedChangePublisher(), TimeProvider.System);
 			(await service.UpdateStatusAsync(seed.Milk, NormalizedDescriptionStatus.Rejected, CancellationToken.None)).Should().BeTrue();
 		}
 	}
@@ -341,7 +341,7 @@ public partial class NormalizedDescriptionStaleWriteTests(PostgresFixture server
 		return embedding.Object;
 	}
 
-	private static NormalizedDescriptionResolutionService CreateResolver(ServiceProvider provider) => new(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IDescriptionChangeSignal>(), NullLogger<NormalizedDescriptionResolutionService>.Instance);
+	private static NormalizedDescriptionResolutionService CreateResolver(ServiceProvider provider) => new(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IDescriptionChangeSignal>(), NullLogger<NormalizedDescriptionResolutionService>.Instance, new NullCommittedChangePublisher(), TimeProvider.System);
 	private sealed record Seed(Guid Item, Guid Milk, Guid Bread);
 	private sealed class FixtureFactory(PostgresFixture fixture) : IDbContextFactory<ApplicationDbContext>
 	{

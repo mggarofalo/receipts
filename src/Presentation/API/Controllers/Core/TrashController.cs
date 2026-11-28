@@ -1,6 +1,8 @@
+using API.Authentication;
 using API.Services;
 using Application.Commands.Trash.Purge;
 using Application.Interfaces.Services;
+using Application.Models.CommittedChanges;
 using Asp.Versioning;
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
@@ -18,17 +20,27 @@ public class TrashController(IMediator mediator, ILogger<TrashController> logger
 {
 	[HttpPost("purge")]
 	[EndpointSummary("Permanently delete eligible soft-deleted items")]
-	[Authorize(Policy = "RequireAdmin")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
 	public async Task<Results<Ok<PurgeTrashResult>, NoContent>> PurgeTrash(CancellationToken cancellationToken = default)
 	{
 		logger.LogWarning("PurgeTrash called — permanently deleting eligible soft-deleted items");
 		PurgeTrashCommand command = new();
 		PurgeTrashResult result = await mediator.Send(command, cancellationToken);
 
-		string[] entityTypes = ["receipt", "receipt-item", "transaction", "adjustment", "account", "category", "subcategory", "item-template"];
-		foreach (string entityType in entityTypes)
+		CommittedEntityType[] entityTypes =
+		[
+			CommittedEntityType.Receipt,
+			CommittedEntityType.ReceiptItem,
+			CommittedEntityType.Transaction,
+			CommittedEntityType.Adjustment,
+			CommittedEntityType.Account,
+			CommittedEntityType.Category,
+			CommittedEntityType.Subcategory,
+			CommittedEntityType.ItemTemplate,
+		];
+		foreach (CommittedEntityType entityType in entityTypes)
 		{
-			await notifier.NotifyAllChanged(entityType, "deleted");
+			await notifier.NotifyAllChanged(entityType, CommittedChangeType.Deleted);
 		}
 
 		return result.RetainedRecords > 0 || result.RetainedReceipts > 0 || result.RetainedItems > 0

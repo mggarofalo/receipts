@@ -47,7 +47,7 @@ public sealed partial class NormalizationCatalogTests
 		changed.TotalAmount = new Money(8);
 
 		Func<Task> act = () => EntryWriter().CreateAsync(EntryReceipt(), [], [changed], [], requestId, CancellationToken.None);
-		(await act.Should().ThrowAsync<NormalizationCatalogException>()).Which.StatusCode.Should().Be(409);
+		(await act.Should().ThrowAsync<NormalizationCatalogException>()).Which.Status.Should().Be(409);
 
 		await using var db = fixture.CreateDbContext();
 		(await db.Receipts.SingleAsync()).Id.Should().Be(first.Receipt.Id);

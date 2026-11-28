@@ -35,7 +35,7 @@ public class HistoricalReceiptReadTests
 		// Act
 		ReceiptItem? actual = read switch
 		{
-			"list" => Assert.Single((await service.GetAllAsync(0, 50, SortParams.Default, CancellationToken.None)).Data),
+			"list" => Assert.Single((await service.GetAllAsync(0, 50, SortParams.Default, q: null, normalizedDescriptionId: null, CancellationToken.None)).Data),
 			"trash" => Assert.Single((await service.GetDeletedAsync(0, 50, SortParams.Default, CancellationToken.None)).Data),
 			_ => await service.GetByIdAsync(stored.Id, CancellationToken.None)
 		};

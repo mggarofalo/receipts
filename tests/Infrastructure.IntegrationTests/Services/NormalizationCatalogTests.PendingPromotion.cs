@@ -181,7 +181,7 @@ public sealed partial class NormalizationCatalogTests
 			"undo must not reset a later review decision");
 	}
 
-	private PendingNamePromotionService PromotionService() => new(new Factory(fixture), publisher.Object);
+	private PendingNamePromotionService PromotionService() => new(new Factory(fixture), publisher.Object, TimeProvider.System);
 
 	private async Task<NormalizedDescriptionEntity> PendingAsync(string name)
 	{

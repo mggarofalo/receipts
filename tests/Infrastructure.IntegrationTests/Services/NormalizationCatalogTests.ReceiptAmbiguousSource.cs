@@ -47,7 +47,7 @@ public sealed partial class NormalizationCatalogTests
 		row.NormalizedDescriptionId.Should().BeNull();
 
 		Func<Task> stale = () => EntryWriter().CreateAsync(EntryReceipt(), [], [EntryItem(new(ReceiptNormalizationIntentKind.KnownSource, Guid.NewGuid(), NormalizationCatalogPolicy.Hash(Source), ExpectedMappingRevision: known.MappingRevision))], [], CancellationToken.None);
-		(await stale.Should().ThrowAsync<NormalizationCatalogException>()).Which.StatusCode.Should().Be(409);
+		(await stale.Should().ThrowAsync<NormalizationCatalogException>()).Which.Status.Should().Be(409);
 	}
 	[Fact]
 	public async Task ReceiptAmbiguousSource_PreviewCountsOnlyDistinctLiveIdentitiesInExactScope()

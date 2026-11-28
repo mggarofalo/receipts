@@ -17,7 +17,7 @@ const hub = vi.hoisted(() => ({
 const buffered = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/api-client", () => ({
-  default: {
+  client: {
     GET: vi.fn(),
     POST: vi.fn(),
     PUT: vi.fn(),
@@ -56,7 +56,7 @@ vi.mock("@microsoft/signalr", () => ({
   },
 }));
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { useSignalR } from "./useSignalR";
 import { useSimilarItems } from "./useSimilarItems";
 

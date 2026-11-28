@@ -11,7 +11,7 @@ import { RootLayout } from "@/components/RootLayout";
 import { createAppQueryClient } from "@/lib/query-client";
 import { clearTokens, setTokens } from "@/lib/auth";
 import { clearServerErrorPageFlag } from "@/lib/server-error-bus";
-import YnabSettings from "./YnabSettings";
+import { YnabSettings } from "./YnabSettings";
 import "@/test/setup-combobox-polyfills";
 
 let failed = false;
@@ -57,7 +57,7 @@ const server = setupServer(
       HttpResponse.json({ data: [], total: 0, offset: 0, limit: 500 }),
     ),
   ),
-  ...["envelopes", "ynab/envelope-mappings", "ynab/envelope-mappings/unmapped"].map(
+  ...["envelopes", "ynab/envelope-mappings"].map(
     (path) => http.get(`*/api/${path}`, () => HttpResponse.json({ data: [] })),
   ),
   http.get("*/api/ynab/rate-limit-status", () =>

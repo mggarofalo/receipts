@@ -1,28 +1,21 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
-import client from "@/lib/api-client";
-import { parseProblemDetails, toApiError } from "@/lib/problem-details";
+import { client } from "@/lib/api-client";
+import { parseProblemDetails } from "@/lib/problem-details";
 import { toast } from "sonner";
-import { repairDomainChange } from "@/lib/query-invalidation";
+import { queryKeys, repairDomainChange } from "@/lib/query-invalidation";
 import { getSessionVersion } from "@/lib/auth";
-
-export const requeuePreviewQueryKey = [
-  "normalized-descriptions",
-  "requeue-pending",
-  "preview",
-] as const;
 
 export function useRequeuePendingPreview() {
   return useQuery({
-    queryKey: requeuePreviewQueryKey,
-    queryFn: async () => {
-      const { data, error, response } = await client.GET(
-        "/api/normalized-descriptions/requeue-pending/preview",
+    queryKey: queryKeys.requeuePreview,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await client.GET(
+        "/api/normalized-descriptions/requeue-pending/preview", { signal },
       );
-      // Admin-gated: a 403 arrives with no body, which openapi-fetch surfaces as
-      // `error: undefined`. Branching on `error` alone would report an empty
-      // preview as a successful "nothing to requeue".
-      if (!response.ok) throw toApiError(response.status, error);
+      // Admin-gated: a bodiless 403 is normalised to `{ status: 403 }` by the
+      // client middleware, so it throws instead of reading as "nothing to requeue".
+      if (error) throw error;
       return data;
     },
   });
@@ -36,11 +29,11 @@ export function useRequeuePendingMutation() {
     }: {
       expectedFingerprint: string;
     }) => {
-      const { data, error, response } = await client.POST(
+      const { data, error } = await client.POST(
         "/api/normalized-descriptions/requeue-pending",
         { body: { expectedFingerprint } },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data;
     },
     onSuccess: (data) => {
@@ -63,7 +56,7 @@ export function useRequeuePendingMutation() {
       // and "try again" is the wrong instinct. Pull the real ones before the operator
       // confirms anything.
       if (parseProblemDetails(error)?.status === 409) {
-        queryClient.invalidateQueries({ queryKey: requeuePreviewQueryKey });
+        queryClient.invalidateQueries({ queryKey: queryKeys.requeuePreview });
       }
     },
     onSettled: () => {

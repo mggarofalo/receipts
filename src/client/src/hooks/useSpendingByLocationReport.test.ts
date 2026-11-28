@@ -1,14 +1,17 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import { createQueryWrapper } from "@/test/test-utils";
-import { useSpendingByLocationReport } from "./useSpendingByLocationReport";
+import {
+  fetchSpendingByLocationReportPage,
+  useSpendingByLocationReport,
+} from "./useSpendingByLocationReport";
 
 vi.mock("@/lib/api-client", () => ({
-  default: {
+  client: {
     GET: vi.fn(),
   },
 }));
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 const mockClient = vi.mocked(client);
 
 describe("useSpendingByLocationReport", () => {
@@ -55,6 +58,7 @@ describe("useSpendingByLocationReport", () => {
             pageSize: undefined,
           },
         },
+        signal: expect.any(AbortSignal),
       },
     );
   });
@@ -95,6 +99,7 @@ describe("useSpendingByLocationReport", () => {
             pageSize: 25,
           },
         },
+        signal: expect.any(AbortSignal),
       },
     );
   });
@@ -114,5 +119,61 @@ describe("useSpendingByLocationReport", () => {
 
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.error).toEqual(apiError);
+  });
+});
+
+describe("fetchSpendingByLocationReportPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("requests one page with the given parameters and signal", async () => {
+    const page = { totalCount: 0, items: [] };
+    mockClient.GET.mockResolvedValue({
+      data: page,
+      error: undefined,
+      response: {} as Response,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any);
+    const signal = new AbortController().signal;
+
+    const result = await fetchSpendingByLocationReportPage(
+      {
+        startDate: "2025-01-01",
+        endDate: "2025-01-31",
+        sortBy: "total",
+        sortDirection: "desc",
+        page: 3,
+        pageSize: 100,
+      },
+      signal,
+    );
+
+    expect(result).toBe(page);
+    expect(mockClient.GET).toHaveBeenCalledWith("/api/reports/spending-by-location", {
+      params: {
+        query: {
+          startDate: "2025-01-01",
+          endDate: "2025-01-31",
+          sortBy: "total",
+          sortDirection: "desc",
+          page: 3,
+          pageSize: 100,
+        },
+      },
+      signal,
+    });
+  });
+
+  it("throws the client error", async () => {
+    const apiError = { status: 500, title: "Server error" };
+    mockClient.GET.mockResolvedValue({
+      data: undefined,
+      error: apiError,
+      response: {} as Response,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any);
+
+    await expect(fetchSpendingByLocationReportPage({})).rejects.toBe(apiError);
   });
 });

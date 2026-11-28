@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
-import Settings from "./Settings";
+import { Settings } from "./Settings";
 import { usePermission } from "@/hooks/usePermission";
 
 vi.mock("./settings/JevConnection", () => ({

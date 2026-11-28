@@ -86,8 +86,8 @@ public sealed class ClassificationHttpTests(PostgresFixture fixture) : IClassFix
 		builder.Services.PostConfigure<PolicySchemeOptions>(AuthConfiguration.PolicySchemeName, options => options.ForwardDefaultSelector = _ => "TestIdentity");
 		builder.Services.AddApplicationServices(builder.Configuration);
 		builder.Services.AddControllers().AddApplicationPart(typeof(TaxonomyController).Assembly);
-		builder.Services.AddSingleton<IClassificationService>(new ClassificationService(new Factory(fixture), TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true })));
-		builder.Services.AddSingleton<ITaxonomyService>(new TaxonomyService(new Factory(fixture), TimeProvider.System));
+		builder.Services.AddSingleton<IClassificationService>(new ClassificationService(new Factory(fixture), TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }), new NullCommittedChangePublisher()));
+		builder.Services.AddSingleton<ITaxonomyService>(new TaxonomyService(new Factory(fixture), TimeProvider.System, new NullCommittedChangePublisher()));
 		WebApplication app = builder.Build();
 		app.UseAuthentication(); app.UseAuthorization(); app.MapControllers();
 		await app.StartAsync();
@@ -105,7 +105,7 @@ public sealed class ClassificationHttpTests(PostgresFixture fixture) : IClassFix
 		(await client.PutAsync(route, Body(new { }))).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 		(await client.GetAsync($"/api/receipt-items/{item}/classification-history")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 		client.DefaultRequestHeaders.Add("X-Test-Role", AppRoles.User);
-		Guid revision = (await new TaxonomyService(new Factory(fixture), TimeProvider.System).ReadAsync(null))!.Id;
+		Guid revision = (await new TaxonomyService(new Factory(fixture), TimeProvider.System, new NullCommittedChangePublisher()).ReadAsync(null))!.Id;
 		object[] missing = [
 			new { taxonomyRevisionId = revision, expectedAssignmentId = (Guid?)null, operationId = Guid.NewGuid(), reason = "Missing category" },
 			new { categoryId = (Guid?)null, taxonomyRevisionId = revision, operationId = Guid.NewGuid(), reason = "Missing expected assignment" }
@@ -153,7 +153,7 @@ public sealed class ClassificationHttpTests(PostgresFixture fixture) : IClassFix
 			TotalAmount = 2
 		};
 		await new Infrastructure.Repositories.ReceiptItemRepository(new ActorFactory(fixture)).CreateAsync([item], default);
-		var service = new ClassificationService(new Factory(fixture), TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }));
+		var service = new ClassificationService(new Factory(fixture), TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }), new NullCommittedChangePublisher());
 		var observed = (await service.HistoryAsync(item.Id, null, 10)).Items.Single();
 		using var response = await client.GetAsync($"/api/receipt-items/{item.Id}/classification-history");
 		response.StatusCode.Should().Be(HttpStatusCode.OK);

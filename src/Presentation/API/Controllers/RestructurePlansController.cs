@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using API.Authentication;
 using API.Http;
 using Application.Taxonomy;
 using Application.Taxonomy.Restructure;
@@ -15,7 +15,7 @@ namespace API.Controllers;
 /// </summary>
 [ApiVersion("1.0")]
 [ApiController]
-[Authorize(Policy = "RequireAdmin")]
+[Authorize(Policy = AuthPolicies.RequireAdmin)]
 [Route("api/restructure-plans")]
 [ProducesResponseType(StatusCodes.Status401Unauthorized)]
 public sealed class RestructurePlansController(IRestructurePlanService service) : ControllerBase
@@ -37,7 +37,7 @@ public sealed class RestructurePlansController(IRestructurePlanService service) 
 		[FromBody] RestructureBeginBody body, CancellationToken ct) => Run(async () =>
 		body.ApplicationId == Guid.Empty || body.Plan is null
 			? ApiProblem.BadRequest("An application ID and a restructure plan are required.")
-			: TypedResults.Ok(await service.BeginAsync(Actor(), body.ApplicationId, body.Plan, ct)));
+			: TypedResults.Ok(await service.BeginAsync(User.ActorId(), body.ApplicationId, body.Plan, ct)));
 
 	[HttpGet]
 	[ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -64,7 +64,7 @@ public sealed class RestructurePlansController(IRestructurePlanService service) 
 		if (!Enum.IsDefined(filter) || offset < 0 || limit is < 1 or > MaximumChunk)
 		{ return ApiProblem.BadRequest("Use a known filter, a nonnegative offset and a limit of 1 to 100."); }
 		try { return TypedResults.Ok(await service.ReadItemsAsync(id, filter, offset, limit, ct)); }
-		catch (TaxonomyException error) when (error.Status == 404) { return ApiProblem.NotFound(error.Message); }
+		catch (TaxonomyException error) when (error.Status == 404) { return ApiProblem.NotFound(error); }
 	}
 
 	[HttpPost("{id:guid}/apply")]
@@ -73,12 +73,12 @@ public sealed class RestructurePlansController(IRestructurePlanService service) 
 		Guid id, [FromBody] RestructureChunkBody body, CancellationToken ct) => Run(async () =>
 		body.Limit is < 1 or > MaximumChunk
 			? ApiProblem.BadRequest("Use a chunk limit of 1 to 100.")
-			: TypedResults.Ok(await service.ApplyChunkAsync(Actor(), id, body.Limit, ct)));
+			: TypedResults.Ok(await service.ApplyChunkAsync(User.ActorId(), id, body.Limit, ct)));
 
 	[HttpPost("{id:guid}/cancel")]
 	[EndpointSummary("Stop reassigning purchases; reassigned purchases stay until undone")]
 	public Task<Results<Ok<RestructureApplicationSummary>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> Cancel(
-		Guid id, CancellationToken ct) => Run(async () => TypedResults.Ok(await service.CancelAsync(Actor(), id, ct)));
+		Guid id, CancellationToken ct) => Run(async () => TypedResults.Ok(await service.CancelAsync(User.ActorId(), id, ct)));
 
 	[HttpPost("{id:guid}/undo")]
 	[EndpointSummary("Undo a restructure: categories first, then the next chunk of purchases")]
@@ -86,9 +86,8 @@ public sealed class RestructurePlansController(IRestructurePlanService service) 
 		Guid id, [FromBody] RestructureChunkBody body, CancellationToken ct) => Run(async () =>
 		body.Limit is < 1 or > MaximumChunk
 			? ApiProblem.BadRequest("Use a chunk limit of 1 to 100.")
-			: TypedResults.Ok(await service.UndoChunkAsync(Actor(), id, body.Limit, ct)));
+			: TypedResults.Ok(await service.UndoChunkAsync(User.ActorId(), id, body.Limit, ct)));
 
-	private string Actor() => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
 
 	private static async Task<Results<Ok<RestructureApplicationSummary>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>> Run(
 		Func<Task<Results<Ok<RestructureApplicationSummary>, BadRequestProblem, ForbiddenProblem, NotFoundProblem, ConflictProblem>>> action)
@@ -98,12 +97,12 @@ public sealed class RestructurePlansController(IRestructurePlanService service) 
 		{
 			return error.Status switch
 			{
-				403 => new ForbiddenProblem(error.Message, "enabled_admin_required"),
-				404 => ApiProblem.NotFound(error.Message),
-				409 => ApiProblem.Conflict(error.Message, error.Extensions),
+				403 => ApiProblem.Forbidden(error, "enabled_admin_required"),
+				404 => ApiProblem.NotFound(error),
+				409 => ApiProblem.Conflict(error),
 				_ when error.Extensions.TryGetValue("errors", out object? errors) && errors is IEnumerable<string> details
 					=> ApiProblem.BadRequest(details),
-				_ => ApiProblem.BadRequest(error.Message)
+				_ => ApiProblem.BadRequest(error)
 			};
 		}
 		catch (ArgumentException error) { return ApiProblem.BadRequest(error.Message); }

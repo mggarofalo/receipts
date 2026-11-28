@@ -1,9 +1,4 @@
-import {
-  parseChanges,
-  actionBadgeVariant,
-  relativeTime,
-  truncateId,
-} from "./audit-utils";
+import { parseChanges, actionBadgeVariant, truncateId } from "./audit-utils";
 
 describe("parseChanges", () => {
   it("parses valid JSON array of FieldChange objects", () => {
@@ -93,41 +88,6 @@ describe("actionBadgeVariant", () => {
   });
 });
 
-describe("relativeTime", () => {
-  it("returns 'just now' for < 60 seconds", () => {
-    const now = new Date().toISOString();
-    expect(relativeTime(now)).toBe("just now");
-  });
-
-  it("returns minutes ago", () => {
-    const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-    expect(relativeTime(fiveMinAgo)).toBe("5m ago");
-  });
-
-  it("returns hours ago", () => {
-    const threeHoursAgo = new Date(
-      Date.now() - 3 * 60 * 60 * 1000,
-    ).toISOString();
-    expect(relativeTime(threeHoursAgo)).toBe("3h ago");
-  });
-
-  it("returns days ago", () => {
-    const twoDaysAgo = new Date(
-      Date.now() - 2 * 24 * 60 * 60 * 1000,
-    ).toISOString();
-    expect(relativeTime(twoDaysAgo)).toBe("2d ago");
-  });
-
-  it("falls back to formatted timestamp for > 30 days", () => {
-    const sixtyDaysAgo = new Date(
-      Date.now() - 60 * 24 * 60 * 60 * 1000,
-    ).toISOString();
-    const result = relativeTime(sixtyDaysAgo);
-    // Should be a locale string, not a relative format
-    expect(result).not.toContain("ago");
-  });
-});
-
 describe("truncateId", () => {
   it("truncates long IDs", () => {
     expect(truncateId("abcdefghijklmnop")).toBe("abcdefgh...");
@@ -145,4 +105,3 @@ describe("truncateId", () => {
     expect(truncateId("abcdefghijklmnop", 4)).toBe("abcd...");
   });
 });
-

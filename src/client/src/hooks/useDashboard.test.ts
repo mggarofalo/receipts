@@ -9,12 +9,12 @@ import {
 } from "./useDashboard";
 
 vi.mock("@/lib/api-client", () => ({
-  default: {
+  client: {
     GET: vi.fn(),
   },
 }));
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 const mockClient = vi.mocked(client);
 
 describe("useDashboard hooks", () => {
@@ -47,6 +47,7 @@ describe("useDashboard hooks", () => {
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
       expect(result.current.data).toEqual(mockData);
       expect(mockClient.GET).toHaveBeenCalledWith("/api/dashboard/summary", {
+        signal: expect.any(AbortSignal),
         params: { query: { ...dateRange, categoryView: "asClassified" } },
       });
     });
@@ -66,6 +67,7 @@ describe("useDashboard hooks", () => {
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
       expect(mockClient.GET).toHaveBeenCalledWith("/api/dashboard/summary", {
+        signal: expect.any(AbortSignal),
         params: { query: { ...dateRange, categoryView: "currentHierarchy" } },
       });
     });
@@ -143,6 +145,7 @@ describe("useDashboard hooks", () => {
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
       expect(mockClient.GET).toHaveBeenCalledWith("/api/dashboard/summary", {
+        signal: expect.any(AbortSignal),
         params: {
           query: {
             startDate: undefined,
@@ -214,6 +217,7 @@ describe("useDashboard hooks", () => {
       expect(mockClient.GET).toHaveBeenCalledWith(
         "/api/dashboard/spending-over-time",
         {
+          signal: expect.any(AbortSignal),
           params: {
             query: {
               startDate: dateRange.startDate,
@@ -362,7 +366,7 @@ describe("useDashboard hooks", () => {
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
       expect(result.current.data).toEqual(mockData);
       expect(mockClient.GET).toHaveBeenCalledWith(
-        "/api/dashboard/earliest-receipt-year",
+        "/api/dashboard/earliest-receipt-year", { signal: expect.any(AbortSignal) },
       );
     });
 

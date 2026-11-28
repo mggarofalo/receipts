@@ -6,8 +6,10 @@ using API.Services;
 using Application.Commands.Subcategory.Create;
 using Application.Commands.Subcategory.Delete;
 using Application.Commands.Subcategory.Update;
+using Application.Exceptions;
 using Application.Interfaces.Services;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Application.Queries.Core.Subcategory;
 using Domain.Core;
 using FluentAssertions;
@@ -28,7 +30,6 @@ public class SubcategoriesControllerTests
 	private readonly Mock<IMediator> _mediatorMock;
 	private readonly Mock<ILogger<SubcategoriesController>> _loggerMock;
 	private readonly Mock<IEntityChangeNotifier> _notifierMock;
-	private readonly Mock<ISubcategoryService> _subcategoryServiceMock;
 	private readonly SubcategoriesController _controller;
 
 	public SubcategoriesControllerTests()
@@ -37,8 +38,7 @@ public class SubcategoriesControllerTests
 		_mapper = new SubcategoryMapper();
 		_loggerMock = ControllerTestHelpers.GetLoggerMock<SubcategoriesController>();
 		_notifierMock = new Mock<IEntityChangeNotifier>();
-		_subcategoryServiceMock = new Mock<ISubcategoryService>();
-		_controller = new SubcategoriesController(_mediatorMock.Object, _mapper, _loggerMock.Object, _notifierMock.Object, _subcategoryServiceMock.Object);
+		_controller = new SubcategoriesController(_mediatorMock.Object, _mapper, _loggerMock.Object, _notifierMock.Object);
 		_controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
 	}
 
@@ -389,9 +389,6 @@ public class SubcategoriesControllerTests
 			It.IsAny<CancellationToken>()))
 			.ReturnsAsync(subcategory);
 
-		_subcategoryServiceMock.Setup(s => s.GetUsageAsync(subcategory.CategoryId, subcategory.Name, 20, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(new SubcategoryUsage(0, []));
-
 		_mediatorMock.Setup(m => m.Send(
 			It.Is<DeleteSubcategoryCommand>(c => c.Ids.Contains(subcategory.Id)),
 			It.IsAny<CancellationToken>()))
@@ -433,24 +430,26 @@ public class SubcategoriesControllerTests
 			It.IsAny<CancellationToken>()))
 			.ReturnsAsync(subcategory);
 
-		_subcategoryServiceMock.Setup(s => s.GetUsageAsync(subcategory.CategoryId, subcategory.Name, 20, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(new SubcategoryUsage(5, [
+		_mediatorMock.Setup(m => m.Send(
+			It.Is<DeleteSubcategoryCommand>(c => c.Ids.Contains(subcategory.Id)),
+			It.IsAny<CancellationToken>()))
+			.ThrowsAsync(ResourceInUseException.SubcategoryHasReceiptItems(new SubcategoryUsage(5, [
 				new(Guid.NewGuid(), new DateOnly(2026, 1, 15), "Store A", false),
 				new(Guid.NewGuid(), new DateOnly(2026, 2, 20), "Store B", true),
-			]));
+			])));
 
 		// Act
 		Results<NoContent, NotFound, ConflictProblem> result = await _controller.DeleteSubcategory(subcategory.Id);
 
 		// Assert
 		var conflict = Assert.IsType<ConflictProblem>(result.Result);
-		conflict.Value!.Detail.Should().Contain("5 receipt item(s)");
+		conflict.Value!.Detail.Should().Be("Cannot delete — 5 receipt item(s) use this subcategory");
 		conflict.Value.Extensions["receiptItemCount"].Should().Be(5);
 		var examples = System.Text.Json.JsonSerializer.SerializeToElement(conflict.Value.Extensions["affectedReceipts"]);
 		examples.GetArrayLength().Should().Be(2);
 		examples[0].GetProperty("isDeleted").GetBoolean().Should().BeFalse();
 		examples[1].GetProperty("isDeleted").GetBoolean().Should().BeTrue();
-		_notifierMock.Verify(instance => instance.NotifyDeleted("subcategory", subcategory.Id), Times.Never);
+		_notifierMock.Verify(instance => instance.NotifyDeleted(CommittedEntityType.Subcategory, subcategory.Id), Times.Never);
 	}
 
 	[Fact]
@@ -463,9 +462,6 @@ public class SubcategoriesControllerTests
 			It.Is<GetSubcategoryByIdQuery>(q => q.Id == subcategory.Id),
 			It.IsAny<CancellationToken>()))
 			.ReturnsAsync(subcategory);
-
-		_subcategoryServiceMock.Setup(s => s.GetUsageAsync(subcategory.CategoryId, subcategory.Name, 20, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(new SubcategoryUsage(0, []));
 
 		_mediatorMock.Setup(m => m.Send(
 			It.Is<DeleteSubcategoryCommand>(c => c.Ids.Contains(subcategory.Id)),

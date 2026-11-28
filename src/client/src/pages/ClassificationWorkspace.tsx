@@ -1,17 +1,26 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { useQueryClient } from "@tanstack/react-query";
 import type { components } from "@/generated/api";
 import { useCategoryTaxonomy } from "@/hooks/useCategoryTaxonomy";
+import {
+  useCategoryAssistanceStatus,
+  useCategoryAssistanceSuggestion,
+  useCategoryAssistanceSuggestions,
+  useDecideSuggestion,
+  useSaveSuggestionReviewPreference,
+  useSuggestionEligibleItems,
+  useSuggestionReviewPreference,
+} from "@/hooks/useCategoryAssistance";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePermission } from "@/hooks/usePermission";
 import { useAuth } from "@/hooks/useAuth";
-import { localErrorPolicy } from "@/lib/request-error-policy";
+import { queryKeys } from "@/lib/query-invalidation";
 import { extractErrorMessage } from "@/lib/problem-details";
 import { categoryPaths, type CategoryChoice } from "@/lib/category-paths";
 import { CategoryPathPicker } from "@/components/categories/CategoryPathPicker";
 import { assistanceSuggestions } from "@/lib/assistance-candidates";
+import { formatCurrency, formatDateTime } from "@/lib/format";
 import { RememberCategoryControl } from "@/components/categories/RememberCategory";
 import { AutomaticClassificationActivity } from "@/components/categories/AutomaticClassificationActivity";
 import { PageHead } from "@/components/primitives";
@@ -61,7 +70,7 @@ function readPending(userId?: string): PendingRemember[] {
   }
 }
 
-export default function ClassificationWorkspace() {
+export function ClassificationWorkspace() {
   usePageTitle("Classification");
   const { isAdmin } = usePermission();
   const { user } = useAuth();
@@ -117,60 +126,22 @@ export default function ClassificationWorkspace() {
         : { review: next, offset: String(nextOffset) },
     );
   }
-  const status = useQuery({
-    ...localErrorPolicy.query,
-    queryKey: ["category-assistance", "status"],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await client.GET(
-        "/api/category-assistance/status",
-        {
-          ...localErrorPolicy.request,
-          signal,
-        },
-      );
-      if (error || !data)
-        throw error ?? new Error("Assistance status unavailable");
-      return data;
-    },
-  });
+  const status = useCategoryAssistanceStatus();
   const available =
     status.data?.capability === "ready" &&
     status.data.suggestionsAvailable === true &&
     status.data.consentEnabled === true;
-  const suggestions = useQuery({
-    ...localErrorPolicy.query,
-    queryKey: ["category-assistance", "suggestions", userId, review, offset],
+  const suggestions = useCategoryAssistanceSuggestions({
+    userId,
+    review,
+    offset,
     enabled: available && !attemptId,
-    queryFn: async ({ signal }) => {
-      const { data, error } = await client.GET(
-        "/api/category-assistance/suggestions",
-        {
-          ...localErrorPolicy.request,
-          params: { query: { offset, limit: 25, review } },
-          signal,
-        },
-      );
-      if (error || !data) throw error ?? new Error("Suggestions unavailable");
-      return data;
-    },
   });
-  const directSuggestion = useQuery({
-    ...localErrorPolicy.query,
-    queryKey: ["category-assistance", "suggestion", attemptId, userId],
-    enabled: available && !!attemptId,
-    queryFn: async ({ signal }) => {
-      const { data, error } = await client.GET(
-        "/api/category-assistance/suggestions/{attemptId}",
-        {
-          ...localErrorPolicy.request,
-          params: { path: { attemptId: attemptId! } },
-          signal,
-        },
-      );
-      if (error || !data) throw error ?? new Error("Suggestion unavailable");
-      return data;
-    },
-  });
+  const directSuggestion = useCategoryAssistanceSuggestion(
+    attemptId,
+    userId,
+    available && !!attemptId,
+  );
   const taxonomy = useCategoryTaxonomy(available);
 
   return (
@@ -218,7 +189,7 @@ export default function ClassificationWorkspace() {
             >
               <p>
                 {entry.affectedItemCount} item(s) classified on{" "}
-                {new Date(entry.savedAt).toLocaleString()}.
+                {formatDateTime(entry.savedAt)}.
               </p>
               <p>
                 Saved category: {entry.categoryId}. This records the completed
@@ -398,50 +369,21 @@ function SuggestionCard({
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewStale, setReviewStale] = useState(false);
   const [reviewMessage, setReviewMessage] = useState<string>();
-  const preference = useQuery({
-    ...localErrorPolicy.query,
-    queryKey: [
-      "category-assistance",
-      "review-preference",
-      item.attemptId,
-      userId,
-    ],
-    enabled: open,
-    queryFn: async ({ signal }) => {
-      const { data, error } = await client.GET(
-        "/api/category-assistance/suggestions/{attemptId}/review-preference",
-        {
-          ...localErrorPolicy.request,
-          params: { path: { attemptId: item.attemptId } },
-          signal,
-        },
-      );
-      if (error || !data)
-        throw error ?? new Error("Review preference unavailable");
-      return data;
-    },
-  });
-  const eligible = useQuery({
-    ...localErrorPolicy.query,
-    queryKey: ["category-assistance", "items", item.attemptId, userId, offset],
-    enabled: open && item.isCurrent,
-    queryFn: async ({ signal }) => {
-      const { data, error } = await client.GET(
-        "/api/category-assistance/suggestions/{attemptId}/items",
-        {
-          ...localErrorPolicy.request,
-          params: {
-            path: { attemptId: item.attemptId },
-            query: { offset, limit: 100 },
-          },
-          signal,
-        },
-      );
-      if (error || !data)
-        throw error ?? new Error("Eligible items unavailable");
-      return data;
-    },
-  });
+  const preference = useSuggestionReviewPreference(
+    item.attemptId,
+    userId,
+    open,
+  );
+  const eligible = useSuggestionEligibleItems(
+    item.attemptId,
+    userId,
+    offset,
+    open && item.isCurrent,
+  );
+  const saveReviewPreference = useSaveSuggestionReviewPreference(
+    item.attemptId,
+  );
+  const decideSuggestion = useDecideSuggestion(item.attemptId);
   const proposed =
     taxonomy.data && item.proposedPath.length > 0
       ? categoryPaths(taxonomy.data.nodes).find(
@@ -483,10 +425,9 @@ function SuggestionCard({
     try {
       await cache.refetchQueries(
         {
-          queryKey: [
-            "category-assistance",
-            direct ? "suggestion" : "suggestions",
-          ],
+          queryKey: direct
+            ? queryKeys.categoryAssistanceSuggestionDetails
+            : queryKeys.categoryAssistanceSuggestionLists,
         },
         { throwOnError: true },
       );
@@ -528,14 +469,7 @@ function SuggestionCard({
     setReviewBusy(true);
     setReviewMessage(undefined);
     try {
-      const result = await client.PUT(
-        "/api/category-assistance/suggestions/{attemptId}/review-preference",
-        {
-          ...localErrorPolicy.request,
-          params: { path: { attemptId: item.attemptId } },
-          body: request,
-        },
-      );
+      const result = await saveReviewPreference.mutateAsync(request);
       if (result.error || !result.data) {
         if (result.response.status === 409) setReviewStale(true);
         throw result.error ?? new Error("Review preference was not saved");
@@ -543,13 +477,13 @@ function SuggestionCard({
       // A replay may return an older response. Read the actual current state.
       await preference.refetch({ throwOnError: true });
       await cache.invalidateQueries({
-        queryKey: ["category-assistance", "suggestions"],
+        queryKey: queryKeys.categoryAssistanceSuggestionLists,
       });
       await cache.invalidateQueries({
-        queryKey: ["category-assistance", "suggestion", item.attemptId],
+        queryKey: queryKeys.categoryAssistanceSuggestion(item.attemptId),
       });
       await cache.invalidateQueries({
-        queryKey: ["category-assistance", "items", item.attemptId],
+        queryKey: queryKeys.categoryAssistanceItems(item.attemptId),
       });
       setSelected([]);
       setExcludedSelected([]);
@@ -586,24 +520,11 @@ function SuggestionCard({
     setBusy(true);
     setMessage(undefined);
     try {
-      const result =
+      const result = await decideSuggestion.mutateAsync(
         kind === "accept"
-          ? await client.POST(
-              "/api/category-assistance/suggestions/{attemptId}/accept",
-              {
-                ...localErrorPolicy.request,
-                params: { path: { attemptId: item.attemptId } },
-                body: request.body as Decision,
-              },
-            )
-          : await client.POST(
-              "/api/category-assistance/suggestions/{attemptId}/dismiss",
-              {
-                ...localErrorPolicy.request,
-                params: { path: { attemptId: item.attemptId } },
-                body: request.body as { operationId: string },
-              },
-            );
+          ? { kind, body: request.body as Decision }
+          : { kind, body: request.body as { operationId: string } },
+      );
       if (result.error || !result.data) {
         if (result.response.status === 409) setStale(true);
         throw result.error ?? new Error("Decision was not saved");
@@ -626,19 +547,19 @@ function SuggestionCard({
       );
       if (kind === "dismiss") {
         await cache.invalidateQueries({
-          queryKey: ["category-assistance", "suggestions"],
+          queryKey: queryKeys.categoryAssistanceSuggestionLists,
         });
       }
       if (kind === "accept") {
         await cache.invalidateQueries({
-          queryKey: ["category-assistance", "suggestions"],
+          queryKey: queryKeys.categoryAssistanceSuggestionLists,
         });
         await cache.invalidateQueries({
-          queryKey: ["category-assistance", "suggestion", item.attemptId],
+          queryKey: queryKeys.categoryAssistanceSuggestion(item.attemptId),
         });
       }
       await cache.invalidateQueries({
-        queryKey: ["category-assistance", "items", item.attemptId],
+        queryKey: queryKeys.categoryAssistanceItems(item.attemptId),
       });
     } catch (error) {
       setMessage(
@@ -886,7 +807,7 @@ function SuggestionCard({
             {item.confidence == null
               ? "not provided"
               : `${Math.round(item.confidence * 100)}%`}
-            . Suggested {new Date(item.createdAt).toLocaleString()}.
+            . Suggested {formatDateTime(item.createdAt)}.
           </p>
           {!item.isCurrent && (
             <p role="alert">
@@ -959,10 +880,10 @@ function SuggestionCard({
                       </span>
                       <span className="block text-muted-foreground">
                         {receiptItem.date} · {receiptItem.store} ·{" "}
-                        {new Intl.NumberFormat(undefined, {
-                          style: "currency",
-                          currency: receiptItem.currency,
-                        }).format(receiptItem.totalAmount)}
+                        {formatCurrency(
+                          receiptItem.totalAmount,
+                          receiptItem.currency,
+                        )}
                       </span>
                       <Link
                         className="underline"

@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-invalidation";
 
 export interface ItemDescriptionsParams {
   search: string;
@@ -10,18 +11,14 @@ export function useItemDescriptions(params: ItemDescriptionsParams) {
   const enabled = params.search.length >= 2;
 
   return useQuery({
-    queryKey: [
-      "reports",
-      "item-descriptions",
-      params.search,
-      params.limit,
-    ],
+    queryKey: queryKeys.itemDescriptionsReport(params.search, params.limit),
     enabled,
     placeholderData: keepPreviousData,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
         "/api/reports/item-descriptions",
         {
+          signal,
           params: {
             query: {
               search: params.search,
@@ -57,25 +54,14 @@ export function useItemCostOverTime(params: ItemCostOverTimeParams) {
   );
 
   return useQuery({
-    queryKey: [
-      "reports",
-      "item-cost-over-time",
-      params.description,
-      params.categoryId,
-      params.categoryView,
-      params.knowledgeCutoff,
-      params.capturedCurrentRevisionId,
-      params.normalizedDescription,
-      params.startDate,
-      params.endDate,
-      params.granularity,
-    ],
+    queryKey: queryKeys.itemCostOverTimeReport(params),
     enabled,
     placeholderData: keepPreviousData,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
         "/api/reports/item-cost-over-time",
         {
+          signal,
           params: {
             query: {
               description: params.description,

@@ -8,6 +8,7 @@ using Application.Commands.Transaction.Restore;
 using Application.Commands.Transaction.Update;
 using Application.Exceptions;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Application.Queries.Core.Transaction;
 using Asp.Versioning;
 using Domain.Core;
@@ -56,24 +57,9 @@ public class TransactionsController(IMediator mediator, TransactionMapper mapper
 	[EndpointSummary("Get all transactions")]
 	public async Task<Results<Ok<TransactionListResponse>, BadRequestProblem>> GetAllTransactions([FromQuery] Guid? receiptId = null, [FromQuery] int offset = 0, [FromQuery] int limit = 50, [FromQuery] string? sortBy = null, [FromQuery] string? sortDirection = null, CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.Transaction) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be >= 0");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.Transaction.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.Transaction)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -109,24 +95,9 @@ public class TransactionsController(IMediator mediator, TransactionMapper mapper
 	[EndpointDescription("Returns all transactions that have been soft-deleted.")]
 	public async Task<Results<Ok<TransactionListResponse>, BadRequestProblem>> GetDeletedTransactions([FromQuery] int offset = 0, [FromQuery] int limit = 50, [FromQuery] string? sortBy = null, [FromQuery] string? sortDirection = null, CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.Transaction) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be >= 0");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.Transaction.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.Transaction)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -157,7 +128,7 @@ public class TransactionsController(IMediator mediator, TransactionMapper mapper
 		{
 			return ApiProblem.Conflict(ex.Message);
 		}
-		await notifier.NotifyCreated("transaction", transactions[0].Id);
+		await notifier.NotifyCreated(CommittedEntityType.Transaction, transactions[0].Id);
 		return TypedResults.Ok(mapper.ToResponse(transactions[0]));
 	}
 
@@ -183,7 +154,7 @@ public class TransactionsController(IMediator mediator, TransactionMapper mapper
 		}
 
 		List<TransactionResponse> results = [.. result.Select(mapper.ToResponse)];
-		await notifier.NotifyBulkChanged("transaction", "created", result.Select(t => t.Id));
+		await notifier.NotifyBulkChanged(CommittedEntityType.Transaction, CommittedChangeType.Created, result.Select(t => t.Id));
 		return TypedResults.Ok(results);
 	}
 
@@ -211,7 +182,7 @@ public class TransactionsController(IMediator mediator, TransactionMapper mapper
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyUpdated("transaction", id);
+		await notifier.NotifyUpdated(CommittedEntityType.Transaction, id);
 		return TypedResults.NoContent();
 	}
 
@@ -242,7 +213,7 @@ public class TransactionsController(IMediator mediator, TransactionMapper mapper
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyBulkChanged("transaction", "updated", models.Select(m => m.Id));
+		await notifier.NotifyBulkChanged(CommittedEntityType.Transaction, CommittedChangeType.Updated, models.Select(m => m.Id));
 		return TypedResults.NoContent();
 	}
 
@@ -268,7 +239,7 @@ public class TransactionsController(IMediator mediator, TransactionMapper mapper
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyBulkChanged("transaction", "deleted", ids);
+		await notifier.NotifyBulkChanged(CommittedEntityType.Transaction, CommittedChangeType.Deleted, ids);
 		return TypedResults.NoContent();
 	}
 
@@ -294,7 +265,7 @@ public class TransactionsController(IMediator mediator, TransactionMapper mapper
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyUpdated("transaction", id);
+		await notifier.NotifyUpdated(CommittedEntityType.Transaction, id);
 		return TypedResults.NoContent();
 	}
 }

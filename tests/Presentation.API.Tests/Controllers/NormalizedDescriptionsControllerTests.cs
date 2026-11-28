@@ -301,7 +301,7 @@ public class NormalizedDescriptionsControllerTests
 			await _controller.GetAllNormalizedDescriptions(status: null, q: null, offset, limit: 50, CancellationToken.None);
 
 		BadRequestProblem bad = Assert.IsType<BadRequestProblem>(result.Result);
-		bad.Value!.Detail.Should().Be(NormalizedDescriptionsController.OffsetOutOfRange);
+		bad.Value!.Detail.Should().Be("offset must be >= 0");
 		_mediatorMock.Verify(m => m.Send(It.IsAny<GetAllNormalizedDescriptionsQuery>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 
@@ -317,7 +317,7 @@ public class NormalizedDescriptionsControllerTests
 		// The upper bound is the point of the issue: without it a client can ask for everything
 		// again and undo the pagination by parameter.
 		BadRequestProblem bad = Assert.IsType<BadRequestProblem>(result.Result);
-		bad.Value!.Detail.Should().Be(NormalizedDescriptionsController.LimitOutOfRange);
+		bad.Value!.Detail.Should().Be("limit must be between 1 and 200");
 		_mediatorMock.Verify(m => m.Send(It.IsAny<GetAllNormalizedDescriptionsQuery>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 

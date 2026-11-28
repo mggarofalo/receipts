@@ -78,7 +78,7 @@ public class ReceiptRepositoryTests
 		ReceiptRepository repository = new(_contextFactory);
 
 		// Act
-		List<ReceiptEntity> actual = await repository.GetAllAsync(0, 50, SortParams.Default, CancellationToken.None);
+		List<ReceiptEntity> actual = await repository.GetAllAsync(0, 50, SortParams.Default, accountId: null, cardId: null, q: null, location: null, CancellationToken.None);
 
 		// Assert
 		actual.Should().BeEquivalentTo(entities);
@@ -637,7 +637,7 @@ public class ReceiptRepositoryTests
 		ReceiptRepository repository = new(_contextFactory);
 
 		// Act
-		int count = await repository.GetCountAsync(CancellationToken.None);
+		int count = await repository.GetCountAsync(accountId: null, cardId: null, q: null, location: null, CancellationToken.None);
 
 		// Assert
 		count.Should().Be(expectedReceiptCount);

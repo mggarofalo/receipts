@@ -50,7 +50,5 @@ public class AcceptedDuplicatePairEntityConfiguration : IEntityTypeConfiguration
 			.WithMany()
 			.HasForeignKey(e => e.ReceiptIdB)
 			.OnDelete(DeleteBehavior.Cascade);
-
-		builder.HasQueryFilter(e => e.DeletedAt == null);
 	}
 }

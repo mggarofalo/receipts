@@ -2,10 +2,10 @@ import { createElement, type ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { useAccountCardSelection } from "./useAccountCardSelection";
 
-vi.mock("@/lib/api-client", () => ({ default: { GET: vi.fn() } }));
+vi.mock("@/lib/api-client", () => ({ client: { GET: vi.fn() } }));
 const pair = { accountId: "account-1", cardId: "card-1" };
 const card = {
   id: "card-1",
