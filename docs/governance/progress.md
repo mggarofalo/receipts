@@ -124,3 +124,29 @@ Client:
 - Visible fixes: YNAB split comparison and recycle-bin amounts gain thousands separators, and
   recycle-bin negatives read `-$5.00` (was `$-5.00`). Two views that used the browser locale now
   use en-US like the rest of the app.
+
+### Round 5 — paging, notifications, soft delete, project settings; client types and shared UI
+
+Backend:
+- `PageRequest` validates offset, limit and sort for 28 endpoints with byte-identical messages
+  (including the two negative-offset wordings). Endpoints that combine paging with other
+  conditions keep their own checks. (B4)
+- `CommittedEntityType` names all 18 notified entities and `EntityChangeNames` is the only map to
+  SignalR wire strings; controllers no longer pass string names, and `CommittedChangePublisher`
+  lost its copy of the table. A test pins every wire string. (B17)
+- The soft-delete query filter is applied once for every `ISoftDeletable` root (11 copies gone);
+  a test asserts the filter set exactly. `has-pending-model-changes` reports none. (B18)
+- `YnabSplitCalculator` and `YnabConvert` (pure code) moved from Infrastructure to Application. (B21)
+- `Directory.Build.props` sets the target framework, implicit usings and nullable for all 24
+  projects; each project's evaluated settings are unchanged. (X13)
+
+Client:
+- Hand-written API row types and their casts are gone (11 casts). Removing them exposed a bug: the
+  command palette read `userId` where the API sends `id`, so user rows had undefined React keys.
+  (C10)
+- `fetchAllOffsetPages` replaces five fetch-all loops. (C12)
+- `ConfirmDeleteDialog` (alert dialog) replaces four bulk-delete dialog copies; Escape still
+  closes it, an outside click no longer does, as with the app's other destructive confirmations. (C15)
+- `usePersistedChoice` guards the Accounts/Cards status-filter storage, keeping saved values. (C17)
+- Unused `Chip`/`Tag` primitives and the duplicate primitive `Checkbox` are deleted; the dead-code
+  audit no longer counts `X.displayName = …` as a use, which is what had hidden them. (C20)

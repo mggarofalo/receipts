@@ -8,6 +8,7 @@ using Application.Commands.Card.Merge;
 using Application.Commands.Card.Update;
 using Application.Interfaces.Services;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Application.Models.Merge;
 using Application.Queries.Core.Card;
 using Asp.Versioning;
@@ -59,24 +60,9 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 	[EndpointSummary("Get all cards")]
 	public async Task<Results<Ok<CardListResponse>, BadRequestProblem>> GetAllCards([FromQuery] bool? isActive = null, [FromQuery] string? q = null, [FromQuery] int offset = 0, [FromQuery] int limit = 50, [FromQuery] string? sortBy = null, [FromQuery] string? sortDirection = null, CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.Card) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be >= 0");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.Card.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.Card)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -104,7 +90,7 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 
 		CreateCardCommand command = new([mapper.ToDomain(model)]);
 		List<Card> cards = await mediator.Send(command, cancellationToken);
-		await notifier.NotifyCreated("card", cards[0].Id);
+		await notifier.NotifyCreated(CommittedEntityType.Card, cards[0].Id);
 		return TypedResults.Ok(mapper.ToResponse(cards[0]));
 	}
 
@@ -121,7 +107,7 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 
 		CreateCardCommand command = new([.. models.Select(mapper.ToDomain)]);
 		List<Card> cards = await mediator.Send(command, cancellationToken);
-		await notifier.NotifyBulkChanged("card", "created", cards.Select(a => a.Id));
+		await notifier.NotifyBulkChanged(CommittedEntityType.Card, CommittedChangeType.Created, cards.Select(a => a.Id));
 		return TypedResults.Ok(cards.Select(mapper.ToResponse).ToList());
 	}
 
@@ -146,7 +132,7 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyUpdated("card", id);
+		await notifier.NotifyUpdated(CommittedEntityType.Card, id);
 		return TypedResults.NoContent();
 	}
 
@@ -170,7 +156,7 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyBulkChanged("card", "updated", models.Select(m => m.Id));
+		await notifier.NotifyBulkChanged(CommittedEntityType.Card, CommittedChangeType.Updated, models.Select(m => m.Id));
 		return TypedResults.NoContent();
 	}
 
@@ -216,7 +202,7 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyDeleted("card", id);
+		await notifier.NotifyDeleted(CommittedEntityType.Card, id);
 		return TypedResults.NoContent();
 	}
 
@@ -287,7 +273,7 @@ public class CardsController(IMediator mediator, CardMapper mapper, ILogger<Card
 		}
 		else
 		{
-			await notifier.NotifyBulkChanged("card", "updated", model.SourceCardIds);
+			await notifier.NotifyBulkChanged(CommittedEntityType.Card, CommittedChangeType.Updated, model.SourceCardIds);
 		}
 
 		return TypedResults.Ok(new MergeCardsResponse

@@ -12,6 +12,7 @@ using Application.Commands.Receipt.Update;
 using Application.Envelopes;
 using Application.Exceptions;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Application.Queries.Core.Receipt;
 using Domain.Core;
 using FluentAssertions;
@@ -419,7 +420,7 @@ public class ReceiptsControllerTests
 		ReceiptResponse actualReturn = result.Value!;
 
 		actualReturn.Should().BeEquivalentTo(expectedReturn);
-		_notifierMock.Verify(n => n.NotifyCreated("receipt", receipt.Id), Times.Once);
+		_notifierMock.Verify(n => n.NotifyCreated(CommittedEntityType.Receipt, receipt.Id), Times.Once);
 	}
 
 	[Fact]
@@ -461,7 +462,7 @@ public class ReceiptsControllerTests
 		List<ReceiptResponse> actualControllerReturn = result.Value!;
 
 		actualControllerReturn.Should().BeEquivalentTo(expectedControllerReturn);
-		_notifierMock.Verify(n => n.NotifyBulkChanged("receipt", "created", It.IsAny<IEnumerable<Guid>>()), Times.Once);
+		_notifierMock.Verify(n => n.NotifyBulkChanged(CommittedEntityType.Receipt, CommittedChangeType.Created, It.IsAny<IEnumerable<Guid>>()), Times.Once);
 	}
 
 	[Fact]
@@ -498,7 +499,7 @@ public class ReceiptsControllerTests
 
 		// Assert
 		Assert.IsType<NoContent>(result.Result);
-		_notifierMock.Verify(n => n.NotifyUpdated("receipt", controllerInput.Id), Times.Once);
+		_notifierMock.Verify(n => n.NotifyUpdated(CommittedEntityType.Receipt, controllerInput.Id), Times.Once);
 	}
 
 	[Fact]
@@ -553,7 +554,7 @@ public class ReceiptsControllerTests
 
 		// Assert
 		Assert.IsType<NoContent>(result.Result);
-		_notifierMock.Verify(n => n.NotifyBulkChanged("receipt", "updated", It.IsAny<IEnumerable<Guid>>()), Times.Once);
+		_notifierMock.Verify(n => n.NotifyBulkChanged(CommittedEntityType.Receipt, CommittedChangeType.Updated, It.IsAny<IEnumerable<Guid>>()), Times.Once);
 	}
 
 	[Fact]
@@ -608,7 +609,7 @@ public class ReceiptsControllerTests
 
 		// Assert
 		Assert.IsType<NoContent>(result.Result);
-		_notifierMock.Verify(n => n.NotifyBulkChanged("receipt", "deleted", controllerInput), Times.Once);
+		_notifierMock.Verify(n => n.NotifyBulkChanged(CommittedEntityType.Receipt, CommittedChangeType.Deleted, controllerInput), Times.Once);
 	}
 
 	[Fact]
@@ -662,7 +663,7 @@ public class ReceiptsControllerTests
 
 		// Assert
 		Assert.IsType<NoContent>(result.Result);
-		_notifierMock.Verify(n => n.NotifyUpdated("receipt", id), Times.Once);
+		_notifierMock.Verify(n => n.NotifyUpdated(CommittedEntityType.Receipt, id), Times.Once);
 	}
 
 	[Fact]
@@ -833,7 +834,7 @@ public class ReceiptsControllerTests
 
 		// Assert
 		Assert.IsType<NoContent>(result.Result);
-		_notifierMock.Verify(n => n.NotifyUpdated("receipt", id), Times.Once);
+		_notifierMock.Verify(n => n.NotifyUpdated(CommittedEntityType.Receipt, id), Times.Once);
 	}
 
 	[Fact]

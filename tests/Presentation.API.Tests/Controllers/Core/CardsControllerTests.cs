@@ -9,6 +9,7 @@ using Application.Commands.Card.Merge;
 using Application.Commands.Card.Update;
 using Application.Interfaces.Services;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Application.Models.Merge;
 using Application.Queries.Core.Card;
 using Domain.Core;
@@ -627,7 +628,7 @@ public class CardsControllerTests
 		ok.Value.AccountsToRemove.Should().ContainSingle()
 			.Which.Name.Should().Be("Source Account");
 		_notifierMock.Verify(
-			n => n.NotifyBulkChanged(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<Guid>>()),
+			n => n.NotifyBulkChanged(It.IsAny<CommittedEntityType>(), It.IsAny<CommittedChangeType>(), It.IsAny<IEnumerable<Guid>>()),
 			Times.Never);
 	}
 
@@ -732,7 +733,7 @@ public class CardsControllerTests
 		Ok<MergeCardsResponse> ok = Assert.IsType<Ok<MergeCardsResponse>>(result.Result);
 		(ok.Value!.AccountsRemoved, ok.Value.CardsMoved, ok.Value.TransactionsRepointed)
 			.Should().Be((1, 2, 7));
-		_notifierMock.Verify(n => n.NotifyBulkChanged("card", "updated", It.IsAny<IEnumerable<Guid>>()), Times.Once);
+		_notifierMock.Verify(n => n.NotifyBulkChanged(CommittedEntityType.Card, CommittedChangeType.Updated, It.IsAny<IEnumerable<Guid>>()), Times.Once);
 	}
 
 	[Fact]
@@ -759,7 +760,7 @@ public class CardsControllerTests
 		(ok.Value!.AccountsRemoved, ok.Value.CardsMoved, ok.Value.TransactionsRepointed)
 			.Should().Be((0, 0, 0));
 		_notifierMock.Verify(
-			n => n.NotifyBulkChanged(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<Guid>>()),
+			n => n.NotifyBulkChanged(It.IsAny<CommittedEntityType>(), It.IsAny<CommittedChangeType>(), It.IsAny<IEnumerable<Guid>>()),
 			Times.Never);
 	}
 

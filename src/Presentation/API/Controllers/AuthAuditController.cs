@@ -23,14 +23,9 @@ public class AuthAuditController(IAuthAuditService authAuditService) : Controlle
 		[FromQuery] string? sortDirection = null,
 		CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.ValidateWindow(offset, limit, offsetWording: PageRequest.OffsetWording.NonNegative) is { } windowProblem)
 		{
-			return ApiProblem.BadRequest("offset must be non-negative");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
+			return windowProblem;
 		}
 
 		string? userId = User.FindUserId();
@@ -39,14 +34,9 @@ public class AuthAuditController(IAuthAuditService authAuditService) : Controlle
 			return TypedResults.Unauthorized();
 		}
 
-		if (sortBy is not null && !SortableColumns.AuthAudit.Contains(sortBy))
+		if (PageRequest.ValidateSort(sortBy, sortDirection, SortableColumns.AuthAudit) is { } sortProblem)
 		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.AuthAudit)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return sortProblem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -63,24 +53,9 @@ public class AuthAuditController(IAuthAuditService authAuditService) : Controlle
 		[FromQuery] string? sortDirection = null,
 		CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.AuthAudit, offsetWording: PageRequest.OffsetWording.NonNegative) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be non-negative");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.AuthAudit.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.AuthAudit)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -97,24 +72,9 @@ public class AuthAuditController(IAuthAuditService authAuditService) : Controlle
 		[FromQuery] string? sortDirection = null,
 		CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.AuthAudit, offsetWording: PageRequest.OffsetWording.NonNegative) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be non-negative");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.AuthAudit.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.AuthAudit)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);

@@ -7,6 +7,7 @@ using Application.Commands.Subcategory.Restore;
 using Application.Commands.Subcategory.Update;
 using Application.Interfaces.Services;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Application.Queries.Core.Subcategory;
 using Asp.Versioning;
 using Domain.Core;
@@ -55,24 +56,9 @@ public class SubcategoriesController(IMediator mediator, SubcategoryMapper mappe
 	[EndpointSummary("Get all subcategories")]
 	public async Task<Results<Ok<SubcategoryListResponse>, BadRequestProblem>> GetAllSubcategories([FromQuery] Guid? categoryId = null, [FromQuery] bool? isActive = null, [FromQuery] string? q = null, [FromQuery] int offset = 0, [FromQuery] int limit = 50, [FromQuery] string? sortBy = null, [FromQuery] string? sortDirection = null, CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.Subcategory) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be >= 0");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.Subcategory.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.Subcategory)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -108,24 +94,9 @@ public class SubcategoriesController(IMediator mediator, SubcategoryMapper mappe
 	[EndpointDescription("Returns all subcategories that have been soft-deleted.")]
 	public async Task<Results<Ok<SubcategoryListResponse>, BadRequestProblem>> GetDeletedSubcategories([FromQuery] int offset = 0, [FromQuery] int limit = 50, [FromQuery] string? sortBy = null, [FromQuery] string? sortDirection = null, CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.Subcategory) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be >= 0");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.Subcategory.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.Subcategory)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -147,7 +118,7 @@ public class SubcategoriesController(IMediator mediator, SubcategoryMapper mappe
 	{
 		CreateSubcategoryCommand command = new([mapper.ToDomain(model)]);
 		List<Subcategory> subcategories = await mediator.Send(command, cancellationToken);
-		await notifier.NotifyCreated("subcategory", subcategories[0].Id);
+		await notifier.NotifyCreated(CommittedEntityType.Subcategory, subcategories[0].Id);
 		return TypedResults.Ok(mapper.ToResponse(subcategories[0]));
 	}
 
@@ -157,7 +128,7 @@ public class SubcategoriesController(IMediator mediator, SubcategoryMapper mappe
 	{
 		CreateSubcategoryCommand command = new([.. models.Select(mapper.ToDomain)]);
 		List<Subcategory> subcategories = await mediator.Send(command, cancellationToken);
-		await notifier.NotifyBulkChanged("subcategory", "created", subcategories.Select(s => s.Id));
+		await notifier.NotifyBulkChanged(CommittedEntityType.Subcategory, CommittedChangeType.Created, subcategories.Select(s => s.Id));
 		return TypedResults.Ok(subcategories.Select(mapper.ToResponse).ToList());
 	}
 
@@ -176,7 +147,7 @@ public class SubcategoriesController(IMediator mediator, SubcategoryMapper mappe
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyUpdated("subcategory", id);
+		await notifier.NotifyUpdated(CommittedEntityType.Subcategory, id);
 		return TypedResults.NoContent();
 	}
 
@@ -193,7 +164,7 @@ public class SubcategoriesController(IMediator mediator, SubcategoryMapper mappe
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyBulkChanged("subcategory", "updated", models.Select(m => m.Id));
+		await notifier.NotifyBulkChanged(CommittedEntityType.Subcategory, CommittedChangeType.Updated, models.Select(m => m.Id));
 		return TypedResults.NoContent();
 	}
 
@@ -229,7 +200,7 @@ public class SubcategoriesController(IMediator mediator, SubcategoryMapper mappe
 		DeleteSubcategoryCommand command = new([id]);
 		await mediator.Send(command, cancellationToken);
 
-		await notifier.NotifyDeleted("subcategory", id);
+		await notifier.NotifyDeleted(CommittedEntityType.Subcategory, id);
 		return TypedResults.NoContent();
 	}
 
@@ -247,7 +218,7 @@ public class SubcategoriesController(IMediator mediator, SubcategoryMapper mappe
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyUpdated("subcategory", id);
+		await notifier.NotifyUpdated(CommittedEntityType.Subcategory, id);
 		return TypedResults.NoContent();
 	}
 }

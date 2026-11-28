@@ -58,7 +58,5 @@ public class YnabSyncRecordEntityConfiguration : IEntityTypeConfiguration<YnabSy
 			.WithMany()
 			.HasForeignKey(e => e.LocalTransactionId)
 			.OnDelete(DeleteBehavior.ClientCascade);
-
-		builder.HasQueryFilter(e => e.DeletedAt == null);
 	}
 }

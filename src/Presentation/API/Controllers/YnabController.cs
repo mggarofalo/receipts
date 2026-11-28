@@ -59,19 +59,9 @@ public class YnabController(IMediator mediator, IYnabApiClient ynabClient, IYnab
 		[FromQuery] DateTimeOffset? dateTo = null,
 		CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, allowedSortBy: null, offsetWording: PageRequest.OffsetWording.NonNegative) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be non-negative");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		bool? success;

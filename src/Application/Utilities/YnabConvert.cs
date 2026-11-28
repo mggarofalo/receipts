@@ -1,4 +1,4 @@
-namespace Infrastructure.Utilities;
+namespace Application.Utilities;
 
 public static class YnabConvert
 {

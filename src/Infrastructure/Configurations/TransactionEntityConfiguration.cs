@@ -29,7 +29,5 @@ public class TransactionEntityConfiguration : IEntityTypeConfiguration<Transacti
 
 		builder.Navigation(e => e.Card)
 			.AutoInclude();
-
-		builder.HasQueryFilter(e => e.DeletedAt == null);
 	}
 }

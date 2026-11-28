@@ -1,13 +1,13 @@
 using Application.Interfaces.Services;
 using Application.Taxonomy;
+using Application.Utilities;
 using Common;
 using Domain;
 using Domain.Aggregates;
 using Domain.Core;
 using FluentAssertions;
-using Infrastructure.Services;
 
-namespace Infrastructure.Tests.Services;
+namespace Application.Tests.Utilities;
 
 public class YnabSplitCalculatorTests
 {

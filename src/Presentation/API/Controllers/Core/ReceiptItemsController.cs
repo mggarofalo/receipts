@@ -11,6 +11,7 @@ using Application.Commands.ReceiptItem.Update;
 using Application.Envelopes;
 using Application.Exceptions;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Application.Queries.Core.ReceiptItem;
 using Application.Queries.Core.ReceiptItem.GetReceiptItemSuggestions;
 using Application.Queries.Core.Ynab;
@@ -110,24 +111,9 @@ public class ReceiptItemsController(IMediator mediator, ReceiptItemMapper mapper
 	[EndpointSummary("Get all receipt items")]
 	public async Task<Results<Ok<ReceiptItemListResponse>, BadRequestProblem>> GetAllReceiptItems([FromQuery] Guid? receiptId = null, [FromQuery] int offset = 0, [FromQuery] int limit = 50, [FromQuery] string? sortBy = null, [FromQuery] string? sortDirection = null, [FromQuery] string? q = null, [FromQuery] Guid? normalizedDescriptionId = null, CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.ReceiptItem) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be >= 0");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.ReceiptItem.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.ReceiptItem)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -171,24 +157,9 @@ public class ReceiptItemsController(IMediator mediator, ReceiptItemMapper mapper
 	[EndpointDescription("Returns all receipt items that have been soft-deleted.")]
 	public async Task<Results<Ok<ReceiptItemListResponse>, BadRequestProblem>> GetDeletedReceiptItems([FromQuery] int offset = 0, [FromQuery] int limit = 50, [FromQuery] string? sortBy = null, [FromQuery] string? sortDirection = null, CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.ReceiptItem) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be >= 0");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.ReceiptItem.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.ReceiptItem)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -221,7 +192,7 @@ public class ReceiptItemsController(IMediator mediator, ReceiptItemMapper mapper
 		{
 			return ApiProblem.Conflict(ex.Message);
 		}
-		await notifier.NotifyCreated("receipt-item", receiptItems[0].Id);
+		await notifier.NotifyCreated(CommittedEntityType.ReceiptItem, receiptItems[0].Id);
 		return TypedResults.Ok(mapper.ToResponse(receiptItems[0]));
 	}
 
@@ -245,7 +216,7 @@ public class ReceiptItemsController(IMediator mediator, ReceiptItemMapper mapper
 		{
 			return ApiProblem.Conflict(ex.Message);
 		}
-		await notifier.NotifyBulkChanged("receipt-item", "created", receiptItems.Select(ri => ri.Id));
+		await notifier.NotifyBulkChanged(CommittedEntityType.ReceiptItem, CommittedChangeType.Created, receiptItems.Select(ri => ri.Id));
 		return TypedResults.Ok(receiptItems.Select(mapper.ToResponse).ToList());
 	}
 
@@ -267,7 +238,7 @@ public class ReceiptItemsController(IMediator mediator, ReceiptItemMapper mapper
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyUpdated("receipt-item", id);
+		await notifier.NotifyUpdated(CommittedEntityType.ReceiptItem, id);
 		return TypedResults.NoContent();
 	}
 
@@ -287,7 +258,7 @@ public class ReceiptItemsController(IMediator mediator, ReceiptItemMapper mapper
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyBulkChanged("receipt-item", "updated", models.Select(m => m.Id));
+		await notifier.NotifyBulkChanged(CommittedEntityType.ReceiptItem, CommittedChangeType.Updated, models.Select(m => m.Id));
 		return TypedResults.NoContent();
 	}
 
@@ -305,7 +276,7 @@ public class ReceiptItemsController(IMediator mediator, ReceiptItemMapper mapper
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyBulkChanged("receipt-item", "deleted", ids);
+		await notifier.NotifyBulkChanged(CommittedEntityType.ReceiptItem, CommittedChangeType.Deleted, ids);
 		return TypedResults.NoContent();
 	}
 
@@ -331,7 +302,7 @@ public class ReceiptItemsController(IMediator mediator, ReceiptItemMapper mapper
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyUpdated("receipt-item", id);
+		await notifier.NotifyUpdated(CommittedEntityType.ReceiptItem, id);
 		return TypedResults.NoContent();
 	}
 
@@ -375,7 +346,7 @@ public class ReceiptItemsController(IMediator mediator, ReceiptItemMapper mapper
 			return ApiProblem.BadRequest(ex);
 		}
 
-		await notifier.NotifyUpdated("receipt-item", id);
+		await notifier.NotifyUpdated(CommittedEntityType.ReceiptItem, id);
 		return TypedResults.NoContent();
 	}
 }

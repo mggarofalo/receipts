@@ -1,7 +1,7 @@
+using Application.Utilities;
 using FluentAssertions;
-using Infrastructure.Utilities;
 
-namespace Infrastructure.Tests.Utilities;
+namespace Application.Tests.Utilities;
 
 public class YnabConvertTests
 {

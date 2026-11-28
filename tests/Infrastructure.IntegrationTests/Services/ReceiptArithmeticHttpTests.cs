@@ -6,6 +6,7 @@ using API.Controllers.Core;
 using API.Middleware;
 using API.Services;
 using Application.Interfaces.Services;
+using Application.Models.CommittedChanges;
 using Application.Services;
 using FluentAssertions;
 using Infrastructure.Entities.Core;
@@ -76,12 +77,12 @@ public class ReceiptArithmeticHttpTests(PostgresFixture fixture) : IClassFixture
 			await using ApplicationDbContext rejected = fixture.CreateDbContext();
 			(await rejected.Receipts.AnyAsync(row => row.Location == location)).Should().BeFalse();
 			(await rejected.AuditLogs.CountAsync()).Should().Be(auditCount);
-			notifier.Verify(instance => instance.NotifyCreated("receipt", It.IsAny<Guid>()), Times.Never);
+			notifier.Verify(instance => instance.NotifyCreated(CommittedEntityType.Receipt, It.IsAny<Guid>()), Times.Never);
 			return;
 		}
 		using JsonDocument created = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 		Guid receiptId = created.RootElement.GetProperty("receipt").GetProperty("id").GetGuid();
-		notifier.Verify(instance => instance.NotifyCreated("receipt", receiptId), Times.Once);
+		notifier.Verify(instance => instance.NotifyCreated(CommittedEntityType.Receipt, receiptId), Times.Once);
 		await using (ApplicationDbContext stored = fixture.CreateDbContext())
 		{
 			var items = await stored.ReceiptItems.Where(row => row.ReceiptId == receiptId).OrderBy(row => row.Description).ToListAsync();

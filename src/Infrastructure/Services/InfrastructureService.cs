@@ -183,8 +183,7 @@ public static class InfrastructureService
 			.AddScoped<IItemTypeEnvelopeDefaultService, ItemTypeEnvelopeDefaultService>()
 			.AddScoped<IBudgetChoiceService, BudgetChoiceService>()
 			.AddScoped<IYnabMemoSyncService, YnabMemoSyncService>()
-			.AddScoped<IYnabResponseContext, YnabResponseContext>()
-			.AddSingleton<IYnabSplitCalculator, YnabSplitCalculator>();
+			.AddScoped<IYnabResponseContext, YnabResponseContext>();
 
 		// Append-only YNAB sync-event log (RECEIPTS-737).
 		services.AddScoped<IYnabSyncEventService>(sp => new YnabSyncEventService(

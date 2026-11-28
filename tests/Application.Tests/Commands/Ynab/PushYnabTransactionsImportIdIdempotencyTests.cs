@@ -17,7 +17,7 @@ namespace Application.Tests.Commands.Ynab;
 // The existing regression tests (PushYnabTransactionsImportIdStabilityTests, etc.) MOCK the split
 // calculator, so the two-pass occurrence-numbering guarantees are effectively asserted against a
 // hand-authored split list. These tests instead drive the handler through the REAL
-// Infrastructure.Services.YnabSplitCalculator (mocking only the external YNAB HTTP client), so the
+// Application.Utilities.YnabSplitCalculator (mocking only the external YNAB HTTP client), so the
 // occurrence suffix scheme and its dependence on the calculator's stable ordering are exercised
 // end-to-end. A future refactor that reintroduces the data-loss bug must break one of these.
 public class PushYnabTransactionsImportIdIdempotencyTests
@@ -35,7 +35,7 @@ public class PushYnabTransactionsImportIdIdempotencyTests
 
 	// The REAL calculator — the point of these tests is that its stable ordering plus the handler's
 	// two-pass occurrence numbering produce deterministic, unique import_ids.
-	private readonly IYnabSplitCalculator _splitCalculator = new Infrastructure.Services.YnabSplitCalculator();
+	private readonly IYnabSplitCalculator _splitCalculator = new Application.Utilities.YnabSplitCalculator();
 
 	private readonly PushYnabTransactionsCommandHandler _handler;
 

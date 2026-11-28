@@ -3,6 +3,7 @@ using System.Text.Json;
 using API.Generated.Dtos;
 using API.Services;
 using Application.Commands.Reports;
+using Application.Models.CommittedChanges;
 using Application.Queries.Aggregates.Reports;
 using Asp.Versioning;
 using Common;
@@ -170,9 +171,9 @@ public class ReportsController(IMediator mediator, IEntityChangeNotifier notifie
 		}
 
 		int lim = limit ?? 20;
-		if (lim < 1 || lim > 50)
+		if (PageRequest.ValidateLimit(lim, 50) is { } problem)
 		{
-			return ApiProblem.BadRequest("limit must be between 1 and 50");
+			return problem;
 		}
 
 		GetItemDescriptionsQuery query = new(search, lim);
@@ -337,7 +338,7 @@ public class ReportsController(IMediator mediator, IEntityChangeNotifier notifie
 		{
 			int acceptedPairCount = await mediator.Send(
 				new AcceptDuplicateGroupCommand(DistinctReceiptIds(request)), cancellationToken);
-			await notifier.NotifyAllChanged("duplicate-acceptance", "updated");
+			await notifier.NotifyAllChanged(CommittedEntityType.DuplicateAcceptance, CommittedChangeType.Updated);
 			return TypedResults.Ok(new AcceptDuplicateGroupResponse { AcceptedPairCount = acceptedPairCount });
 		}
 		catch (KeyNotFoundException ex)
@@ -359,7 +360,7 @@ public class ReportsController(IMediator mediator, IEntityChangeNotifier notifie
 		// accept call exceeding the cap.
 		int removedPairCount = await mediator.Send(
 			new UnacceptDuplicateGroupCommand([.. request.ReceiptIds.Distinct()]), cancellationToken);
-		await notifier.NotifyAllChanged("duplicate-acceptance", "updated");
+		await notifier.NotifyAllChanged(CommittedEntityType.DuplicateAcceptance, CommittedChangeType.Updated);
 		return TypedResults.Ok(new UnacceptDuplicateGroupResponse { RemovedPairCount = removedPairCount });
 	}
 

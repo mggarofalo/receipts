@@ -58,7 +58,5 @@ public class ReceiptItemEntityConfiguration : IEntityTypeConfiguration<ReceiptIt
 		builder.HasOne<Entities.Envelopes.OccasionEntity>().WithMany().HasForeignKey(e => e.OccasionId).OnDelete(DeleteBehavior.Restrict);
 		builder.HasIndex(e => e.EnvelopeId);
 		builder.HasIndex(e => e.OccasionId);
-
-		builder.HasQueryFilter(e => e.DeletedAt == null);
 	}
 }

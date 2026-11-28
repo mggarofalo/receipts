@@ -7,6 +7,7 @@ using Application.Commands.Account.Delete;
 using Application.Commands.Account.Update;
 using Application.Interfaces.Services;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Application.Queries.Core.Account;
 using Application.Queries.Core.Card;
 using Asp.Versioning;
@@ -55,24 +56,9 @@ public class AccountsController(IMediator mediator, AccountMapper mapper, CardMa
 	[EndpointSummary("Get all accounts")]
 	public async Task<Results<Ok<AccountListResponse>, BadRequestProblem>> GetAllAccounts([FromQuery] bool? isActive = null, [FromQuery] string? q = null, [FromQuery] int offset = 0, [FromQuery] int limit = 50, [FromQuery] string? sortBy = null, [FromQuery] string? sortDirection = null)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.Account) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be >= 0");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.Account.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.Account)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -110,7 +96,7 @@ public class AccountsController(IMediator mediator, AccountMapper mapper, CardMa
 	{
 		CreateAccountCommand command = new([mapper.ToDomain(model)]);
 		List<Account> accounts = await mediator.Send(command, HttpContext.RequestAborted);
-		await notifier.NotifyCreated("account", accounts[0].Id);
+		await notifier.NotifyCreated(CommittedEntityType.Account, accounts[0].Id);
 		return TypedResults.Ok(mapper.ToResponse(accounts[0]));
 	}
 
@@ -120,7 +106,7 @@ public class AccountsController(IMediator mediator, AccountMapper mapper, CardMa
 	{
 		CreateAccountCommand command = new([.. models.Select(mapper.ToDomain)]);
 		List<Account> accounts = await mediator.Send(command, HttpContext.RequestAborted);
-		await notifier.NotifyBulkChanged("account", "created", accounts.Select(a => a.Id));
+		await notifier.NotifyBulkChanged(CommittedEntityType.Account, CommittedChangeType.Created, accounts.Select(a => a.Id));
 		return TypedResults.Ok(accounts.Select(mapper.ToResponse).ToList());
 	}
 
@@ -139,7 +125,7 @@ public class AccountsController(IMediator mediator, AccountMapper mapper, CardMa
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyUpdated("account", id);
+		await notifier.NotifyUpdated(CommittedEntityType.Account, id);
 		return TypedResults.NoContent();
 	}
 
@@ -156,7 +142,7 @@ public class AccountsController(IMediator mediator, AccountMapper mapper, CardMa
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyBulkChanged("account", "updated", models.Select(m => m.Id));
+		await notifier.NotifyBulkChanged(CommittedEntityType.Account, CommittedChangeType.Updated, models.Select(m => m.Id));
 		return TypedResults.NoContent();
 	}
 
@@ -198,7 +184,7 @@ public class AccountsController(IMediator mediator, AccountMapper mapper, CardMa
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyDeleted("account", id);
+		await notifier.NotifyDeleted(CommittedEntityType.Account, id);
 		return TypedResults.NoContent();
 	}
 }

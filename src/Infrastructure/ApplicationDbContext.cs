@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq.Expressions;
 using System.Text.Json;
 using Application.Interfaces.Services;
 using Common;
@@ -100,6 +101,7 @@ public partial class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
 		PrepareEntityTypesInModelBuilder(modelBuilder, Database.ProviderName);
 		modelBuilder.ApplyConfigurationsFromAssembly(typeof(ApplicationDbContext).Assembly);
+		ApplySoftDeleteQueryFilters(modelBuilder);
 
 		// The InMemory provider cannot map pgvector's Vector type directly.
 		// Convert Vector <-> string so InMemory tests can work with embeddings.
@@ -124,6 +126,29 @@ public partial class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 				.HasConversion(
 					v => v == null ? null : SerializeVector(v),
 					v => string.IsNullOrEmpty(v) ? null : DeserializeVector(v));
+		}
+	}
+
+	/// <summary>
+	/// Hides soft-deleted rows from every query on an <see cref="ISoftDeletable"/> entity, so
+	/// each configuration need not repeat <c>HasQueryFilter(e =&gt; e.DeletedAt == null)</c>.
+	/// Use <c>IgnoreQueryFilters()</c> to see tombstones (recycle bin, purge, restore).
+	/// </summary>
+	private static void ApplySoftDeleteQueryFilters(ModelBuilder modelBuilder)
+	{
+		foreach (IMutableEntityType entityType in modelBuilder.Model.GetEntityTypes())
+		{
+			// A filter may only be declared on the root of an inheritance hierarchy.
+			if (entityType.BaseType is not null || !typeof(ISoftDeletable).IsAssignableFrom(entityType.ClrType))
+			{
+				continue;
+			}
+
+			ParameterExpression entity = Expression.Parameter(entityType.ClrType, "e");
+			BinaryExpression notDeleted = Expression.Equal(
+				Expression.Property(entity, nameof(ISoftDeletable.DeletedAt)),
+				Expression.Constant(null, typeof(DateTimeOffset?)));
+			modelBuilder.Entity(entityType.ClrType).HasQueryFilter(Expression.Lambda(notDeleted, entity));
 		}
 	}
 

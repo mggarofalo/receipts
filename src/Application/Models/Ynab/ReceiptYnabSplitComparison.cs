@@ -2,7 +2,7 @@ namespace Application.Models.Ynab;
 
 /// <summary>
 /// Result of comparing the expected YNAB category split (computed locally from
-/// <see cref="Infrastructure.Services.YnabSplitCalculator"/>) against the actual state
+/// <see cref="Application.Utilities.YnabSplitCalculator"/>) against the actual state
 /// currently stored in YNAB for a receipt's pushed transactions.
 /// </summary>
 public record ReceiptYnabSplitComparisonResult(

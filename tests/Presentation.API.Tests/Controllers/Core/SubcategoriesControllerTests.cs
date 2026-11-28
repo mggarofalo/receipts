@@ -8,6 +8,7 @@ using Application.Commands.Subcategory.Delete;
 using Application.Commands.Subcategory.Update;
 using Application.Interfaces.Services;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Application.Queries.Core.Subcategory;
 using Domain.Core;
 using FluentAssertions;
@@ -450,7 +451,7 @@ public class SubcategoriesControllerTests
 		examples.GetArrayLength().Should().Be(2);
 		examples[0].GetProperty("isDeleted").GetBoolean().Should().BeFalse();
 		examples[1].GetProperty("isDeleted").GetBoolean().Should().BeTrue();
-		_notifierMock.Verify(instance => instance.NotifyDeleted("subcategory", subcategory.Id), Times.Never);
+		_notifierMock.Verify(instance => instance.NotifyDeleted(CommittedEntityType.Subcategory, subcategory.Id), Times.Never);
 	}
 
 	[Fact]

@@ -9,6 +9,7 @@ using Application.Commands.ItemTemplate.Restore;
 using Application.Commands.ItemTemplate.Update;
 using Application.Exceptions;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Application.Queries.Core.ItemTemplate;
 using Application.Queries.Core.ItemTemplate.GetHistoryCandidates;
 using Domain.Core;
@@ -282,7 +283,7 @@ public class ItemTemplatesControllerTests
 		var result = await _controller.UpdateItemTemplate(input.Id, input);
 		ConflictProblem conflict = Assert.IsType<ConflictProblem>(result.Result);
 		conflict.Value!.Detail.Should().Be("Reload the changed template.");
-		_notifierMock.Verify(notifier => notifier.NotifyUpdated(It.IsAny<string>(), It.IsAny<Guid>()), Times.Never);
+		_notifierMock.Verify(notifier => notifier.NotifyUpdated(It.IsAny<CommittedEntityType>(), It.IsAny<Guid>()), Times.Never);
 	}
 
 	[Fact]

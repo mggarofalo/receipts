@@ -9,6 +9,7 @@ using Application.Commands.Adjustment.Restore;
 using Application.Commands.Adjustment.Update;
 using Application.Exceptions;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Application.Queries.Core.Adjustment;
 using Domain.Core;
 using FluentAssertions;
@@ -395,7 +396,7 @@ public class AdjustmentsControllerTests
 		_mediatorMock.Verify(m => m.Send(
 			It.Is<UpdateAdjustmentCommand>(c => c.Adjustments[0].Id == routeId),
 			It.IsAny<CancellationToken>()), Times.Once);
-		_notifierMock.Verify(n => n.NotifyUpdated("adjustment", routeId), Times.Once);
+		_notifierMock.Verify(n => n.NotifyUpdated(CommittedEntityType.Adjustment, routeId), Times.Once);
 	}
 
 	[Fact]

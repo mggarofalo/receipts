@@ -11,6 +11,7 @@ using Application.Commands.ReceiptItem.Update;
 using Application.Envelopes;
 using Application.Exceptions;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Application.Queries.Core.ReceiptItem;
 using Domain.Core;
 using FluentAssertions;
@@ -757,7 +758,7 @@ public class ReceiptItemsControllerTests
 
 		// Assert
 		Assert.IsType<NoContent>(result.Result);
-		_notifierMock.Verify(n => n.NotifyUpdated("receipt-item", id), Times.Once);
+		_notifierMock.Verify(n => n.NotifyUpdated(CommittedEntityType.ReceiptItem, id), Times.Once);
 	}
 
 	[Fact]

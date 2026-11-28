@@ -148,9 +148,9 @@ public class DashboardController(IMediator mediator, TimeProvider timeProvider) 
 			return ApiProblem.BadRequest("startDate must be before or equal to endDate");
 		}
 
-		if (limit <= 0 || limit > 100)
+		if (PageRequest.ValidateLimit(limit, 100) is { } problem)
 		{
-			return ApiProblem.BadRequest("limit must be between 1 and 100");
+			return problem;
 		}
 
 		if (!TryParseCategoryView(categoryView, out CategoryReportView view))

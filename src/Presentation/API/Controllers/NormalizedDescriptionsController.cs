@@ -58,8 +58,6 @@ public class NormalizedDescriptionsController(IMediator mediator) : ControllerBa
 	public const string MergeIdsMustDiffer = "keep id and discardId must differ";
 	public const string InvalidStatusFilter = "status must be 'Active', 'PendingReview' or 'Rejected' when provided";
 	public const string ItemTemplateIdCannotBeEmpty = "itemTemplateId must not be empty";
-	public const string OffsetOutOfRange = "offset must be >= 0";
-	public const string LimitOutOfRange = "limit must be between 1 and 200";
 
 	// Bound lives here rather than in the service: it is an HTTP input rule, and Presentation
 	// must not reach into Infrastructure for a constant.
@@ -134,14 +132,9 @@ public class NormalizedDescriptionsController(IMediator mediator) : ControllerBa
 			}
 		}
 
-		if (offset < 0)
+		if (PageRequest.ValidateWindow(offset, limit, MaxPageSize) is { } problem)
 		{
-			return ApiProblem.BadRequest(OffsetOutOfRange);
-		}
-
-		if (limit < 1 || limit > MaxPageSize)
-		{
-			return ApiProblem.BadRequest(LimitOutOfRange);
+			return problem;
 		}
 
 		GetAllNormalizedDescriptionsQuery query = new(filter, q, offset, limit);

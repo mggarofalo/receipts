@@ -7,6 +7,7 @@ using Application.Commands.ItemTemplate.Restore;
 using Application.Commands.ItemTemplate.Update;
 using Application.Exceptions;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Application.Queries.Core.ItemTemplate;
 using Application.Queries.Core.ItemTemplate.GetHistoryCandidates;
 using Application.Queries.Core.ItemTemplate.GetSimilarItems;
@@ -57,24 +58,9 @@ public class ItemTemplatesController(IMediator mediator, ItemTemplateMapper mapp
 	[EndpointSummary("Get all item templates")]
 	public async Task<Results<Ok<ItemTemplateListResponse>, BadRequestProblem>> GetAllItemTemplates([FromQuery] int offset = 0, [FromQuery] int limit = 50, [FromQuery] string? sortBy = null, [FromQuery] string? sortDirection = null, [FromQuery] string? q = null, CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.ItemTemplate) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be >= 0");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.ItemTemplate.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.ItemTemplate)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -97,24 +83,9 @@ public class ItemTemplatesController(IMediator mediator, ItemTemplateMapper mapp
 	[EndpointDescription("Returns all item templates that have been soft-deleted.")]
 	public async Task<Results<Ok<ItemTemplateListResponse>, BadRequestProblem>> GetDeletedItemTemplates([FromQuery] int offset = 0, [FromQuery] int limit = 50, [FromQuery] string? sortBy = null, [FromQuery] string? sortDirection = null, CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.ItemTemplate) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be >= 0");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.ItemTemplate.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.ItemTemplate)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -136,7 +107,7 @@ public class ItemTemplatesController(IMediator mediator, ItemTemplateMapper mapp
 	{
 		CreateItemTemplateCommand command = new([mapper.ToDomain(model)]);
 		List<ItemTemplate> itemTemplates = await mediator.Send(command, cancellationToken);
-		await notifier.NotifyCreated("item-template", itemTemplates[0].Id);
+		await notifier.NotifyCreated(CommittedEntityType.ItemTemplate, itemTemplates[0].Id);
 		return TypedResults.Ok(mapper.ToResponse(itemTemplates[0]));
 	}
 
@@ -163,7 +134,7 @@ public class ItemTemplatesController(IMediator mediator, ItemTemplateMapper mapp
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyUpdated("item-template", id);
+		await notifier.NotifyUpdated(CommittedEntityType.ItemTemplate, id);
 		return TypedResults.NoContent();
 	}
 
@@ -181,7 +152,7 @@ public class ItemTemplatesController(IMediator mediator, ItemTemplateMapper mapp
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyBulkChanged("item-template", "deleted", ids);
+		await notifier.NotifyBulkChanged(CommittedEntityType.ItemTemplate, CommittedChangeType.Deleted, ids);
 		return TypedResults.NoContent();
 	}
 
@@ -199,7 +170,7 @@ public class ItemTemplatesController(IMediator mediator, ItemTemplateMapper mapp
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyUpdated("item-template", id);
+		await notifier.NotifyUpdated(CommittedEntityType.ItemTemplate, id);
 		return TypedResults.NoContent();
 	}
 
@@ -232,14 +203,9 @@ public class ItemTemplatesController(IMediator mediator, ItemTemplateMapper mapp
 	[EndpointDescription("Returns recurring receipt-item descriptions that do not yet have a matching item template, together with defaults suggested from purchase history.")]
 	public async Task<Results<Ok<ItemTemplateHistoryCandidateListResponse>, BadRequestProblem>> GetItemTemplateHistoryCandidates([FromQuery] int offset = 0, [FromQuery] int limit = 50, [FromQuery] int minCount = 2, CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.ValidateWindow(offset, limit) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be >= 0");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
+			return problem;
 		}
 
 		if (minCount < 1)

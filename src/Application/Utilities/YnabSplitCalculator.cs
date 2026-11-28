@@ -2,9 +2,8 @@ using Application.Interfaces.Services;
 using Application.Taxonomy;
 using Domain.Aggregates;
 using Domain.Core;
-using Infrastructure.Utilities;
 
-namespace Infrastructure.Services;
+namespace Application.Utilities;
 
 /// <summary>
 /// Pure calculation engine that computes YNAB split transaction amounts from receipt data.

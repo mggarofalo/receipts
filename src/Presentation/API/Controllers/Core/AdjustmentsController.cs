@@ -8,6 +8,7 @@ using Application.Commands.Adjustment.Restore;
 using Application.Commands.Adjustment.Update;
 using Application.Exceptions;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Application.Queries.Core.Adjustment;
 using Asp.Versioning;
 using Domain.Core;
@@ -54,24 +55,9 @@ public class AdjustmentsController(IMediator mediator, AdjustmentMapper mapper, 
 	[EndpointSummary("Get all adjustments")]
 	public async Task<Results<Ok<AdjustmentListResponse>, BadRequestProblem>> GetAllAdjustments([FromQuery] Guid? receiptId = null, [FromQuery] int offset = 0, [FromQuery] int limit = 50, [FromQuery] string? sortBy = null, [FromQuery] string? sortDirection = null, CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.Adjustment) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be >= 0");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.Adjustment.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.Adjustment)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -107,24 +93,9 @@ public class AdjustmentsController(IMediator mediator, AdjustmentMapper mapper, 
 	[EndpointDescription("Returns all adjustments that have been soft-deleted.")]
 	public async Task<Results<Ok<AdjustmentListResponse>, BadRequestProblem>> GetDeletedAdjustments([FromQuery] int offset = 0, [FromQuery] int limit = 50, [FromQuery] string? sortBy = null, [FromQuery] string? sortDirection = null, CancellationToken cancellationToken = default)
 	{
-		if (offset < 0)
+		if (PageRequest.Validate(offset, limit, sortBy, sortDirection, SortableColumns.Adjustment) is { } problem)
 		{
-			return ApiProblem.BadRequest("offset must be >= 0");
-		}
-
-		if (limit <= 0 || limit > 500)
-		{
-			return ApiProblem.BadRequest("limit must be between 1 and 500");
-		}
-
-		if (sortBy is not null && !SortableColumns.Adjustment.Contains(sortBy))
-		{
-			return ApiProblem.BadRequest($"Invalid sortBy '{sortBy}'. Allowed: {string.Join(", ", SortableColumns.Adjustment)}");
-		}
-
-		if (!SortableColumns.IsValidDirection(sortDirection))
-		{
-			return ApiProblem.BadRequest($"Invalid sortDirection '{sortDirection}'. Allowed: asc, desc");
+			return problem;
 		}
 
 		SortParams sort = new(sortBy, sortDirection);
@@ -154,7 +125,7 @@ public class AdjustmentsController(IMediator mediator, AdjustmentMapper mapper, 
 		{
 			return ApiProblem.Conflict(ex.Message);
 		}
-		await notifier.NotifyCreated("adjustment", adjustments[0].Id);
+		await notifier.NotifyCreated(CommittedEntityType.Adjustment, adjustments[0].Id);
 		return TypedResults.Ok(mapper.ToResponse(adjustments[0]));
 	}
 
@@ -182,7 +153,7 @@ public class AdjustmentsController(IMediator mediator, AdjustmentMapper mapper, 
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyUpdated("adjustment", id);
+		await notifier.NotifyUpdated(CommittedEntityType.Adjustment, id);
 		return TypedResults.NoContent();
 	}
 
@@ -200,7 +171,7 @@ public class AdjustmentsController(IMediator mediator, AdjustmentMapper mapper, 
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyBulkChanged("adjustment", "deleted", ids);
+		await notifier.NotifyBulkChanged(CommittedEntityType.Adjustment, CommittedChangeType.Deleted, ids);
 		return TypedResults.NoContent();
 	}
 
@@ -226,7 +197,7 @@ public class AdjustmentsController(IMediator mediator, AdjustmentMapper mapper, 
 			return TypedResults.NotFound();
 		}
 
-		await notifier.NotifyUpdated("adjustment", id);
+		await notifier.NotifyUpdated(CommittedEntityType.Adjustment, id);
 		return TypedResults.NoContent();
 	}
 }

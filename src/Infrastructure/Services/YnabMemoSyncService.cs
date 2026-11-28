@@ -1,9 +1,9 @@
 using Application.Interfaces.Services;
 using Application.Models.Ynab;
+using Application.Utilities;
 using Common;
 using Infrastructure.Entities.Core;
 using Infrastructure.Interfaces.Repositories;
-using Infrastructure.Utilities;
 using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Services;

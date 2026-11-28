@@ -18,7 +18,5 @@ public class AdjustmentEntityConfiguration : IEntityTypeConfiguration<Adjustment
 
 		builder.Navigation(e => e.Receipt)
 			.AutoInclude();
-
-		builder.HasQueryFilter(e => e.DeletedAt == null);
 	}
 }

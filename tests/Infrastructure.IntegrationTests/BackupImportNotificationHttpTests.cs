@@ -7,6 +7,7 @@ using API.Controllers;
 using API.Generated.Dtos;
 using API.Services;
 using Application.Interfaces.Services;
+using Application.Models.CommittedChanges;
 using FluentAssertions;
 using Infrastructure.Entities.Core;
 using Infrastructure.IntegrationTests.Fixtures;
@@ -45,7 +46,7 @@ public class BackupImportNotificationHttpTests(PostgresFixture fixture) : IClass
 		ReceiptWriteProbe writes = new();
 		Mock<IEntityChangeNotifier> notifier = new();
 		List<(string Location, int Audits)> visibleAtEnqueue = [];
-		notifier.Setup(service => service.NotifyAllChanged("backup-import", "updated"))
+		notifier.Setup(service => service.NotifyAllChanged(CommittedEntityType.BackupImport, CommittedChangeType.Updated))
 			.Returns(async () =>
 			{
 				// This independent context has no access to the importer's transaction.
@@ -87,7 +88,7 @@ public class BackupImportNotificationHttpTests(PostgresFixture fixture) : IClass
 			finalLocation.Should().Be("Restored receipt");
 			finalAudits.Should().Be(auditBefore + 1);
 			visibleAtEnqueue.Should().Equal(("Restored receipt", auditBefore + 1));
-			notifier.Verify(service => service.NotifyAllChanged("backup-import", "updated"), Times.Once);
+			notifier.Verify(service => service.NotifyAllChanged(CommittedEntityType.BackupImport, CommittedChangeType.Updated), Times.Once);
 			notifier.VerifyNoOtherCalls();
 		}
 	}

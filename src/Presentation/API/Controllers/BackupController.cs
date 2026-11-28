@@ -4,6 +4,7 @@ using API.Services;
 using Application.Exceptions;
 using Application.Interfaces.Services;
 using Application.Models;
+using Application.Models.CommittedChanges;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -98,7 +99,7 @@ public class BackupController(
 
 			// The service has committed. Even zero counters or a now-cancelled request
 			// must refresh other sessions; settings are not represented in every counter.
-			await notifier.NotifyAllChanged("backup-import", "updated");
+			await notifier.NotifyAllChanged(CommittedEntityType.BackupImport, CommittedChangeType.Updated);
 
 			logger.LogInformation(
 				"Backup import completed: {TotalCreated} created, {TotalUpdated} updated",
