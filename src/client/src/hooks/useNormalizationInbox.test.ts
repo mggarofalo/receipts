@@ -3,8 +3,8 @@ import { createElement, type ReactNode } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "@/test/test-utils";
 import { client } from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-invalidation";
 import {
-  normalizationInboxKey,
   useNormalizationInbox,
   useNormalizationInboxActions,
   useNormalizationInboxPreferences,
@@ -61,11 +61,11 @@ it("retains failed preference reads as errors rather than silently treating them
 
 it("saves the observed preference revision and invalidates both inbox and preferences only on success", async () => {
   const { cache, wrapper } = setup();
-  cache.setQueryDefaults(normalizationInboxKey, { gcTime: Infinity });
-  cache.setQueryData([...normalizationInboxKey, "preferences"], {
+  cache.setQueryDefaults(queryKeys.normalizationInbox, { gcTime: Infinity });
+  cache.setQueryData([...queryKeys.normalizationInbox, "preferences"], {
     enabled: false,
   });
-  cache.setQueryData([...normalizationInboxKey, "sources", "", 0, 25], {
+  cache.setQueryData([...queryKeys.normalizationInbox, "sources", "", 0, 25], {
     items: [],
   });
   const body = {
@@ -92,7 +92,7 @@ it("saves the observed preference revision and invalidates both inbox and prefer
     ).rejects.toMatchObject({ status: 409, detail: "Consent changed" });
   });
   expect(
-    cache.getQueryState([...normalizationInboxKey, "preferences"])
+    cache.getQueryState([...queryKeys.normalizationInbox, "preferences"])
       ?.isInvalidated,
   ).toBe(false);
   await act(async () => {
@@ -103,11 +103,11 @@ it("saves the observed preference revision and invalidates both inbox and prefer
     { body, middleware: expect.any(Array) },
   );
   expect(
-    cache.getQueryState([...normalizationInboxKey, "preferences"])
+    cache.getQueryState([...queryKeys.normalizationInbox, "preferences"])
       ?.isInvalidated,
   ).toBe(true);
   expect(
-    cache.getQueryState([...normalizationInboxKey, "sources", "", 0, 25])
+    cache.getQueryState([...queryKeys.normalizationInbox, "sources", "", 0, 25])
       ?.isInvalidated,
   ).toBe(true);
 });

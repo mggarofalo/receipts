@@ -3,20 +3,8 @@ import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { client } from "@/lib/api-client";
 import { parseProblemDetails } from "@/lib/problem-details";
 import { toast } from "sonner";
-import { repairDomainChange } from "@/lib/query-invalidation";
+import { queryKeys, repairDomainChange } from "@/lib/query-invalidation";
 import { getSessionVersion } from "@/lib/auth";
-
-export const promotionPreviewQueryKey = [
-  "normalized-descriptions",
-  "promotions",
-  "preview",
-] as const;
-
-export const promotionHistoryQueryKey = [
-  "normalized-descriptions",
-  "promotions",
-  "history",
-] as const;
 
 function plural(count: number, one: string, many: string) {
   return `${count} ${count === 1 ? one : many}`;
@@ -25,7 +13,7 @@ function plural(count: number, one: string, many: string) {
 /** The pending-review names a promotion would make active (RECEIPTS-1107). */
 export function usePendingNamePromotionPreview() {
   return useQuery({
-    queryKey: promotionPreviewQueryKey,
+    queryKey: queryKeys.promotionPreview,
     queryFn: async () => {
       const { data, error } = await client.GET(
         "/api/normalized-descriptions/promotions/preview",
@@ -39,7 +27,7 @@ export function usePendingNamePromotionPreview() {
 
 export function usePendingNamePromotions() {
   return useQuery({
-    queryKey: promotionHistoryQueryKey,
+    queryKey: queryKeys.promotionHistory,
     queryFn: async () => {
       const { data, error } = await client.GET(
         "/api/normalized-descriptions/promotions",
@@ -86,7 +74,7 @@ export function usePromotePendingNamesMutation() {
       // The global handler shows the server's message. A 409 means the eligible set moved,
       // so refetch it before the operator confirms again.
       if (parseProblemDetails(error)?.status === 409) {
-        queryClient.invalidateQueries({ queryKey: promotionPreviewQueryKey });
+        queryClient.invalidateQueries({ queryKey: queryKeys.promotionPreview });
       }
     },
     onSettled: () => repairAfterWrite(queryClient),

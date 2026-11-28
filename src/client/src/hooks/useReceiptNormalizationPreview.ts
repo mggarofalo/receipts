@@ -6,6 +6,7 @@ import {
   type ReceiptNormalizationSource,
 } from "@/lib/receipt-normalization";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { queryKeys } from "@/lib/query-invalidation";
 
 export function useReceiptNormalizationPreview(
   source: ReceiptNormalizationSource,
@@ -18,7 +19,7 @@ export function useReceiptNormalizationPreview(
   const isDebouncing = key !== settledKey || query !== settledQuery;
   const result = useQuery({
     ...localErrorPolicy.query,
-    queryKey: ["normalization-catalog", "entry-preview", key, query, offset],
+    queryKey: queryKeys.normalizationEntryPreview(key, query, offset),
     enabled:
       !!source.location.trim() && !!source.description.trim() && !isDebouncing,
     queryFn: async ({ signal }) => {

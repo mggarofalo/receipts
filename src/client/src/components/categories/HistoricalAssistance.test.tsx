@@ -632,6 +632,8 @@ it("blocks concurrent initial submissions before acknowledgement", async () => {
     fireEvent.click(button);
     fireEvent.click(button);
   });
+  // The session mutation dispatches after a microtask; the guard is synchronous.
+  await waitFor(() => expect(mockClient.POST).toHaveBeenCalledTimes(1));
   expect(mockClient.POST).toHaveBeenCalledTimes(1);
   expect(button).toBeDisabled();
   await act(async () => resolve(success(progress())));

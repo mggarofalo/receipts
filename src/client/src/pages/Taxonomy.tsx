@@ -1,12 +1,12 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { MoreHorizontal, Plus } from "lucide-react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
-import { localErrorPolicy } from "@/lib/request-error-policy";
 import { extractErrorMessage } from "@/lib/problem-details";
-import { queryKeys } from "@/lib/query-invalidation";
+import {
+  useRefetchCurrentTaxonomy,
+  useTaxonomyRevision,
+} from "@/hooks/useCategoryTaxonomy";
 import {
   useTaxonomyChange,
   type TaxonomyChangeRequest,
@@ -88,7 +88,7 @@ function TaxonomyEditor({
   onRestoreFocus: () => void;
 }) {
   const { isAdmin } = usePermission();
-  const cache = useQueryClient();
+  const refetchCurrentTaxonomy = useRefetchCurrentTaxonomy();
   const { action, node } = editor;
   const [revision, setRevision] = useState(editor.revision);
   const [refreshed, setRefreshed] = useState(false);
@@ -149,19 +149,7 @@ function TaxonomyEditor({
     setRefreshing(true);
     setRefreshError(false);
     try {
-      const latest = await cache.fetchQuery({
-        queryKey: queryKeys.taxonomyCurrent,
-        staleTime: 0,
-        queryFn: async ({ signal }) => {
-          const { data, error } = await client.GET("/api/taxonomy", {
-            ...localErrorPolicy.request,
-            signal,
-          });
-          if (error) throw error;
-          if (!data) throw new Error("No taxonomy returned");
-          return data;
-        },
-      });
+      const latest = await refetchCurrentTaxonomy();
       setRevision(latest);
       setRequest(undefined);
       setRefreshed(true);
@@ -334,27 +322,7 @@ export function Taxonomy() {
   const editorOpener = useRef<HTMLButtonElement>(null);
   const categoryActionButtons = useRef(new Map<string, HTMLButtonElement>());
   const newCategoryButton = useRef<HTMLButtonElement>(null);
-  const query = useQuery({
-    ...localErrorPolicy.query,
-    queryKey: historicalId
-      ? queryKeys.taxonomyRevision(historicalId)
-      : queryKeys.taxonomyCurrent,
-    queryFn: async ({ signal }) => {
-      const result = historicalId
-        ? await client.GET("/api/taxonomy/revisions/{id}", {
-            ...localErrorPolicy.request,
-            params: { path: { id: historicalId } },
-            signal,
-          })
-        : await client.GET("/api/taxonomy", {
-            ...localErrorPolicy.request,
-            signal,
-          });
-      if (result.error) throw result.error;
-      if (!result.data) throw new Error("No taxonomy returned");
-      return result.data;
-    },
-  });
+  const query = useTaxonomyRevision(historicalId);
   const assistanceStatus = useCategoryAssistanceStatus();
   const suggestionsAvailable =
     !assistanceStatus.isError &&

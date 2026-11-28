@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useStableQuery } from "@/hooks/useStableQuery";
 import { useQuery } from "@tanstack/react-query";
 import { client } from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-invalidation";
 
 export function useEntityAuditHistory(
   entityType: string | null,
@@ -12,7 +13,7 @@ export function useEntityAuditHistory(
   sortDirection?: string | null,
 ) {
   const query = useQuery({
-    queryKey: ["audit", "entity", entityType, entityId, offset, limit, sortBy, sortDirection],
+    queryKey: queryKeys.entityAudit(entityType, entityId, offset, limit, sortBy, sortDirection),
     enabled: !!entityType && !!entityId,
     queryFn: async () => {
       const { data, error } = await client.GET("/api/audit", {
@@ -61,19 +62,7 @@ export function useRecentAuditLogs(filters: AuditLogFilters = {}) {
   } = filters;
 
   const query = useQuery({
-    queryKey: [
-      "audit",
-      "recent",
-      offset,
-      limit,
-      sortBy,
-      sortDirection,
-      entityType,
-      action,
-      search,
-      dateFrom,
-      dateTo,
-    ],
+    queryKey: queryKeys.recentAudit(offset, limit, sortBy, sortDirection, entityType, action, search, dateFrom, dateTo),
     queryFn: async () => {
       const { data, error } = await client.GET("/api/audit/recent", {
         params: {

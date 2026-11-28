@@ -15,14 +15,14 @@ import {
 } from "@/lib/query-invalidation";
 
 const budgetDependentYnabQueryKeys = [
-  ["ynab", "accounts"],
-  ["ynab", "account-mappings"],
-  ["ynab", "categories"],
-  ["ynab", "envelope-mappings"],
-  ["ynab", "stale-mappings"],
-  ["ynab", "split-comparison"],
-  ["ynab", "receipt-sync-statuses"],
-  ["ynab", "sync-status"],
+  queryKeys.ynabAccounts,
+  queryKeys.ynabAccountMappings,
+  queryKeys.ynabCategories,
+  queryKeys.ynabEnvelopeMappings,
+  queryKeys.ynabStaleMappings,
+  queryKeys.ynabSplitComparison,
+  queryKeys.ynabReceiptSyncStatuses,
+  queryKeys.ynabSyncStatus,
 ] as const;
 
 const ynabBudgetChanges = [
@@ -90,7 +90,7 @@ export function useYnabConnectionStatus() {
 export function useYnabBudgets() {
   const query = useQuery({
     ...localErrorPolicy.query,
-    queryKey: ["ynab", "budgets"],
+    queryKey: queryKeys.ynabBudgets,
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/ynab/budgets", {
         ...localErrorPolicy.request,
@@ -110,7 +110,7 @@ export function useYnabBudgets() {
 export function useSelectedYnabBudget() {
   const query = useQuery({
     ...localErrorPolicy.query,
-    queryKey: ["ynab", "settings", "budget"],
+    queryKey: queryKeys.ynabSelectedBudget,
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/ynab/settings/budget", {
         ...localErrorPolicy.request,
@@ -151,7 +151,7 @@ export function useSelectYnabBudget() {
       if (error) throw error;
     },
     onSuccess: (_, budgetId) => {
-      queryClient.setQueryData(["ynab", "settings", "budget"], {
+      queryClient.setQueryData(queryKeys.ynabSelectedBudget, {
         selectedBudgetId: budgetId,
       });
       assertSessionCurrent(sessionVersion);
@@ -164,7 +164,7 @@ export function useSelectYnabBudget() {
 export function useYnabAccounts(enabled = true, budgetId?: string | null) {
   const query = useQuery({
     ...localErrorPolicy.query,
-    queryKey: budgetId ? ["ynab", "accounts", budgetId] : ["ynab", "accounts"],
+    queryKey: queryKeys.ynabAccountsFor(budgetId),
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/ynab/accounts", {
         ...localErrorPolicy.request,
@@ -188,9 +188,7 @@ export function useYnabAccountMappings(
 ) {
   const query = useQuery({
     ...localErrorPolicy.query,
-    queryKey: budgetId
-      ? ["ynab", "account-mappings", budgetId]
-      : ["ynab", "account-mappings"],
+    queryKey: queryKeys.ynabAccountMappingsFor(budgetId),
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/ynab/account-mappings", {
         ...localErrorPolicy.request,
@@ -281,9 +279,7 @@ export function useDeleteYnabAccountMapping() {
 export function useYnabCategories(enabled = true, budgetId?: string | null) {
   const query = useQuery({
     ...localErrorPolicy.query,
-    queryKey: budgetId
-      ? ["ynab", "categories", budgetId]
-      : ["ynab", "categories"],
+    queryKey: queryKeys.ynabCategoriesFor(budgetId),
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/ynab/categories", {
         ...localErrorPolicy.request,
@@ -307,9 +303,7 @@ export function useYnabEnvelopeMappings(
 ) {
   const query = useQuery({
     ...localErrorPolicy.query,
-    queryKey: budgetId
-      ? ["ynab", "envelope-mappings", budgetId]
-      : ["ynab", "envelope-mappings"],
+    queryKey: queryKeys.ynabEnvelopeMappingsFor(budgetId),
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/ynab/envelope-mappings", {
         ...localErrorPolicy.request,
@@ -380,9 +374,7 @@ export function useDeleteYnabEnvelopeMapping() {
 export function useStaleMappings(enabled = true, budgetId?: string | null) {
   const query = useQuery({
     ...localErrorPolicy.query,
-    queryKey: budgetId
-      ? ["ynab", "stale-mappings", budgetId]
-      : ["ynab", "stale-mappings"],
+    queryKey: queryKeys.ynabStaleMappingsFor(budgetId),
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/ynab/stale-mappings", {
         ...localErrorPolicy.request,
@@ -581,12 +573,7 @@ export function useYnabSplitComparison(
 ) {
   return useQuery({
     ...localErrorPolicy.query,
-    queryKey: [
-      "ynab",
-      "split-comparison",
-      receiptId,
-      ...(categoryView === "currentHierarchy" ? [categoryView] : []),
-    ],
+    queryKey: queryKeys.ynabSplitComparisonFor(receiptId, categoryView),
     queryFn: async (): Promise<ReceiptYnabSplitComparisonResponse> => {
       if (!receiptId) throw new Error("Receipt ID is required");
       const { data, error } = await client.GET(
@@ -737,7 +724,7 @@ export async function fetchAllReceiptIds(signal?: AbortSignal): Promise<{
 export function useAllReceiptIds(enabled = true) {
   const query = useQuery({
     ...localErrorPolicy.query,
-    queryKey: ["receipts", "all-ids"],
+    queryKey: queryKeys.receiptIds,
     queryFn: ({ signal }) => fetchAllReceiptIds(signal),
     enabled,
   });
@@ -765,7 +752,7 @@ export function useReceiptYnabSyncStatuses(
 ) {
   const query = useQuery({
     ...localErrorPolicy.query,
-    queryKey: [...queryKeys.ynabReceiptSyncStatuses, receiptIds],
+    queryKey: queryKeys.ynabReceiptSyncStatusesFor(receiptIds),
     queryFn: async (): Promise<ReceiptYnabSyncStatusListResponse> => {
       if (receiptIds.length === 0) return { data: [] };
       const res = await client.GET("/api/ynab/receipt-sync-statuses", {
@@ -792,7 +779,7 @@ export function useReceiptYnabSyncStatuses(
 export function useYnabRateLimitStatus(enabled = true) {
   const query = useQuery({
     ...localErrorPolicy.query,
-    queryKey: ["ynab", "rate-limit-status"],
+    queryKey: queryKeys.ynabRateLimitStatus,
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/ynab/rate-limit-status", {
         ...localErrorPolicy.request,

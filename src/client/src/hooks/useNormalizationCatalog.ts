@@ -2,9 +2,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { client } from "@/lib/api-client";
 import { localErrorPolicy } from "@/lib/request-error-policy";
-import { repairDomainChange } from "@/lib/query-invalidation";
+import { queryKeys, repairDomainChange } from "@/lib/query-invalidation";
 import { getSessionVersion } from "@/lib/auth";
-import { normalizationAiKey, type AiRun } from "./useNormalizationAi";
+import { type AiRun } from "./useNormalizationAi";
 import type { components } from "@/generated/api";
 import { useEffect } from "react";
 
@@ -13,11 +13,10 @@ export type CatalogOperation =
   components["schemas"]["NormalizationCatalogOperationResponse"];
 export type CatalogMapping =
   components["schemas"]["NormalizationSourceMappingResponse"];
-export const normalizationCatalogKey = ["normalization-catalog"] as const;
 
 export function useCatalogCoverage() {
   return useQuery({
-    queryKey: [...normalizationCatalogKey, "coverage"],
+    queryKey: queryKeys.normalizationCatalogCoverage,
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
         "/api/normalization-catalog/coverage",
@@ -36,14 +35,12 @@ export function useCatalogSources(
   limit: number,
 ) {
   return useQuery({
-    queryKey: [
-      ...normalizationCatalogKey,
-      "sources",
+    queryKey: queryKeys.normalizationCatalogSources(
       q,
       disposition,
       offset,
       limit,
-    ],
+    ),
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
         "/api/normalization-catalog/sources",
@@ -58,7 +55,7 @@ export function useCatalogSources(
 export function useCatalogCandidates(source: CatalogSource) {
   return useQuery({
     ...localErrorPolicy.query,
-    queryKey: [...normalizationCatalogKey, "candidates", source],
+    queryKey: queryKeys.normalizationCatalogCandidates(source),
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
         "/api/normalization-catalog/candidates",
@@ -78,7 +75,7 @@ export function useCatalogCandidates(source: CatalogSource) {
 
 export function useCatalogMappings(source: CatalogSource) {
   return useQuery({
-    queryKey: [...normalizationCatalogKey, "mappings", source],
+    queryKey: queryKeys.normalizationCatalogMappings(source),
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
         "/api/normalization-catalog/mappings",
@@ -98,7 +95,7 @@ export function useCatalogMappings(source: CatalogSource) {
 export function useCatalogOperations() {
   const cache = useQueryClient();
   const result = useQuery<CatalogOperation[]>({
-    queryKey: [...normalizationCatalogKey, "operations"],
+    queryKey: queryKeys.normalizationCatalogOperations,
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
         "/api/normalization-catalog/operations",
@@ -133,7 +130,7 @@ export function useCatalogOperations() {
 export function useCatalogOperation(id: string | null) {
   const cache = useQueryClient();
   const result = useQuery<CatalogOperation>({
-    queryKey: [...normalizationCatalogKey, "operation", id],
+    queryKey: queryKeys.normalizationCatalogOperation(id),
     enabled: !!id,
     refetchInterval: (query) =>
       ["applying", "undoing"].includes(query.state.data?.state ?? "")
@@ -171,8 +168,8 @@ export function useCatalogActions(
   const refresh = async () => {
     const version = getSessionVersion();
     await Promise.all([
-      cache.invalidateQueries({ queryKey: normalizationCatalogKey }),
-      cache.invalidateQueries({ queryKey: normalizationAiKey }),
+      cache.invalidateQueries({ queryKey: queryKeys.normalizationCatalog }),
+      cache.invalidateQueries({ queryKey: queryKeys.normalizationAi }),
       repairDomainChange(
         cache,
         "normalized-description",
@@ -193,11 +190,13 @@ export function useCatalogActions(
     },
     onSuccess: async (operation) => {
       cache.setQueryData(
-        [...normalizationCatalogKey, "operation", operation.id],
+        queryKeys.normalizationCatalogOperation(operation.id),
         operation,
       );
       onPreviewCreated?.(operation);
-      await cache.invalidateQueries({ queryKey: normalizationCatalogKey });
+      await cache.invalidateQueries({
+        queryKey: queryKeys.normalizationCatalog,
+      });
     },
   });
   const operate = useSessionMutation({
@@ -226,7 +225,7 @@ export function useCatalogActions(
     },
     onSuccess: async (operation) => {
       cache.setQueryData(
-        [...normalizationCatalogKey, "operation", operation.id],
+        queryKeys.normalizationCatalogOperation(operation.id),
         operation,
       );
       await refresh();
@@ -264,7 +263,7 @@ export function useCatalogSuggestions(onStarted: (run: AiRun) => void) {
     },
     onSuccess: async (run) => {
       onStarted(run);
-      await cache.invalidateQueries({ queryKey: normalizationAiKey });
+      await cache.invalidateQueries({ queryKey: queryKeys.normalizationAi });
     },
   });
 }
@@ -318,8 +317,8 @@ export function useCatalogLabelActions() {
     onSuccess: async () => {
       const version = getSessionVersion();
       await Promise.all([
-        cache.invalidateQueries({ queryKey: normalizationCatalogKey }),
-        cache.invalidateQueries({ queryKey: normalizationAiKey }),
+        cache.invalidateQueries({ queryKey: queryKeys.normalizationCatalog }),
+        cache.invalidateQueries({ queryKey: queryKeys.normalizationAi }),
         repairDomainChange(
           cache,
           "normalized-description",

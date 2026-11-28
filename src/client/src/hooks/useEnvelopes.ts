@@ -15,7 +15,7 @@ export type Occasion = components["schemas"]["OccasionResponse"];
 export function useEnvelopes(enabled = true) {
   const query = useQuery({
     ...localErrorPolicy.query,
-    queryKey: [...queryKeys.envelopes, "all"],
+    queryKey: queryKeys.allEnvelopes,
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/envelopes", {
         ...localErrorPolicy.request,
@@ -93,7 +93,7 @@ export function useDeleteEnvelope() {
 export function useOccasions(enabled = true) {
   const query = useQuery({
     ...localErrorPolicy.query,
-    queryKey: [...queryKeys.occasions, "all"],
+    queryKey: queryKeys.allOccasions,
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/occasions", {
         ...localErrorPolicy.request,
@@ -170,7 +170,7 @@ export function useDeleteOccasion() {
 export function useItemTypeEnvelopeDefaults(enabled = true) {
   const query = useQuery({
     ...localErrorPolicy.query,
-    queryKey: [...queryKeys.itemTypeEnvelopeDefaults],
+    queryKey: queryKeys.itemTypeEnvelopeDefaults,
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
         "/api/item-type-envelope-defaults",

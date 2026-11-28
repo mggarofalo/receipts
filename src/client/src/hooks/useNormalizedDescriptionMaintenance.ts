@@ -3,18 +3,12 @@ import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { client } from "@/lib/api-client";
 import { parseProblemDetails } from "@/lib/problem-details";
 import { toast } from "sonner";
-import { repairDomainChange } from "@/lib/query-invalidation";
+import { queryKeys, repairDomainChange } from "@/lib/query-invalidation";
 import { getSessionVersion } from "@/lib/auth";
-
-export const requeuePreviewQueryKey = [
-  "normalized-descriptions",
-  "requeue-pending",
-  "preview",
-] as const;
 
 export function useRequeuePendingPreview() {
   return useQuery({
-    queryKey: requeuePreviewQueryKey,
+    queryKey: queryKeys.requeuePreview,
     queryFn: async () => {
       const { data, error } = await client.GET(
         "/api/normalized-descriptions/requeue-pending/preview",
@@ -62,7 +56,7 @@ export function useRequeuePendingMutation() {
       // and "try again" is the wrong instinct. Pull the real ones before the operator
       // confirms anything.
       if (parseProblemDetails(error)?.status === 409) {
-        queryClient.invalidateQueries({ queryKey: requeuePreviewQueryKey });
+        queryClient.invalidateQueries({ queryKey: queryKeys.requeuePreview });
       }
     },
     onSettled: () => {

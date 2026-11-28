@@ -8,6 +8,28 @@ import eslintConfigPrettier from "eslint-config-prettier";
 import { defineConfig, globalIgnores } from "eslint/config";
 import fieldRowLayout from "./eslint-rules/field-row-layout.js";
 
+// Flat config replaces a rule's options wholesale, so blocks that narrow a
+// rule to some files repeat the shared entries from these constants.
+const restrictedImportPaths = [
+  {
+    name: "@tanstack/react-query",
+    importNames: ["useMutation"],
+    message:
+      "Use useSessionMutation from @/hooks/useSessionMutation so mutations end with the session.",
+  },
+  { name: "axios", message: "Use the generated client from @/lib/api-client." },
+];
+const namedExportSelectors = [
+  {
+    selector: "ExportDefaultDeclaration",
+    message: "Use a named export.",
+  },
+  {
+    selector: "ExportSpecifier[exported.name='default']",
+    message: "Use a named export.",
+  },
+];
+
 export default defineConfig([
   globalIgnores(["dist", "src/generated"]),
   {
@@ -50,17 +72,26 @@ export default defineConfig([
             "Use the generated client from @/lib/api-client so auth refresh, session cancellation and error normalisation apply.",
         },
       ],
+      "no-restricted-imports": ["error", { paths: restrictedImportPaths }],
+    },
+  },
+  {
+    // Server interactions live in src/hooks (docs/request-errors.md), so pages
+    // and components reach the API only through a hook or a hook-file fetcher.
+    files: ["src/pages/**/*.{ts,tsx}", "src/components/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.{ts,tsx}"],
+    rules: {
       "no-restricted-imports": [
         "error",
         {
           paths: [
+            ...restrictedImportPaths,
             {
-              name: "@tanstack/react-query",
-              importNames: ["useMutation"],
+              name: "@/lib/api-client",
+              importNames: ["client"],
               message:
-                "Use useSessionMutation from @/hooks/useSessionMutation so mutations end with the session.",
+                "Call the API from a hook in src/hooks; pages and components use that hook.",
             },
-            { name: "axios", message: "Use the generated client from @/lib/api-client." },
           ],
         },
       ],
@@ -71,16 +102,26 @@ export default defineConfig([
     // named export with `.then((m) => ({ default: m.X }))`. Tool configs that
     // need a default export live outside src.
     files: ["src/**/*.{ts,tsx}"],
+    rules: { "no-restricted-syntax": ["error", ...namedExportSelectors] },
+  },
+  {
+    // Query keys come from the queryKeys factory (docs/query-invalidation.md),
+    // so a read and the writes that repair it cannot drift apart.
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: [
+      "**/*.test.{ts,tsx}",
+      "src/test/**",
+      "src/lib/query-invalidation.ts",
+    ],
     rules: {
       "no-restricted-syntax": [
         "error",
+        ...namedExportSelectors,
         {
-          selector: "ExportDefaultDeclaration",
-          message: "Use a named export.",
-        },
-        {
-          selector: "ExportSpecifier[exported.name='default']",
-          message: "Use a named export.",
+          selector:
+            "Property[key.name='queryKey'] > ArrayExpression, Property[key.name='queryKey'] > ConditionalExpression > ArrayExpression",
+          message:
+            "Use a queryKeys entry from @/lib/query-invalidation instead of an inline query key.",
         },
       ],
     },

@@ -2,12 +2,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
+import { queryKeys } from "@/lib/query-invalidation";
 
-export const normalizationAiKey = ["normalization-ai"] as const;
 export type AiRun = components["schemas"]["NormalizationAiRunResponse"];
 export function useAiConnection() {
   return useQuery({
-    queryKey: [...normalizationAiKey, "connection"],
+    queryKey: queryKeys.normalizationAiConnection,
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
         "/api/normalization-ai/connection",
@@ -22,7 +22,7 @@ export function useAiConnection() {
 }
 export function useAiRuns(enabled: boolean) {
   return useQuery({
-    queryKey: [...normalizationAiKey, "runs"],
+    queryKey: queryKeys.normalizationAiRuns,
     enabled,
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
@@ -40,7 +40,7 @@ export function useAiRuns(enabled: boolean) {
 }
 export function useAiRun(id: string | null, enabled: boolean) {
   return useQuery({
-    queryKey: [...normalizationAiKey, "run", id],
+    queryKey: queryKeys.normalizationAiRun(id),
     enabled: enabled && !!id,
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
@@ -59,7 +59,7 @@ export function useAiRun(id: string | null, enabled: boolean) {
 export function useAiActions(onRunCreated?: (run: AiRun) => void) {
   const cache = useQueryClient();
   const invalidate = () =>
-    cache.invalidateQueries({ queryKey: normalizationAiKey });
+    cache.invalidateQueries({ queryKey: queryKeys.normalizationAi });
   const cancel = useSessionMutation({
     mutationFn: async (id: string) => {
       const { data, error } = await client.POST(

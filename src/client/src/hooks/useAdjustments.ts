@@ -74,11 +74,11 @@ export function useDeleteAdjustments() {
       if (error) throw error;
     },
     onMutate: async (ids) => {
-      await queryClient.cancelQueries({ queryKey: [...queryKeys.adjustments] });
+      await queryClient.cancelQueries({ queryKey: queryKeys.adjustments });
       const previous = queryClient.getQueriesData<{
         data: { id: string }[];
         total: number;
-      }>({ queryKey: [...queryKeys.adjustments, "list"] });
+      }>({ queryKey: queryKeys.adjustmentLists });
       for (const [key] of previous) {
         queryClient.setQueryData(
           key,

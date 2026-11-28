@@ -20,15 +20,13 @@ export function useItemTemplates(
   const search = q?.trim() || undefined;
   const query = useQuery({
     ...localErrorPolicy.query,
-    queryKey: [
-      ...queryKeys.itemTemplates,
-      "list",
+    queryKey: queryKeys.itemTemplateList(
       offset,
       limit,
       sortBy,
       sortDirection,
       search,
-    ],
+    ),
     enabled,
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/item-templates", {
@@ -69,14 +67,12 @@ export function useDeletedItemTemplates(
   sortDirection?: string | null,
 ) {
   const query = useQuery({
-    queryKey: [
-      ...queryKeys.itemTemplates,
-      "deleted",
+    queryKey: queryKeys.deletedItemTemplates(
       offset,
       limit,
       sortBy,
       sortDirection,
-    ],
+    ),
     queryFn: async () => {
       const { data, error } = await client.GET("/api/item-templates/deleted", {
         params: {

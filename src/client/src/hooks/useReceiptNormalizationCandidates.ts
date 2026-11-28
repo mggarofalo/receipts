@@ -6,6 +6,7 @@ import {
   normalizationSourceKey,
   type ReceiptNormalizationSource,
 } from "@/lib/receipt-normalization";
+import { queryKeys } from "@/lib/query-invalidation";
 
 export type ReceiptNormalizationSuggestion =
   components["schemas"]["ReceiptNormalizationSuggestionResponse"];
@@ -16,11 +17,9 @@ export function useReceiptNormalizationCandidates(
 ) {
   return useQuery({
     ...localErrorPolicy.query,
-    queryKey: [
-      "normalization-catalog",
-      "entry-candidates",
+    queryKey: queryKeys.normalizationEntryCandidates(
       normalizationSourceKey(source),
-    ],
+    ),
     enabled:
       (options?.enabled ?? true) &&
       !!source.location.trim() &&

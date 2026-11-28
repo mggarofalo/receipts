@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { client } from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-invalidation";
 
 export interface SpendingByNormalizedDescriptionParams {
   from?: string;
@@ -36,16 +37,7 @@ export function useSpendingByNormalizedDescription(
   params: SpendingByNormalizedDescriptionParams = {},
 ) {
   return useQuery({
-    queryKey: [
-      "reports",
-      "spending-by-normalized-description",
-      params.from,
-      params.to,
-      params.sortBy,
-      params.sortDirection,
-      params.page,
-      params.pageSize,
-    ],
+    queryKey: queryKeys.spendingByNormalizedDescriptionReport(params),
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) => fetchSpendingByNormalizedDescriptionReportPage(params, signal),
   });

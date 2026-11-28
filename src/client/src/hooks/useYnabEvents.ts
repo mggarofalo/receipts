@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { localErrorPolicy } from "@/lib/request-error-policy";
+import { queryKeys } from "@/lib/query-invalidation";
 
 export type YnabSyncEventResponse =
   components["schemas"]["YnabSyncEventResponse"];
@@ -31,9 +32,7 @@ export function useYnabEvents(filters: YnabEventFilters = {}) {
 
   const query = useQuery({
     ...localErrorPolicy.query,
-    queryKey: [
-      "ynab",
-      "events",
+    queryKey: queryKeys.ynabEventPage(
       offset,
       limit,
       sortBy,
@@ -41,7 +40,7 @@ export function useYnabEvents(filters: YnabEventFilters = {}) {
       outcome,
       dateFrom,
       dateTo,
-    ],
+    ),
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/ynab/events", {
         ...localErrorPolicy.request,

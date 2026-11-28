@@ -19,13 +19,11 @@ export function useDashboardSummary(
   categoryView: CategoryReportView = "asClassified",
 ) {
   return useQuery({
-    queryKey: [
-      ...queryKeys.dashboard,
-      "summary",
+    queryKey: queryKeys.dashboardSummary(
       categoryView,
       dateRange.startDate,
       dateRange.endDate,
-    ],
+    ),
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const { data, error } = await client.GET("/api/dashboard/summary", {
@@ -48,13 +46,11 @@ export function useDashboardSpendingOverTime(
   granularity?: "daily" | "monthly" | "quarterly" | "yearly",
 ) {
   return useQuery({
-    queryKey: [
-      ...queryKeys.dashboard,
-      "spending-over-time",
+    queryKey: queryKeys.dashboardSpendingOverTime(
       dateRange.startDate,
       dateRange.endDate,
       granularity,
-    ],
+    ),
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const { data, error } = await client.GET(
@@ -77,7 +73,7 @@ export function useDashboardSpendingOverTime(
 
 export function useDashboardEarliestReceiptYear() {
   return useQuery({
-    queryKey: [...queryKeys.dashboard, "earliest-receipt-year"],
+    queryKey: queryKeys.dashboardEarliestReceiptYear,
     staleTime: Infinity,
     queryFn: async () => {
       const { data, error } = await client.GET(
@@ -100,15 +96,13 @@ export function useDashboardSpendingByCategory(
     rollup: options.rollup ?? "assignedCategory",
   };
   return useQuery({
-    queryKey: [
-      ...queryKeys.dashboard,
-      "spending-by-category",
+    queryKey: queryKeys.dashboardSpendingByCategory(
       selection.categoryView,
       dateRange.startDate,
       dateRange.endDate,
       limit,
       selection,
-    ],
+    ),
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
         "/api/dashboard/spending-by-category",
@@ -132,12 +126,10 @@ export function useDashboardSpendingByCategory(
 
 export function useDashboardSpendingByStore(dateRange: DateRange) {
   return useQuery({
-    queryKey: [
-      ...queryKeys.dashboard,
-      "spending-by-store",
+    queryKey: queryKeys.dashboardSpendingByStore(
       dateRange.startDate,
       dateRange.endDate,
-    ],
+    ),
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const { data, error } = await client.GET(
@@ -159,12 +151,10 @@ export function useDashboardSpendingByStore(dateRange: DateRange) {
 
 export function useDashboardSpendingByAccount(dateRange: DateRange) {
   return useQuery({
-    queryKey: [
-      ...queryKeys.dashboard,
-      "spending-by-account",
+    queryKey: queryKeys.dashboardSpendingByAccount(
       dateRange.startDate,
       dateRange.endDate,
-    ],
+    ),
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const { data, error } = await client.GET(

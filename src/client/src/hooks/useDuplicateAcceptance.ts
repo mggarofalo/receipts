@@ -5,9 +5,6 @@ import { client } from "@/lib/api-client";
 import { queryKeys, repairDomainChange } from "@/lib/query-invalidation";
 import { getSessionVersion } from "@/lib/auth";
 
-export const ACCEPTED_DUPLICATES_QUERY_KEY = [
-  ...queryKeys.acceptedDuplicates,
-] as const;
 
 function repairDuplicateAcceptance(queryClient: ReturnType<typeof useQueryClient>) {
   const sessionVersion = getSessionVersion();
@@ -21,7 +18,7 @@ function repairDuplicateAcceptance(queryClient: ReturnType<typeof useQueryClient
 /** Groups the user has accepted as genuinely separate purchases. */
 export function useAcceptedDuplicates() {
   return useQuery({
-    queryKey: ACCEPTED_DUPLICATES_QUERY_KEY,
+    queryKey: queryKeys.acceptedDuplicates,
     queryFn: async () => {
       const { data, error } = await client.GET(
         "/api/reports/duplicates/accepted",

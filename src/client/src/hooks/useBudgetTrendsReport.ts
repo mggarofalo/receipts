@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { client } from "@/lib/api-client";
 import type { operations } from "@/generated/api";
+import { queryKeys } from "@/lib/query-invalidation";
 
 export type BudgetTrendsParams = NonNullable<
   operations["GetBudgetTrendsReport"]["parameters"]["query"]
@@ -8,7 +9,7 @@ export type BudgetTrendsParams = NonNullable<
 
 export function useBudgetTrendsReport(params: BudgetTrendsParams) {
   return useQuery({
-    queryKey: ["reports", "budget-trends", params],
+    queryKey: queryKeys.budgetTrendsReport(params),
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/reports/budget-trends", {
         params: { query: params },

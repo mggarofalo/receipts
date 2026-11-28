@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { components } from "@/generated/api";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { client } from "@/lib/api-client";
-import { invalidateDomainChange } from "@/lib/query-invalidation";
+import { invalidateDomainChange, queryKeys } from "@/lib/query-invalidation";
 import { localErrorPolicy } from "@/lib/request-error-policy";
 import { requestTimeout } from "@/lib/request-timeout";
 
@@ -12,7 +12,6 @@ export type RestructureApplication =
   components["schemas"]["RestructureApplicationSummary"];
 export type RestructureReport = components["schemas"]["RestructureReport"];
 
-export const restructureApplicationsKey = ["restructure-applications"] as const;
 
 // A plan holds thousands of purchases, and the server checks all of them.
 const slowRequest = {
@@ -23,7 +22,7 @@ const CHUNK = 100;
 export function useRestructureApplications() {
   return useQuery({
     ...localErrorPolicy.query,
-    queryKey: restructureApplicationsKey,
+    queryKey: queryKeys.restructureApplications,
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/restructure-plans", {
         ...localErrorPolicy.request,
@@ -112,7 +111,7 @@ export function useRestructureRun() {
       return current;
     },
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: restructureApplicationsKey });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.restructureApplications });
       invalidateDomainChange(queryClient, "taxonomy");
       invalidateDomainChange(queryClient, "receipt-item");
       invalidateDomainChange(queryClient, "envelope");

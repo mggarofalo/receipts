@@ -15,7 +15,7 @@ const PAGE_SIZE = 50;
 function pickerOptions(search: string, kind: "browse" | "search", enabled: boolean) {
   return infiniteQueryOptions({
     ...localErrorPolicy.query,
-    queryKey: [...queryKeys.receipts, "picker", kind, search],
+    queryKey: queryKeys.receiptPicker(kind, search),
     enabled,
     initialPageParam: 0,
     queryFn: async ({ pageParam, signal }: { pageParam: number; signal: AbortSignal }): Promise<ReceiptPage> => {

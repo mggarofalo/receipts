@@ -23,16 +23,7 @@ export function useCards(
   const { enabled = true, q } = options;
   const search = q?.trim() || undefined;
   const query = useQuery({
-    queryKey: [
-      ...queryKeys.cards,
-      "list",
-      offset,
-      limit,
-      sortBy,
-      sortDirection,
-      isActive,
-      search,
-    ],
+    queryKey: queryKeys.cardList(offset, limit, sortBy, sortDirection, isActive, search),
     enabled,
     queryFn: async () => {
       const { data, error } = await client.GET("/api/cards", {
@@ -72,7 +63,7 @@ export function useAllCards(
 ) {
   return useQuery({
     ...localErrorPolicy.query,
-    queryKey: [...queryKeys.cards, "all", isActive ?? undefined],
+    queryKey: queryKeys.allCards(isActive),
     enabled: options.enabled ?? true,
     queryFn: async ({ signal }) => {
       const { items } = await fetchAllOffsetPages(
@@ -282,13 +273,7 @@ export function mergeCardsPreviewQueryOptions(
 ) {
   return queryOptions({
     ...localErrorPolicy.query,
-    queryKey: [
-      ...queryKeys.cards,
-      "mergePreview",
-      input?.targetAccountId ?? null,
-      [...(input?.sourceCardIds ?? [])].sort().join(","),
-      input?.ynabMappingWinnerAccountId ?? null,
-    ],
+    queryKey: queryKeys.cardMergePreview(input?.targetAccountId ?? null, [...(input?.sourceCardIds ?? [])].sort().join(","), input?.ynabMappingWinnerAccountId ?? null),
     // No target-account requirement: a null target previews a merge into an account
     // that does not exist yet, which is how "New account" mode validates a selection
     // before creating anything (RECEIPTS-902).

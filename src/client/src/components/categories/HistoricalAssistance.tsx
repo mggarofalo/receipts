@@ -1,9 +1,6 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router";
-import { useQuery } from "@tanstack/react-query";
-import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
-import { localErrorPolicy } from "@/lib/request-error-policy";
 import {
   extractErrorMessage,
   parseProblemDetails,
@@ -11,7 +8,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { assistanceFailureMessage } from "@/lib/assistance-failure";
 import { useAuth } from "@/hooks/useAuth";
-import { useCategoryAssistanceStatus } from "@/hooks/useCategoryAssistance";
+import {
+  useCategoryAssistanceStatus,
+  useHistoricalAssistanceRecovery,
+  useHistoricalAssistanceRequest,
+  useHistoricalAssistanceRequests,
+  useRequestHistoricalAssistance,
+} from "@/hooks/useCategoryAssistance";
 
 type Group = components["schemas"]["HistoricalGroupSummary"];
 type Key = components["schemas"]["HistoricalGroupKey"];
@@ -73,7 +76,6 @@ type Intent = {
 const intentKey = (actor: string) =>
   `receipts:historical-assistance-intent:${actor}`;
 type StoredIntent = { intent?: Intent; error?: string };
-type RecoveredIntent = { progress: Progress; storageError?: string };
 function readIntent(actor: string): StoredIntent {
   try {
     const value = sessionStorage.getItem(intentKey(actor));
@@ -175,90 +177,40 @@ function HistoricalAssistanceForActor({
     error ||
     busy
   );
-  const recent = useQuery<
-    components["schemas"]["CategoryAssistanceHistoricalPage"]
-  >({
-    ...localErrorPolicy.query,
-    queryKey: ["category-assistance", "historical-requests", actor],
-    enabled: (query) =>
+  const recent = useHistoricalAssistanceRequests(
+    actor,
+    (query) =>
       canReviewRequests &&
       (available || hasLocalOperation || !!query.state.data?.items.length),
-    refetchInterval: 15_000,
-    queryFn: async ({ signal }) => {
-      const result = await client.GET(
-        "/api/category-assistance/historical-requests",
-        {
-          ...localErrorPolicy.request,
-          signal,
-          params: { query: { offset: 0, limit: 25 } },
-        },
-      );
-      if (result.error) throw result.error;
-      if (!result.data) throw new Error("Response unavailable");
-      return result.data;
-    },
-  });
+  );
   // Reconcile the saved operation directly: it may have fallen outside the
   // recent page, or the browser may have lost the successful POST response.
-  const recovery = useQuery<RecoveredIntent>({
-    ...localErrorPolicy.query,
-    queryKey: [
-      "category-assistance",
-      "historical-recovery",
-      actor,
-      savedIntent?.operationId,
-    ],
-    enabled: canReviewRequests && !!savedIntent && !busy,
-    refetchInterval: (query) => (query.state.data ? false : 5_000),
-    queryFn: async ({ signal }) => {
-      const result = await client.GET(
-        "/api/category-assistance/historical-requests/{operationId}",
-        {
-          ...localErrorPolicy.request,
-          signal,
-          params: { path: { operationId: savedIntent!.operationId } },
-        },
-      );
-      if (result.error) throw result.error;
-      if (!result.data) throw new Error("Response unavailable");
-      let storageError: string | undefined;
-      if (result.data.operationId === savedIntent!.operationId) {
-        try {
-          clearIntent(actor, result.data.operationId);
-        } catch {
-          storageError =
-            "The earlier request was received, but browser storage could not clear its saved retry. Check browser storage access; returning will check that request again safely.";
-        }
+  const recovery = useHistoricalAssistanceRecovery(
+    actor,
+    savedIntent?.operationId,
+    canReviewRequests && !!savedIntent && !busy,
+    (progress) => {
+      if (progress.operationId !== savedIntent!.operationId) return undefined;
+      try {
+        clearIntent(actor, progress.operationId);
+      } catch {
+        return "The earlier request was received, but browser storage could not clear its saved retry. Check browser storage access; returning will check that request again safely.";
       }
-      return { progress: result.data, storageError };
+      return undefined;
     },
-  });
+  );
   const recovered = recovery.data?.progress;
   const intent =
     recovered?.operationId === savedIntent?.operationId
       ? undefined
       : savedIntent;
   const displayedId = activeId ?? recovered?.operationId;
-  const active = useQuery<Progress>({
-    ...localErrorPolicy.query,
-    queryKey: ["category-assistance", "historical-request", actor, displayedId],
-    enabled: canReviewRequests && !!displayedId,
-    refetchInterval: (query) =>
-      query.state.data?.state === "pending" ? 5_000 : 15_000,
-    queryFn: async ({ signal }) => {
-      const result = await client.GET(
-        "/api/category-assistance/historical-requests/{operationId}",
-        {
-          ...localErrorPolicy.request,
-          signal,
-          params: { path: { operationId: displayedId! } },
-        },
-      );
-      if (result.error) throw result.error;
-      if (!result.data) throw new Error("Response unavailable");
-      return result.data;
-    },
-  });
+  const active = useHistoricalAssistanceRequest(
+    actor,
+    displayedId,
+    canReviewRequests && !!displayedId,
+  );
+  const requestAssistance = useRequestHistoricalAssistance();
   if (
     !canReviewRequests ||
     (!available &&
@@ -309,13 +261,7 @@ function HistoricalAssistanceForActor({
     setError("");
     setErrorOperationId(body.operationId);
     try {
-      const result = await client.POST(
-        "/api/category-assistance/historical-requests",
-        {
-          ...localErrorPolicy.request,
-          body,
-        },
-      );
+      const result = await requestAssistance.mutateAsync(body);
       if (result.error || !result.data) {
         const statusCode =
           result.response?.status ?? parseProblemDetails(result.error)?.status;

@@ -2,11 +2,10 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type PropsWithChildren } from "react";
 import { client } from "@/lib/api-client";
-import { repairDomainChange } from "@/lib/query-invalidation";
+import { queryKeys, repairDomainChange } from "@/lib/query-invalidation";
 import { extractErrorMessage } from "@/lib/problem-details";
 import { createQueryWrapper } from "@/test/test-utils";
 import {
-  normalizationCatalogKey,
   useCatalogActions,
   useCatalogLabelActions,
   useCatalogCandidates,
@@ -22,7 +21,8 @@ import {
 vi.mock("@/lib/api-client", () => ({
   client: { GET: vi.fn(), POST: vi.fn() },
 }));
-vi.mock("@/lib/query-invalidation", () => ({
+vi.mock("@/lib/query-invalidation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/query-invalidation")>()),
   repairDomainChange: vi.fn().mockResolvedValue(undefined),
 }));
 const api = vi.mocked(client);
@@ -255,7 +255,7 @@ it("does not request an absent operation and repairs read projections only when 
   await waitFor(() => expect(result.current.data).toEqual(operation));
   expect(repairDomainChange).not.toHaveBeenCalled();
   await act(async () => {
-    cache.setQueryData([...normalizationCatalogKey, "operation", id], {
+    cache.setQueryData([...queryKeys.normalizationCatalog, "operation", id], {
       ...operation,
       applied: 100,
       remaining: 20,
@@ -264,7 +264,7 @@ it("does not request an absent operation and repairs read projections only when 
   });
   await waitFor(() => expect(repairDomainChange).toHaveBeenCalledTimes(1));
   await act(async () => {
-    cache.setQueryData([...normalizationCatalogKey, "operation", id], {
+    cache.setQueryData([...queryKeys.normalizationCatalog, "operation", id], {
       ...operation,
       applied: 100,
       remaining: 20,
@@ -274,7 +274,7 @@ it("does not request an absent operation and repairs read projections only when 
   });
   expect(repairDomainChange).toHaveBeenCalledTimes(1);
   await act(async () => {
-    cache.setQueryData([...normalizationCatalogKey, "operation", id], {
+    cache.setQueryData([...queryKeys.normalizationCatalog, "operation", id], {
       ...operation,
       applied: 100,
       undone: 100,
@@ -408,7 +408,7 @@ it("repairs read projections when history polling completes while operation deta
   const before = vi.mocked(repairDomainChange).mock.calls.length;
   await act(async () => {
     cache.setQueryData(
-      [...normalizationCatalogKey, "operations"],
+      [...queryKeys.normalizationCatalog, "operations"],
       [{ ...operation, state: "completed", applied: 120, remaining: 0 }],
     );
   });
@@ -417,7 +417,7 @@ it("repairs read projections when history polling completes while operation deta
   );
   await act(async () => {
     cache.setQueryData(
-      [...normalizationCatalogKey, "operations"],
+      [...queryKeys.normalizationCatalog, "operations"],
       [
         {
           ...operation,

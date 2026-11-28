@@ -1,12 +1,15 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { client } from "@/lib/api-client";
+import { useQueryClient } from "@tanstack/react-query";
 import type { components } from "@/generated/api";
 import { usePageTitle } from "@/hooks/usePageTitle";
-import { useCategoryAssistanceStatus } from "@/hooks/useCategoryAssistance";
+import {
+  useCategoryAssistanceActivity,
+  useCategoryAssistanceSettings,
+  useCategoryAssistanceStatus,
+  useSaveCategoryAssistanceSettings,
+} from "@/hooks/useCategoryAssistance";
 import { queryKeys } from "@/lib/query-invalidation";
-import { localErrorPolicy } from "@/lib/request-error-policy";
 import { extractErrorMessage } from "@/lib/problem-details";
 import { PageHead } from "@/components/primitives";
 import { Button } from "@/components/ui/button";
@@ -36,33 +39,9 @@ export function CategoryAssistanceSettings() {
   const [message, setMessage] = useState<string>();
   const [activityOpen, setActivityOpen] = useState(false);
   const status = useCategoryAssistanceStatus();
-  const settings = useQuery({
-    ...localErrorPolicy.query,
-    queryKey: ["category-assistance", "settings"],
-    queryFn: async ({ signal }) => {
-      const result = await client.GET("/api/category-assistance/settings", {
-        ...localErrorPolicy.request,
-        signal,
-      });
-      if (result.error) throw result.error;
-      if (!result.data) throw new Error("Settings unavailable");
-      return result.data;
-    },
-  });
-  const activity = useQuery({
-    ...localErrorPolicy.query,
-    queryKey: ["category-assistance", "activity"],
-    enabled: activityOpen,
-    queryFn: async ({ signal }) => {
-      const result = await client.GET("/api/category-assistance/activity", {
-        ...localErrorPolicy.request,
-        signal,
-      });
-      if (result.error) throw result.error;
-      if (!result.data) throw new Error("Activity unavailable");
-      return result.data;
-    },
-  });
+  const settings = useCategoryAssistanceSettings();
+  const activity = useCategoryAssistanceActivity(activityOpen);
+  const saveSettings = useSaveCategoryAssistanceSettings();
   // The initial server value seeds the form. Later query refreshes never overwrite edits.
   const values = draft ?? (settings.data ? toDraft(settings.data) : undefined);
   const expectedRevision = revision ?? settings.data?.revision;
@@ -112,9 +91,9 @@ export function CategoryAssistanceSettings() {
     setBusy(true);
     setMessage(undefined);
     try {
-      const result = await client.PUT("/api/category-assistance/settings", {
-        ...localErrorPolicy.request,
-        body: { ...values, expectedRevision },
+      const result = await saveSettings.mutateAsync({
+        ...values,
+        expectedRevision,
       });
       if (result.response.status === 409) {
         setConflict(true);
@@ -133,10 +112,10 @@ export function CategoryAssistanceSettings() {
           queryKey: queryKeys.categoryAssistanceStatus,
         }),
         cache.invalidateQueries({
-          queryKey: ["category-assistance", "suggestions"],
+          queryKey: queryKeys.categoryAssistanceSuggestionLists,
         }),
         cache.invalidateQueries({
-          queryKey: ["category-assistance", "settings"],
+          queryKey: queryKeys.categoryAssistanceSettings,
         }),
       ]);
     } catch (error) {

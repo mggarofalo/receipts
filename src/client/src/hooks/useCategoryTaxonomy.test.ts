@@ -1,8 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement, type ReactNode } from "react";
 import { renderHook, waitFor } from "@testing-library/react";
-import { createQueryWrapper } from "@/test/test-utils";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createQueryClient, createQueryWrapper } from "@/test/test-utils";
 import { client } from "@/lib/api-client";
-import { useCategoryTaxonomy } from "./useCategoryTaxonomy";
+import { queryKeys } from "@/lib/query-invalidation";
+import {
+  fetchCurrentTaxonomy,
+  useCategoryTaxonomy,
+  useRefetchCurrentTaxonomy,
+  useTaxonomyRevision,
+} from "./useCategoryTaxonomy";
 
 vi.mock("@/lib/api-client", () => ({ client: { GET: vi.fn() } }));
 
@@ -46,5 +54,81 @@ describe("useCategoryTaxonomy", () => {
       wrapper: createQueryWrapper(),
     });
     expect(client.GET).not.toHaveBeenCalled();
+  });
+});
+
+describe("fetchCurrentTaxonomy", () => {
+  it("rejects with the problem rather than resolving empty", async () => {
+    const error = { status: 503, detail: "Unavailable" };
+    vi.mocked(client.GET).mockResolvedValue({ error } as never);
+    await expect(fetchCurrentTaxonomy()).rejects.toBe(error);
+  });
+});
+
+describe("useTaxonomyRevision", () => {
+  it("reads a recorded revision under its own key", async () => {
+    const cache = createQueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: cache }, children);
+    const revision = { id: "old", nodes: [] };
+    vi.mocked(client.GET).mockResolvedValue({ data: revision } as never);
+    const { result } = renderHook(() => useTaxonomyRevision("old"), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(client.GET).toHaveBeenCalledWith(
+      "/api/taxonomy/revisions/{id}",
+      expect.objectContaining({ params: { path: { id: "old" } } }),
+    );
+    expect(cache.getQueryData(queryKeys.taxonomyRevision("old"))).toEqual(
+      revision,
+    );
+    expect(cache.getQueryData(queryKeys.taxonomyCurrent)).toBeUndefined();
+  });
+
+  it("reads the current revision when no revision is chosen", async () => {
+    vi.mocked(client.GET).mockResolvedValue({
+      data: { id: "now", nodes: [] },
+    } as never);
+    const { result } = renderHook(() => useTaxonomyRevision(null), {
+      wrapper: createQueryWrapper(),
+    });
+    await waitFor(() => expect(result.current.data?.id).toBe("now"));
+    expect(client.GET).toHaveBeenCalledWith(
+      "/api/taxonomy",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+});
+
+describe("useRefetchCurrentTaxonomy", () => {
+  it("bypasses fresh cached data and stores the latest revision", async () => {
+    const cache = createQueryClient();
+    cache.setQueryData(queryKeys.taxonomyCurrent, { id: "cached", nodes: [] });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: cache }, children);
+    vi.mocked(client.GET).mockResolvedValue({
+      data: { id: "latest", nodes: [] },
+    } as never);
+    const { result } = renderHook(() => useRefetchCurrentTaxonomy(), {
+      wrapper,
+    });
+    await expect(result.current()).resolves.toEqual({
+      id: "latest",
+      nodes: [],
+    });
+    expect(cache.getQueryData(queryKeys.taxonomyCurrent)).toEqual({
+      id: "latest",
+      nodes: [],
+    });
+  });
+
+  it("returns the same function across renders", () => {
+    const { result, rerender } = renderHook(() => useRefetchCurrentTaxonomy(), {
+      wrapper: createQueryWrapper(),
+    });
+    const first = result.current;
+    rerender();
+    expect(result.current).toBe(first);
   });
 });

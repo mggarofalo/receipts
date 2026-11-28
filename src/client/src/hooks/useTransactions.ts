@@ -94,12 +94,12 @@ export function useDeleteTransactions() {
     },
     onMutate: async (ids) => {
       await queryClient.cancelQueries({
-        queryKey: [...queryKeys.transactions],
+        queryKey: queryKeys.transactions,
       });
       const previous = queryClient.getQueriesData<{
         data: { id: string }[];
         total: number;
-      }>({ queryKey: [...queryKeys.transactions, "list"] });
+      }>({ queryKey: queryKeys.transactionLists });
       for (const [key] of previous) {
         queryClient.setQueryData(
           key,
@@ -147,14 +147,12 @@ export function useDeletedTransactions(
   sortDirection?: string | null,
 ) {
   const query = useQuery({
-    queryKey: [
-      ...queryKeys.transactions,
-      "deleted",
+    queryKey: queryKeys.deletedTransactions(
       offset,
       limit,
       sortBy,
       sortDirection,
-    ],
+    ),
     queryFn: async () => {
       const { data, error } = await client.GET("/api/transactions/deleted", {
         params: {

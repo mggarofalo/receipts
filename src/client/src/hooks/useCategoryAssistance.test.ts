@@ -1,11 +1,17 @@
 import { createElement, type ReactNode } from "react";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { components } from "@/generated/api";
 import { createQueryClient } from "@/test/test-utils";
 import { mockClient, resetMockClient } from "@/test/mock-api-client";
 import { queryKeys } from "@/lib/query-invalidation";
-import { useCategoryAssistanceStatus } from "./useCategoryAssistance";
+import {
+  useCategoryAssistanceStatus,
+  useCategoryAssistanceSuggestions,
+  useDecideSuggestion,
+  useHistoricalAssistanceRecovery,
+  useSaveCategoryAssistanceSettings,
+} from "./useCategoryAssistance";
 
 vi.mock("@/lib/api-client", () => ({ client: mockClient }));
 
@@ -70,5 +76,106 @@ describe("useCategoryAssistanceStatus", () => {
     expect(
       query?.observers.some((o) => o.options.refetchInterval === 15_000),
     ).toBe(true);
+  });
+});
+
+describe("useCategoryAssistanceSuggestions", () => {
+  it("caches each user's review page under its own key", async () => {
+    const page = { total: 0, items: [] };
+    mockClient.GET.mockResolvedValue({ data: page, error: undefined });
+    const { result } = renderHook(
+      () =>
+        useCategoryAssistanceSuggestions({
+          userId: "u1",
+          review: "later",
+          offset: 25,
+          enabled: true,
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mockClient.GET).toHaveBeenCalledWith(
+      "/api/category-assistance/suggestions",
+      expect.objectContaining({
+        params: { query: { offset: 25, limit: 25, review: "later" } },
+      }),
+    );
+    expect(
+      cache.getQueryData(
+        queryKeys.categoryAssistanceSuggestionList("u1", "later", 25),
+      ),
+    ).toEqual(page);
+  });
+});
+
+describe("status-branching writes", () => {
+  it("resolves a settings conflict with the raw response", async () => {
+    const conflict = {
+      data: undefined,
+      error: { status: 409 },
+      response: { status: 409 },
+    };
+    mockClient.PUT.mockResolvedValue(conflict);
+    const { result } = renderHook(() => useSaveCategoryAssistanceSettings(), {
+      wrapper,
+    });
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.mutateAsync({
+        enabled: false,
+        provider: null,
+        model: null,
+        dailyLimit: 10,
+        pendingLimit: 2,
+        autoApply: true,
+        expectedRevision: "rev",
+      });
+    });
+    expect(outcome).toBe(conflict);
+  });
+
+  it("sends a dismissal to the dismiss endpoint", async () => {
+    mockClient.POST.mockResolvedValue({
+      data: { affectedItemIds: [] },
+      error: undefined,
+      response: { status: 200 },
+    });
+    const { result } = renderHook(() => useDecideSuggestion("a1"), {
+      wrapper,
+    });
+    await act(async () => {
+      await result.current.mutateAsync({
+        kind: "dismiss",
+        body: { operationId: "op" },
+      });
+    });
+    expect(mockClient.POST).toHaveBeenCalledWith(
+      "/api/category-assistance/suggestions/{attemptId}/dismiss",
+      expect.objectContaining({
+        params: { path: { attemptId: "a1" } },
+        body: { operationId: "op" },
+      }),
+    );
+  });
+});
+
+describe("useHistoricalAssistanceRecovery", () => {
+  it("reconciles received progress and keeps the storage outcome", async () => {
+    const progress = { operationId: "op", state: "ready", groups: [] };
+    mockClient.GET.mockResolvedValue({ data: progress, error: undefined });
+    const reconcile = vi.fn().mockReturnValue("Storage failed");
+    const { result } = renderHook(
+      () => useHistoricalAssistanceRecovery("actor", "op", true, reconcile),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(reconcile).toHaveBeenCalledWith(progress);
+    expect(result.current.data).toEqual({
+      progress,
+      storageError: "Storage failed",
+    });
+    expect(
+      cache.getQueryData(queryKeys.historicalAssistanceRecovery("actor", "op")),
+    ).toEqual(result.current.data);
   });
 });

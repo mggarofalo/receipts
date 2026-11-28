@@ -18,14 +18,7 @@ export function usePurchaseSearch(
 ) {
   const search = q.trim();
   return useQuery({
-    queryKey: [
-      ...queryKeys.reports,
-      "purchase-search",
-      search,
-      offset,
-      limit,
-      options,
-    ],
+    queryKey: queryKeys.purchaseSearch(search, offset, limit, options),
     enabled:
       enabled &&
       ((search.length === 0 &&

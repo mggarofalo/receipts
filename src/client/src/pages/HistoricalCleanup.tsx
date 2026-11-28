@@ -1,11 +1,22 @@
 import { useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { client } from "@/lib/api-client";
+import { useQueryClient } from "@tanstack/react-query";
 import type { components } from "@/generated/api";
-import { localErrorPolicy } from "@/lib/request-error-policy";
+import { queryKeys } from "@/lib/query-invalidation";
 import { extractErrorMessage } from "@/lib/problem-details";
 import { useCategoryTaxonomy } from "@/hooks/useCategoryTaxonomy";
+import {
+  useApplyHistoricalOperation,
+  useCancelHistoricalOperation,
+  useHistoricalGroups,
+  useHistoricalOperation,
+  useHistoricalOperationItems,
+  useHistoricalOperations,
+  useHistoricalOperationSummary,
+  usePreviewHistoricalReclassification,
+  useSetHistoricalDisposition,
+  useUndoHistoricalOperation,
+} from "@/hooks/useHistoricalOperations";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { CategoryPathPicker } from "@/components/categories/CategoryPathPicker";
 import { HistoricalAssistance } from "@/components/categories/HistoricalAssistance";
@@ -52,117 +63,22 @@ export function HistoricalCleanup() {
   const dispositionIntents = useRef<Record<string, Disposition>>({});
   const undoIntents = useRef<Record<string, S["HistoricalUndoBody"]>>({});
   const taxonomy = useCategoryTaxonomy();
-  const groups = useQuery({
-    ...localErrorPolicy.query,
-    queryKey: [
-      "historical-groups",
-      offset,
-      queryText,
-      stateFilter,
-      dispositionFilter,
-      sort,
-    ],
-    queryFn: async ({ signal }) => {
-      const { data, error: requestError } = await client.GET(
-        "/api/historical-reclassifications/groups",
-        {
-          ...localErrorPolicy.request,
-          signal,
-          params: {
-            query: {
-              offset,
-              limit: 25,
-              q: queryText || undefined,
-              conflictsOnly: stateFilter === "Conflict" || undefined,
-              migratedBroadOnly: stateFilter === "Broad" || undefined,
-              unresolvedOnly: stateFilter === "Unresolved" || undefined,
-              unassignedOnly: stateFilter === "Unassigned" || undefined,
-              dispositionFilter,
-              sort,
-              impactCurrency: "USD",
-            },
-          },
-        },
-      );
-      if (requestError) throw requestError;
-      if (!data) throw new Error("Groups unavailable");
-      return data;
-    },
+  const groups = useHistoricalGroups({
+    offset,
+    q: queryText,
+    state: stateFilter,
+    disposition: dispositionFilter,
+    sort,
   });
-  const operations = useQuery({
-    ...localErrorPolicy.query,
-    queryKey: ["historical-operations"],
-    queryFn: async ({ signal }) => {
-      const { data, error: requestError } = await client.GET(
-        "/api/historical-reclassifications",
-        {
-          ...localErrorPolicy.request,
-          signal,
-          params: { query: { offset: 0, limit: 20 } },
-        },
-      );
-      if (requestError) throw requestError;
-      if (!data) throw new Error("Operations unavailable");
-      return data;
-    },
-  });
-  const operation = useQuery({
-    ...localErrorPolicy.query,
-    queryKey: ["historical-operation", operationId],
-    enabled: !!operationId,
-    queryFn: async ({ signal }) => {
-      const { data, error: requestError } = await client.GET(
-        "/api/historical-reclassifications/{id}",
-        {
-          ...localErrorPolicy.request,
-          signal,
-          params: { path: { id: operationId! } },
-        },
-      );
-      if (requestError) throw requestError;
-      if (!data) throw new Error("Operation unavailable");
-      return data;
-    },
-  });
-  const summary = useQuery({
-    ...localErrorPolicy.query,
-    queryKey: ["historical-operation-summary", operationId],
-    enabled: !!operationId,
-    queryFn: async ({ signal }) => {
-      const { data, error: requestError } = await client.GET(
-        "/api/historical-reclassifications/{id}/summary",
-        {
-          ...localErrorPolicy.request,
-          signal,
-          params: { path: { id: operationId! } },
-        },
-      );
-      if (requestError) throw requestError;
-      if (!data) throw new Error("Captured choices unavailable");
-      return data;
-    },
-  });
-  const items = useQuery({
-    ...localErrorPolicy.query,
-    queryKey: ["historical-operation-items", operationId, itemOffset],
-    enabled: !!operationId,
-    queryFn: async ({ signal }) => {
-      const { data, error: requestError } = await client.GET(
-        "/api/historical-reclassifications/{id}/items",
-        {
-          ...localErrorPolicy.request,
-          signal,
-          params: {
-            path: { id: operationId! },
-            query: { offset: itemOffset, limit: 100 },
-          },
-        },
-      );
-      if (requestError) throw requestError;
-      if (!data) throw new Error("Items unavailable");
-      return data;
-    },
-  });
+  const operations = useHistoricalOperations();
+  const operation = useHistoricalOperation(operationId);
+  const summary = useHistoricalOperationSummary(operationId);
+  const items = useHistoricalOperationItems(operationId, itemOffset);
+  const setGroupDisposition = useSetHistoricalDisposition();
+  const previewReclassification = usePreviewHistoricalReclassification();
+  const applyOperation = useApplyHistoricalOperation();
+  const cancelOperation = useCancelHistoricalOperation();
+  const undoOperation = useUndoHistoricalOperation();
   const visible = groups.data?.items ?? [];
   const selectedRows = visible.filter((row) => selected[groupId(row.group)]);
   const selectedVisible = visible.filter((row) => selected[groupId(row.group)]);
@@ -216,14 +132,7 @@ export function HistoricalCleanup() {
     setBusy(key);
     setError("");
     try {
-      const { data, error: requestError } = await client.PUT(
-        "/api/historical-reclassifications/groups/disposition",
-        {
-          ...localErrorPolicy.request,
-          body: intent,
-        },
-      );
-      if (requestError) throw requestError;
+      const data = await setGroupDisposition.mutateAsync(intent);
       if (!data) throw new Error("Disposition unavailable");
       delete dispositionIntents.current[key];
       setSelected((current) => {
@@ -256,18 +165,11 @@ export function HistoricalCleanup() {
     setBusy("preview");
     setError("");
     try {
-      const { data, error: requestError } = await client.POST(
-        "/api/historical-reclassifications",
-        {
-          ...localErrorPolicy.request,
-          body: intent,
-        },
-      );
-      if (requestError) throw requestError;
+      const data = await previewReclassification.mutateAsync(intent);
       if (!data) throw new Error("Preview unavailable");
       setPreviewIntent(undefined);
       chooseOperation(intent.operationId);
-      await cache.invalidateQueries({ queryKey: ["historical-operations"] });
+      await cache.invalidateQueries({ queryKey: queryKeys.historicalOperations });
     } catch (cause) {
       setError(message(cause));
     } finally {
@@ -280,28 +182,10 @@ export function HistoricalCleanup() {
     setError("");
     try {
       let progress: Progress | undefined;
-      let requestError: unknown;
       if (action === "apply") {
-        const result = await client.POST(
-          "/api/historical-reclassifications/{id}/apply",
-          {
-            ...localErrorPolicy.request,
-            params: { path: { id: operationId } },
-            body: { limit: 100 },
-          },
-        );
-        progress = result.data;
-        requestError = result.error;
+        progress = await applyOperation.mutateAsync(operationId);
       } else if (action === "cancel") {
-        const result = await client.POST(
-          "/api/historical-reclassifications/{id}/cancel",
-          {
-            ...localErrorPolicy.request,
-            params: { path: { id: operationId } },
-          },
-        );
-        progress = result.data;
-        requestError = result.error;
+        progress = await cancelOperation.mutateAsync(operationId);
       } else {
         if (!revision || !undoReason.trim()) return;
         const intent = undoIntents.current[operationId] ?? {
@@ -310,24 +194,17 @@ export function HistoricalCleanup() {
           limit: 100,
         };
         undoIntents.current[operationId] = intent;
-        const result = await client.POST(
-          "/api/historical-reclassifications/{id}/undo",
-          {
-            ...localErrorPolicy.request,
-            params: { path: { id: operationId } },
-            body: intent,
-          },
-        );
-        progress = result.data;
-        requestError = result.error;
+        progress = await undoOperation.mutateAsync({
+          id: operationId,
+          body: intent,
+        });
       }
-      if (requestError) throw requestError;
       if (!progress) throw new Error("Progress unavailable");
-      cache.setQueryData(["historical-operation", operationId], progress);
+      cache.setQueryData(queryKeys.historicalOperation(operationId), progress);
       await Promise.all([
-        cache.invalidateQueries({ queryKey: ["historical-operations"] }),
+        cache.invalidateQueries({ queryKey: queryKeys.historicalOperations }),
         cache.invalidateQueries({
-          queryKey: ["historical-operation-items", operationId],
+          queryKey: queryKeys.historicalOperationItems(operationId),
         }),
       ]);
     } catch (cause) {

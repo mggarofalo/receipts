@@ -11,7 +11,7 @@ export type MappingChange =
 
 export function useCategoryMapping(source: MappingSource) {
   const cache = useQueryClient();
-  const queryKey = ["category-mapping", source];
+  const queryKey = queryKeys.categoryMapping(source);
   const inspection = useQuery({
     ...localErrorPolicy.query,
     queryKey,

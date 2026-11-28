@@ -9,7 +9,7 @@ import { toast } from "sonner";
 
 export function useDeletedSubcategories() {
   const query = useQuery({
-    queryKey: [...queryKeys.subcategories, "deleted", "all"],
+    queryKey: queryKeys.deletedSubcategories,
     queryFn: async ({ signal }) => {
       const { items } = await fetchAllOffsetPages(
         async ({ offset, limit, signal }) => {

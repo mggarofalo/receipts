@@ -46,7 +46,7 @@ export function useChatGptSignIn() {
   const refresh = useCallback(() => {
     void cache.invalidateQueries({ queryKey: queryKeys.normalizationAi });
     void cache.invalidateQueries({
-      queryKey: ["normalization-catalog", "inbox", "preferences"],
+      queryKey: queryKeys.normalizationInboxPreferences,
     });
   }, [cache]);
 

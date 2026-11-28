@@ -3,12 +3,8 @@ import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { localErrorPolicy } from "@/lib/request-error-policy";
+import { queryKeys } from "@/lib/query-invalidation";
 
-// Receipt and catalog committed-change invalidation already owns this root.
-export const normalizationInboxKey = [
-  "normalization-catalog",
-  "inbox",
-] as const;
 export type InboxPreferences =
   components["schemas"]["NormalizationAssistancePreferencesResponse"];
 export function useNormalizationInbox(
@@ -18,7 +14,7 @@ export function useNormalizationInbox(
 ) {
   return useQuery({
     ...localErrorPolicy.query,
-    queryKey: [...normalizationInboxKey, "sources", q, offset, limit],
+    queryKey: queryKeys.normalizationInboxSources(q, offset, limit),
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
         "/api/normalization-inbox",
@@ -37,7 +33,7 @@ export function useNormalizationInbox(
 export function useNormalizationInboxPreferences() {
   return useQuery({
     ...localErrorPolicy.query,
-    queryKey: [...normalizationInboxKey, "preferences"],
+    queryKey: queryKeys.normalizationInboxPreferences,
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
         "/api/normalization-inbox/preferences",
@@ -51,7 +47,7 @@ export function useNormalizationInboxPreferences() {
 export function useNormalizationInboxActions() {
   const cache = useQueryClient();
   const invalidate = () =>
-    cache.invalidateQueries({ queryKey: normalizationInboxKey });
+    cache.invalidateQueries({ queryKey: queryKeys.normalizationInbox });
   const savePreferences = useSessionMutation({
     ...localErrorPolicy.mutation,
     mutationFn: async (

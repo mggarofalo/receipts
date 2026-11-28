@@ -40,18 +40,7 @@ export function useReceipts(
   // value the report grouped on, whitespace included.
   const exactLocation = location || undefined;
   const query = useQuery({
-    queryKey: [
-      ...queryKeys.receipts,
-      "list",
-      offset,
-      limit,
-      sortBy,
-      sortDirection,
-      accountId,
-      cardId,
-      trimmedQ,
-      exactLocation,
-    ],
+    queryKey: queryKeys.receiptList(offset, limit, sortBy, sortDirection, accountId, cardId, trimmedQ, exactLocation),
     enabled,
     queryFn: async () => {
       const { data, error } = await client.GET("/api/receipts", {
@@ -79,7 +68,7 @@ export function useReceipts(
 export function useReceipt(id: string | null, options: { enabled?: boolean } = {}) {
   return useQuery({
     ...localErrorPolicy.query,
-    queryKey: [...queryKeys.receipts, id],
+    queryKey: queryKeys.receipt(id),
     enabled: !!id && (options.enabled ?? true),
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/receipts/{id}", {
@@ -148,8 +137,8 @@ export function useDeleteReceipts() {
       if (error) throw error;
     },
     onMutate: async (ids) => {
-      await queryClient.cancelQueries({ queryKey: [...queryKeys.receipts] });
-      const previous = queryClient.getQueriesData<{ data: { id: string }[]; total: number }>({ queryKey: [...queryKeys.receipts, "list"] });
+      await queryClient.cancelQueries({ queryKey: queryKeys.receipts });
+      const previous = queryClient.getQueriesData<{ data: { id: string }[]; total: number }>({ queryKey: queryKeys.receiptLists });
       for (const [key] of previous) {
         queryClient.setQueryData(key, (old: { data: { id: string }[]; total: number; offset: number; limit: number } | undefined) => {
           if (!old?.data) return old;
@@ -176,7 +165,7 @@ export function useDeleteReceipts() {
 
 export function useDeletedReceipts(offset = 0, limit = 50, sortBy?: string | null, sortDirection?: string | null) {
   const query = useQuery({
-    queryKey: [...queryKeys.receipts, "deleted", offset, limit, sortBy, sortDirection],
+    queryKey: queryKeys.deletedReceipts(offset, limit, sortBy, sortDirection),
     queryFn: async () => {
       const { data, error } = await client.GET("/api/receipts/deleted", {
         params: { query: { offset, limit, sortBy: sortBy ?? undefined, sortDirection: (sortDirection ?? undefined) as "asc" | "desc" | undefined } },
@@ -208,7 +197,7 @@ export function useCreateCompleteReceipt() {
 export function useLocationSuggestions(query: string) {
   return useQuery({
     ...localErrorPolicy.query,
-    queryKey: [...queryKeys.receipts, "locations", query],
+    queryKey: queryKeys.receiptLocations(query),
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/receipts/locations", {
         ...localErrorPolicy.request,

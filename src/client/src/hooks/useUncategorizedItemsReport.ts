@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { client } from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-invalidation";
 
 export interface UncategorizedItemsParams {
   sortBy?: "description" | "total" | "itemCode";
@@ -35,15 +36,7 @@ export function useUncategorizedItemsReport(
   params: UncategorizedItemsParams = {},
 ) {
   return useQuery({
-    queryKey: [
-      "reports",
-      "uncategorized-items",
-      params.sortBy,
-      params.sortDirection,
-      params.page,
-      params.pageSize,
-      params.suggestion,
-    ],
+    queryKey: queryKeys.uncategorizedItemsReport(params),
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) => fetchUncategorizedItemsReportPage(params, signal),
   });

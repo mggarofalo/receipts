@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { client, attemptTokenRefresh } from "@/lib/api-client";
 import { toast } from "sonner";
+import { queryKeys } from "@/lib/query-invalidation";
 
 export function useUsers(
   offset = 0,
@@ -14,7 +15,7 @@ export function useUsers(
 ) {
   const { enabled = true } = options;
   const query = useQuery({
-    queryKey: ["users", "list", offset, limit, sortBy, sortDirection],
+    queryKey: queryKeys.userList(offset, limit, sortBy, sortDirection),
     enabled,
     queryFn: async () => {
       const { data, error } = await client.GET("/api/users", {
@@ -60,7 +61,7 @@ export function useCreateUser() {
       return data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["users"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.users });
       toast.success("User created");
     },
   });
@@ -90,7 +91,7 @@ export function useUpdateUser(currentUserId?: string) {
       return userId;
     },
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["users"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.users });
       toast.success("User updated");
       if (currentUserId && variables.userId === currentUserId) {
         attemptTokenRefresh();
@@ -109,7 +110,7 @@ export function useDeleteUser() {
       if (error) throw error;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["users"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.users });
       toast.success("User deactivated");
     },
   });
@@ -135,7 +136,7 @@ export function useResetUserPassword() {
       if (error) throw error;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["users"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.users });
       toast.success("Password reset successfully");
     },
   });

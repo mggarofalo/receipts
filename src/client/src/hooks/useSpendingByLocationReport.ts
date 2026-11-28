@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { client } from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-invalidation";
 
 export interface SpendingByLocationParams {
   startDate?: string;
@@ -36,16 +37,7 @@ export function useSpendingByLocationReport(
   params: SpendingByLocationParams = {},
 ) {
   return useQuery({
-    queryKey: [
-      "reports",
-      "spending-by-location",
-      params.startDate,
-      params.endDate,
-      params.sortBy,
-      params.sortDirection,
-      params.page,
-      params.pageSize,
-    ],
+    queryKey: queryKeys.spendingByLocationReport(params),
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) => fetchSpendingByLocationReportPage(params, signal),
   });

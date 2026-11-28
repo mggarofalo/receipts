@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { client } from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-invalidation";
 
 export interface OutOfBalanceParams {
   sortBy?: "date" | "difference";
@@ -30,14 +31,7 @@ export async function fetchOutOfBalanceReportPage(
 
 export function useOutOfBalanceReport(params: OutOfBalanceParams = {}) {
   return useQuery({
-    queryKey: [
-      "reports",
-      "out-of-balance",
-      params.sortBy,
-      params.sortDirection,
-      params.page,
-      params.pageSize,
-    ],
+    queryKey: queryKeys.outOfBalanceReport(params),
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) => fetchOutOfBalanceReportPage(params, signal),
   });
