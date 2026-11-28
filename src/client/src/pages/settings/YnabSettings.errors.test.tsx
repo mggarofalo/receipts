@@ -11,7 +11,7 @@ import { RootLayout } from "@/components/RootLayout";
 import { createAppQueryClient } from "@/lib/query-client";
 import { clearTokens, setTokens } from "@/lib/auth";
 import { clearServerErrorPageFlag } from "@/lib/server-error-bus";
-import YnabSettings from "./YnabSettings";
+import { YnabSettings } from "./YnabSettings";
 import "@/test/setup-combobox-polyfills";
 
 let failed = false;

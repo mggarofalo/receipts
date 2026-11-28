@@ -4,7 +4,7 @@ import { useStableQuery } from "@/hooks/useStableQuery";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { localErrorPolicy, toastErrorPolicy } from "@/lib/request-error-policy";
 import { invalidateDomainChange, queryKeys } from "@/lib/query-invalidation";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { toast } from "sonner";
 

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { format } from "date-fns";
 import { renderWithQueryClient } from "@/test/test-utils";
-import OutOfBalance from "./OutOfBalance";
+import { OutOfBalance } from "./OutOfBalance";
 
 const mockNavigate = vi.fn();
 vi.mock("react-router", async () => {
@@ -10,12 +10,14 @@ vi.mock("react-router", async () => {
   return { ...actual, useNavigate: () => mockNavigate };
 });
 
-vi.mock("@/hooks/useOutOfBalanceReport", () => ({
+// Keep the real page fetcher so CSV export exercises the shared request.
+vi.mock("@/hooks/useOutOfBalanceReport", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useOutOfBalanceReport")>()),
   useOutOfBalanceReport: vi.fn(),
 }));
 
 vi.mock("@/lib/api-client", () => ({
-  default: { GET: vi.fn() },
+  client: { GET: vi.fn() },
 }));
 
 vi.mock("@/lib/export-csv", async (importOriginal) => {
@@ -24,7 +26,7 @@ vi.mock("@/lib/export-csv", async (importOriginal) => {
 });
 
 import { useOutOfBalanceReport } from "@/hooks/useOutOfBalanceReport";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { downloadCsv } from "@/lib/export-csv";
 const mockHook = vi.mocked(useOutOfBalanceReport);
 const mockClient = vi.mocked(client);

@@ -3,7 +3,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient, renderWithProviders } from "@/test/test-utils";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import {
   normalizationSourceKey,
   type ReceiptNormalizationChoice,
@@ -11,7 +11,7 @@ import {
 import { ReceiptNormalizationField } from "./ReceiptNormalizationField";
 
 vi.mock("@/lib/api-client", () => ({
-  default: { POST: vi.fn(), GET: vi.fn() },
+  client: { POST: vi.fn(), GET: vi.fn() },
 }));
 const source = {
   location: "Market A",

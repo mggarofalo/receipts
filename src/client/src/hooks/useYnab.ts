@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { localErrorPolicy, toastErrorPolicy } from "@/lib/request-error-policy";
 import { assertSessionCurrent, getSessionVersion } from "@/lib/auth";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { fetchAllOffsetPages } from "@/lib/fetch-all-offset-pages";
 import type { components } from "@/generated/api";
 import { toast } from "sonner";

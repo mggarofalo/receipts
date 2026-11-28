@@ -14,69 +14,69 @@ beforeEach(() => {
 });
 
 vi.mock("@/pages/PurchaseSearch", () => ({
-  default: () => <div data-testid="page-purchase-search">Purchase history</div>,
+  PurchaseSearch: () => <div data-testid="page-purchase-search">Purchase history</div>,
 }));
 // Mock all page components to simple stubs
 vi.mock("@/pages/Dashboard", () => ({
-  default: () => <div data-testid="page-dashboard">Dashboard Page</div>,
+  Dashboard: () => <div data-testid="page-dashboard">Dashboard Page</div>,
 }));
 vi.mock("@/pages/Login", () => ({
-  default: () => <div data-testid="page-login">Login Page</div>,
+  Login: () => <div data-testid="page-login">Login Page</div>,
 }));
 vi.mock("@/pages/ChangePassword", () => ({
-  default: () => <div data-testid="page-change-password">Change Password</div>,
+  ChangePassword: () => <div data-testid="page-change-password">Change Password</div>,
 }));
 vi.mock("@/pages/Cards", () => ({
-  default: () => <div data-testid="page-cards">Cards Page</div>,
+  Cards: () => <div data-testid="page-cards">Cards Page</div>,
 }));
 vi.mock("@/pages/Taxonomy", () => ({
-  default: () => <div data-testid="page-categories">Categories</div>,
+  Taxonomy: () => <div data-testid="page-categories">Categories</div>,
 }));
 vi.mock("@/pages/Receipts", () => ({
-  default: () => <div data-testid="page-receipts">Receipts</div>,
+  Receipts: () => <div data-testid="page-receipts">Receipts</div>,
 }));
 vi.mock("@/pages/ReceiptDetail", () => ({
-  default: () => <div data-testid="page-receipt-detail">ReceiptDetail</div>,
+  ReceiptDetail: () => <div data-testid="page-receipt-detail">ReceiptDetail</div>,
 }));
 vi.mock("@/pages/ApiKeys", () => ({
-  default: () => <div data-testid="page-api-keys">ApiKeys</div>,
+  ApiKeys: () => <div data-testid="page-api-keys">ApiKeys</div>,
 }));
 vi.mock("@/pages/AdminUsers", () => ({
-  default: () => <div data-testid="page-admin-users">AdminUsers</div>,
+  AdminUsers: () => <div data-testid="page-admin-users">AdminUsers</div>,
 }));
 vi.mock("@/pages/AuditLog", () => ({
-  default: () => <div data-testid="page-audit-log">AuditLog</div>,
+  AuditLog: () => <div data-testid="page-audit-log">AuditLog</div>,
 }));
 vi.mock("@/pages/SecurityLog", () => ({
-  default: () => <div data-testid="page-security-log">SecurityLog</div>,
+  SecurityLog: () => <div data-testid="page-security-log">SecurityLog</div>,
 }));
 vi.mock("@/pages/RecycleBin", () => ({
-  default: () => <div data-testid="page-recycle-bin">RecycleBin</div>,
+  RecycleBin: () => <div data-testid="page-recycle-bin">RecycleBin</div>,
 }));
 vi.mock("@/pages/Reports", () => ({
-  default: () => <div data-testid="page-reports">Reports</div>,
+  Reports: () => <div data-testid="page-reports">Reports</div>,
 }));
 vi.mock("@/pages/new-receipt/NewReceiptPage", () => ({
-  default: () => <div data-testid="page-new-receipt">NewReceipt</div>,
+  NewReceiptPage: () => <div data-testid="page-new-receipt">NewReceipt</div>,
 }));
 vi.mock("@/pages/settings/YnabSettings", () => ({
-  default: () => <div data-testid="page-ynab-settings">YnabSettings</div>,
+  YnabSettings: () => <div data-testid="page-ynab-settings">YnabSettings</div>,
 }));
 vi.mock("@/pages/RestructureCategories", () => ({
-  default: () => (
+  RestructureCategories: () => (
     <div data-testid="page-restructure">RestructureCategories</div>
   ),
 }));
 vi.mock("@/pages/HistoricalCleanup", () => ({
-  default: () => (
+  HistoricalCleanup: () => (
     <div data-testid="page-historical-cleanup">HistoricalCleanup</div>
   ),
 }));
 vi.mock("@/pages/BackupRestore", () => ({
-  default: () => <div data-testid="page-backup-restore">BackupRestore</div>,
+  BackupRestore: () => <div data-testid="page-backup-restore">BackupRestore</div>,
 }));
 vi.mock("@/pages/NotFound", () => ({
-  default: () => <div data-testid="page-not-found">Not Found</div>,
+  NotFound: () => <div data-testid="page-not-found">Not Found</div>,
 }));
 
 // Mock layout/route wrappers to pass through children via Outlet

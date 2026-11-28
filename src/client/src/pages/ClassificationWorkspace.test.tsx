@@ -1,10 +1,10 @@
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithQueryClient } from "@/test/test-utils";
-import mockClient, { resetMockClient } from "@/test/mock-api-client";
-import ClassificationWorkspace from "./ClassificationWorkspace";
+import { mockClient, resetMockClient } from "@/test/mock-api-client";
+import { ClassificationWorkspace } from "./ClassificationWorkspace";
 
-vi.mock("@/lib/api-client", () => ({ default: mockClient }));
+vi.mock("@/lib/api-client", () => ({ client: mockClient }));
 const permissions = vi.hoisted(() => ({ admin: true }));
 vi.mock("@/hooks/usePermission", () => ({
   usePermission: () => ({ isAdmin: () => permissions.admin }),

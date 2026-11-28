@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createQueryWrapper } from "@/test/test-utils";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { extractErrorMessage } from "@/lib/problem-details";
 import {
   useAiActions,
@@ -10,7 +10,7 @@ import {
 } from "./useNormalizationAi";
 
 vi.mock("@/lib/api-client", () => ({
-  default: { GET: vi.fn(), POST: vi.fn() },
+  client: { GET: vi.fn(), POST: vi.fn() },
 }));
 const api = vi.mocked(client);
 const id = "10000000-0000-0000-0000-000000000001";

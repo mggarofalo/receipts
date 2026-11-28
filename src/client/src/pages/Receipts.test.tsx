@@ -6,7 +6,7 @@ import {
   mockReceiptListItemResponse,
   mockReceiptResponse,
 } from "@/test/mock-api";
-import Receipts from "./Receipts";
+import { Receipts } from "./Receipts";
 
 vi.mock("@/hooks/usePageTitle", () => ({
   usePageTitle: vi.fn(),

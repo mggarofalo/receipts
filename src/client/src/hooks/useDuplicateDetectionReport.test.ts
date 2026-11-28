@@ -3,12 +3,12 @@ import { createQueryWrapper } from "@/test/test-utils";
 import { useDuplicateDetectionReport } from "./useDuplicateDetectionReport";
 
 vi.mock("@/lib/api-client", () => ({
-  default: {
+  client: {
     GET: vi.fn(),
   },
 }));
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 const mockClient = vi.mocked(client);
 
 const emptyReport = {

@@ -5,35 +5,35 @@ import { AdminRoute } from "@/components/AdminRoute";
 import { Layout } from "@/components/Layout";
 import { PublicLayout } from "@/components/PublicLayout";
 import { RootLayout } from "@/components/RootLayout";
-import Dashboard from "@/pages/Dashboard";
-import Login from "@/pages/Login";
-import ChangePassword from "@/pages/ChangePassword";
-import ApiKeys from "@/pages/ApiKeys";
-import Accounts from "@/pages/Accounts";
-import Cards from "@/pages/Cards";
-import Taxonomy from "@/pages/Taxonomy";
-import HistoricalCleanup from "@/pages/HistoricalCleanup";
-import ClassificationWorkspace from "@/pages/ClassificationWorkspace";
-import CategoryAssistanceSettings from "@/pages/settings/CategoryAssistanceSettings";
-import RestructureCategories from "@/pages/RestructureCategories";
-import Receipts from "@/pages/Receipts";
-import Reports from "@/pages/Reports";
-import PurchaseSearch from "@/pages/PurchaseSearch";
-import ReceiptDetail from "@/pages/ReceiptDetail";
-import AdminUsers from "@/pages/AdminUsers";
-import AuditLog from "@/pages/AuditLog";
-import SecurityLog from "@/pages/SecurityLog";
-import RecycleBin from "@/pages/RecycleBin";
-import BackupRestore from "@/pages/BackupRestore";
-import NormalizedDescriptions from "@/pages/NormalizedDescriptions";
-import NewReceipt from "@/pages/new-receipt/NewReceiptPage";
-import YnabSettings from "@/pages/settings/YnabSettings";
-import EnvelopeSettings from "@/pages/settings/EnvelopeSettings";
-import Ynab from "@/pages/Ynab";
-import Settings from "@/pages/Settings";
-import NotFound from "@/pages/NotFound";
-import ServerError from "@/pages/ServerError";
-import Unauthorized from "@/pages/Unauthorized";
+import { Dashboard } from "@/pages/Dashboard";
+import { Login } from "@/pages/Login";
+import { ChangePassword } from "@/pages/ChangePassword";
+import { ApiKeys } from "@/pages/ApiKeys";
+import { Accounts } from "@/pages/Accounts";
+import { Cards } from "@/pages/Cards";
+import { Taxonomy } from "@/pages/Taxonomy";
+import { HistoricalCleanup } from "@/pages/HistoricalCleanup";
+import { ClassificationWorkspace } from "@/pages/ClassificationWorkspace";
+import { CategoryAssistanceSettings } from "@/pages/settings/CategoryAssistanceSettings";
+import { RestructureCategories } from "@/pages/RestructureCategories";
+import { Receipts } from "@/pages/Receipts";
+import { Reports } from "@/pages/Reports";
+import { PurchaseSearch } from "@/pages/PurchaseSearch";
+import { ReceiptDetail } from "@/pages/ReceiptDetail";
+import { AdminUsers } from "@/pages/AdminUsers";
+import { AuditLog } from "@/pages/AuditLog";
+import { SecurityLog } from "@/pages/SecurityLog";
+import { RecycleBin } from "@/pages/RecycleBin";
+import { BackupRestore } from "@/pages/BackupRestore";
+import { NormalizedDescriptions } from "@/pages/NormalizedDescriptions";
+import { NewReceiptPage } from "@/pages/new-receipt/NewReceiptPage";
+import { YnabSettings } from "@/pages/settings/YnabSettings";
+import { EnvelopeSettings } from "@/pages/settings/EnvelopeSettings";
+import { Ynab } from "@/pages/Ynab";
+import { Settings } from "@/pages/Settings";
+import { NotFound } from "@/pages/NotFound";
+import { ServerError } from "@/pages/ServerError";
+import { Unauthorized } from "@/pages/Unauthorized";
 
 export const routeConfig = [
   {
@@ -85,7 +85,7 @@ export const routeConfig = [
           },
           { path: "/subcategories", element: <CategoryRedirect /> },
           { path: "/receipts", element: <Receipts /> },
-          { path: "/receipts/new", element: <NewReceipt /> },
+          { path: "/receipts/new", element: <NewReceiptPage /> },
           {
             path: "/item-templates",
             element: <Navigate to="/receipts" replace />,

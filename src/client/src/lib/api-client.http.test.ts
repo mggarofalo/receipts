@@ -30,7 +30,7 @@ let refreshStatus: number;
 let disconnectRefresh: boolean;
 let finalStatus: number;
 let finalBody: unknown;
-let client: typeof import("./api-client").default;
+let client: typeof import("./api-client").client;
 let auth: typeof import("./auth");
 let errorBus: typeof import("./server-error-bus");
 let cleanupListeners: Array<() => void>;
@@ -116,7 +116,7 @@ beforeEach(async () => {
   if (!address || typeof address === "string")
     throw new Error("Expected TCP listener");
   vi.stubEnv("VITE_API_URL", `http://127.0.0.1:${address.port}`);
-  ({ default: client } = await import("./api-client"));
+  ({ client } = await import("./api-client"));
   auth = await import("./auth");
   errorBus = await import("./server-error-bus");
   auth.setTokens("expired-access", "valid-refresh");

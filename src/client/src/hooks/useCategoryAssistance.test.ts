@@ -3,11 +3,11 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { components } from "@/generated/api";
 import { createQueryClient } from "@/test/test-utils";
-import mockClient, { resetMockClient } from "@/test/mock-api-client";
+import { mockClient, resetMockClient } from "@/test/mock-api-client";
 import { queryKeys } from "@/lib/query-invalidation";
 import { useCategoryAssistanceStatus } from "./useCategoryAssistance";
 
-vi.mock("@/lib/api-client", () => ({ default: mockClient }));
+vi.mock("@/lib/api-client", () => ({ client: mockClient }));
 
 type Status = components["schemas"]["CategoryAssistanceStatusResponse"];
 

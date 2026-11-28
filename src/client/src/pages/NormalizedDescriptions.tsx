@@ -11,7 +11,7 @@ import { CatalogTab } from "./normalized-descriptions/CatalogTab";
 
 type TabKey = "review" | "registry" | "maintenance" | "chatgpt" | "catalog";
 
-export default function NormalizedDescriptions() {
+export function NormalizedDescriptions() {
   usePageTitle("Normalized Descriptions");
   const { isAdmin } = usePermission();
   const [params, setParams] = useSearchParams();

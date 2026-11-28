@@ -64,7 +64,7 @@ function parseCategoryTrendsParams(
   };
 }
 
-export default function CategoryTrends() {
+export function CategoryTrends() {
   const [urlParams, updateParams] = useReportSearchParams(
     parseCategoryTrendsParams,
   );

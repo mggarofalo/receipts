@@ -1,10 +1,10 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { createQueryWrapper } from "@/test/test-utils";
 import { CatalogLabelReview } from "./CatalogLabelReview";
 
-vi.mock("@/lib/api-client", () => ({ default: { POST: vi.fn() } }));
+vi.mock("@/lib/api-client", () => ({ client: { POST: vi.fn() } }));
 const api = vi.mocked(client);
 const targetId = "10000000-0000-0000-0000-000000000001";
 const targetRevision = "20000000-0000-0000-0000-000000000001";

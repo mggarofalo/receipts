@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { localErrorPolicy } from "@/lib/request-error-policy";
 import { queryKeys } from "@/lib/query-invalidation";
 

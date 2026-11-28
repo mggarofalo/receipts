@@ -33,7 +33,7 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
-function BackupRestore() {
+export function BackupRestore() {
   usePageTitle("Backup & Restore");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -205,5 +205,3 @@ function BackupRestore() {
     </>
   );
 }
-
-export default BackupRestore;

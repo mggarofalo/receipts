@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { infiniteQueryOptions, useInfiniteQuery } from "@tanstack/react-query";
 import { defaultFilter } from "cmdk";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { localErrorPolicy } from "@/lib/request-error-policy";
 import { queryKeys } from "@/lib/query-invalidation";
 import { receiptToOption } from "@/lib/combobox-options";

@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { localErrorPolicy } from "@/lib/request-error-policy";
 import { extractErrorMessage } from "@/lib/problem-details";
@@ -27,7 +27,7 @@ const groupId = (group: S["HistoricalGroupKey"]) => JSON.stringify(group);
 const message = (error: unknown) =>
   extractErrorMessage(error) ?? "Request failed. Try again.";
 
-export default function HistoricalCleanup() {
+export function HistoricalCleanup() {
   usePageTitle("Clean up history");
   const cache = useQueryClient();
   const [params, setParams] = useSearchParams();
@@ -84,8 +84,8 @@ export default function HistoricalCleanup() {
           },
         },
       );
-      if (requestError || !data)
-        throw requestError ?? new Error("Groups unavailable");
+      if (requestError) throw requestError;
+      if (!data) throw new Error("Groups unavailable");
       return data;
     },
   });
@@ -101,8 +101,8 @@ export default function HistoricalCleanup() {
           params: { query: { offset: 0, limit: 20 } },
         },
       );
-      if (requestError || !data)
-        throw requestError ?? new Error("Operations unavailable");
+      if (requestError) throw requestError;
+      if (!data) throw new Error("Operations unavailable");
       return data;
     },
   });
@@ -119,8 +119,8 @@ export default function HistoricalCleanup() {
           params: { path: { id: operationId! } },
         },
       );
-      if (requestError || !data)
-        throw requestError ?? new Error("Operation unavailable");
+      if (requestError) throw requestError;
+      if (!data) throw new Error("Operation unavailable");
       return data;
     },
   });
@@ -137,8 +137,8 @@ export default function HistoricalCleanup() {
           params: { path: { id: operationId! } },
         },
       );
-      if (requestError || !data)
-        throw requestError ?? new Error("Captured choices unavailable");
+      if (requestError) throw requestError;
+      if (!data) throw new Error("Captured choices unavailable");
       return data;
     },
   });
@@ -158,8 +158,8 @@ export default function HistoricalCleanup() {
           },
         },
       );
-      if (requestError || !data)
-        throw requestError ?? new Error("Items unavailable");
+      if (requestError) throw requestError;
+      if (!data) throw new Error("Items unavailable");
       return data;
     },
   });
@@ -223,8 +223,8 @@ export default function HistoricalCleanup() {
           body: intent,
         },
       );
-      if (requestError || !data)
-        throw requestError ?? new Error("Disposition unavailable");
+      if (requestError) throw requestError;
+      if (!data) throw new Error("Disposition unavailable");
       delete dispositionIntents.current[key];
       setSelected((current) => {
         const next = { ...current };
@@ -263,8 +263,8 @@ export default function HistoricalCleanup() {
           body: intent,
         },
       );
-      if (requestError || !data)
-        throw requestError ?? new Error("Preview unavailable");
+      if (requestError) throw requestError;
+      if (!data) throw new Error("Preview unavailable");
       setPreviewIntent(undefined);
       chooseOperation(intent.operationId);
       await cache.invalidateQueries({ queryKey: ["historical-operations"] });
@@ -321,8 +321,8 @@ export default function HistoricalCleanup() {
         progress = result.data;
         requestError = result.error;
       }
-      if (requestError || !progress)
-        throw requestError ?? new Error("Progress unavailable");
+      if (requestError) throw requestError;
+      if (!progress) throw new Error("Progress unavailable");
       cache.setQueryData(["historical-operation", operationId], progress);
       await Promise.all([
         cache.invalidateQueries({ queryKey: ["historical-operations"] }),

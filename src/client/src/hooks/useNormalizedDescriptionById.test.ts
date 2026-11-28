@@ -1,8 +1,8 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import { createQueryWrapper } from "@/test/test-utils";
 import { useNormalizedDescriptionById } from "./useNormalizedDescriptions";
-import client from "@/lib/api-client";
-vi.mock("@/lib/api-client", () => ({ default: { GET: vi.fn() } }));
+import { client } from "@/lib/api-client";
+vi.mock("@/lib/api-client", () => ({ client: { GET: vi.fn() } }));
 beforeEach(() => vi.clearAllMocks());
 it("does not fetch without an explicit target", () => {
   renderHook(() => useNormalizedDescriptionById(null), {
@@ -34,7 +34,9 @@ it("fetches the exact target with cancellation independent of the paged list", a
 it.each([404, 403, 503])(
   "exposes bodiless %i as failure rather than an empty successful queue",
   async (status) => {
+    // errorNormalizationMiddleware gives a bodiless failure this shape.
     vi.mocked(client.GET).mockResolvedValue({
+      error: { status },
       response: new Response(null, { status }),
     } as never);
     const { result } = renderHook(

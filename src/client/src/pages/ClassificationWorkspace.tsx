@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { useCategoryTaxonomy } from "@/hooks/useCategoryTaxonomy";
 import { useCategoryAssistanceStatus } from "@/hooks/useCategoryAssistance";
@@ -63,7 +63,7 @@ function readPending(userId?: string): PendingRemember[] {
   }
 }
 
-export default function ClassificationWorkspace() {
+export function ClassificationWorkspace() {
   usePageTitle("Classification");
   const { isAdmin } = usePermission();
   const { user } = useAuth();
@@ -137,7 +137,8 @@ export default function ClassificationWorkspace() {
           signal,
         },
       );
-      if (error || !data) throw error ?? new Error("Suggestions unavailable");
+      if (error) throw error;
+      if (!data) throw new Error("Suggestions unavailable");
       return data;
     },
   });
@@ -154,7 +155,8 @@ export default function ClassificationWorkspace() {
           signal,
         },
       );
-      if (error || !data) throw error ?? new Error("Suggestion unavailable");
+      if (error) throw error;
+      if (!data) throw new Error("Suggestion unavailable");
       return data;
     },
   });
@@ -403,8 +405,8 @@ function SuggestionCard({
           signal,
         },
       );
-      if (error || !data)
-        throw error ?? new Error("Review preference unavailable");
+      if (error) throw error;
+      if (!data) throw new Error("Review preference unavailable");
       return data;
     },
   });
@@ -424,8 +426,8 @@ function SuggestionCard({
           signal,
         },
       );
-      if (error || !data)
-        throw error ?? new Error("Eligible items unavailable");
+      if (error) throw error;
+      if (!data) throw new Error("Eligible items unavailable");
       return data;
     },
   });

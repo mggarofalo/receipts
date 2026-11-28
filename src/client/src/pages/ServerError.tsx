@@ -6,7 +6,7 @@ import { usePageTitle } from "@/hooks/usePageTitle";
  * a tab session — subsequent 5xx surface as toasts only. Reuses the
  * `.err-shell` block from the design system that NotFound already uses.
  */
-function ServerError() {
+export function ServerError() {
   usePageTitle("Something broke");
   const navigate = useNavigate();
 
@@ -42,5 +42,3 @@ function ServerError() {
     </div>
   );
 }
-
-export default ServerError;

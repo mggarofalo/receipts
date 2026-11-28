@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { localErrorPolicy } from "@/lib/request-error-policy";
 import { queryKeys } from "@/lib/query-invalidation";
@@ -24,8 +24,8 @@ export function useCategoryMapping(source: MappingSource) {
           body: { source },
         },
       );
-      if (error || !data)
-        throw error ?? new Error("No mapping inspection returned");
+      if (error) throw error;
+      if (!data) throw new Error("No mapping inspection returned");
       return data;
     },
   });
@@ -40,8 +40,8 @@ export function useCategoryMapping(source: MappingSource) {
         signal,
         params: { path: { id: revisionId! } },
       });
-      if (error || !data)
-        throw error ?? new Error("No approval taxonomy returned");
+      if (error) throw error;
+      if (!data) throw new Error("No approval taxonomy returned");
       return data;
     },
   });
@@ -55,8 +55,8 @@ export function useCategoryMapping(source: MappingSource) {
           body,
         },
       );
-      if (error || !data)
-        throw error ?? new Error("No mapping change returned");
+      if (error) throw error;
+      if (!data) throw new Error("No mapping change returned");
       return data;
     },
     onSuccess: () => cache.invalidateQueries({ queryKey }),

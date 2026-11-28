@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import { mockMutationResult, mockQueryResult } from "@/test/mock-hooks";
 import "@/test/setup-combobox-polyfills";
-import NewReceiptPage from "./NewReceiptPage";
+import { NewReceiptPage } from "./NewReceiptPage";
 import { BalanceSummaryCard } from "@/components/BalanceSummaryCard";
 import type { ReceiptLineItem } from "./LineItemsSection";
 import type { ReceiptTransaction } from "./TransactionsSection";

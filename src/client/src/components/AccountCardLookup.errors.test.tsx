@@ -20,10 +20,10 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { RootLayout } from "@/components/RootLayout";
 import { ReceiptTransactionForm } from "./ReceiptTransactionForm";
 import { MergeCardsDialog } from "./MergeCardsDialog";
-import Accounts from "@/pages/Accounts";
+import { Accounts } from "@/pages/Accounts";
 import { createAppQueryClient } from "@/lib/query-client";
 import { useAccountsCards } from "@/hooks/useAccounts";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { clearTokens, setTokens } from "@/lib/auth";
 import {
   clearServerErrorPageFlag,

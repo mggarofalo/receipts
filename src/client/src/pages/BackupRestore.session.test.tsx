@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithQueryClient } from "@/test/test-utils";
 import { clearTokens, setTokens } from "@/lib/auth";
 import { showError, showSuccess } from "@/lib/toast";
-import BackupRestore from "./BackupRestore";
+import { BackupRestore } from "./BackupRestore";
 
 vi.mock("@/lib/toast", () => ({ showSuccess: vi.fn(), showError: vi.fn() }));
 

@@ -1,6 +1,6 @@
 import { queryKeys } from "@/lib/query-invalidation";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import type { operations } from "@/generated/api";
 import type { CategoryReportView } from "@/lib/report-params";
 

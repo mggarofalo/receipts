@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
 
 type EnumValuePair = components["schemas"]["EnumValuePair"];

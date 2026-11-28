@@ -18,7 +18,7 @@ import { RootLayout } from "@/components/RootLayout";
 import { createAppQueryClient } from "@/lib/query-client";
 import { clearTokens, setTokens } from "@/lib/auth";
 import { clearServerErrorPageFlag } from "@/lib/server-error-bus";
-import ReceiptDetail from "./ReceiptDetail";
+import { ReceiptDetail } from "./ReceiptDetail";
 import "@/test/setup-combobox-polyfills";
 
 const receiptId = "95000000-0000-4000-8000-000000000001";

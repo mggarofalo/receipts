@@ -94,7 +94,7 @@ const resetPasswordSchema = z.object({
 
 type ResetPasswordFormValues = z.infer<typeof resetPasswordSchema>;
 
-function AdminUsers() {
+export function AdminUsers() {
   usePageTitle("User Management");
   const { user: currentUser } = useAuth();
 
@@ -671,5 +671,3 @@ function AdminUsers() {
     </>
   );
 }
-
-export default AdminUsers;

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useCategoryAssistanceStatus } from "@/hooks/useCategoryAssistance";
@@ -26,7 +26,7 @@ function toDraft(settings: Settings): Draft {
   };
 }
 
-export default function CategoryAssistanceSettings() {
+export function CategoryAssistanceSettings() {
   usePageTitle("Category Assistance Settings");
   const cache = useQueryClient();
   const [draft, setDraft] = useState<Draft>();
@@ -44,8 +44,8 @@ export default function CategoryAssistanceSettings() {
         ...localErrorPolicy.request,
         signal,
       });
-      if (result.error || !result.data)
-        throw result.error ?? new Error("Settings unavailable");
+      if (result.error) throw result.error;
+      if (!result.data) throw new Error("Settings unavailable");
       return result.data;
     },
   });
@@ -58,8 +58,8 @@ export default function CategoryAssistanceSettings() {
         ...localErrorPolicy.request,
         signal,
       });
-      if (result.error || !result.data)
-        throw result.error ?? new Error("Activity unavailable");
+      if (result.error) throw result.error;
+      if (!result.data) throw new Error("Activity unavailable");
       return result.data;
     },
   });
@@ -123,8 +123,8 @@ export default function CategoryAssistanceSettings() {
         );
         return;
       }
-      if (result.error || !result.data)
-        throw result.error ?? new Error("Settings could not be saved");
+      if (result.error) throw result.error;
+      if (!result.data) throw new Error("Settings could not be saved");
       setDraft(toDraft(result.data));
       setRevision(result.data.revision);
       setMessage("Assistance settings saved.");

@@ -30,7 +30,7 @@ import { mockReceiptListItemResponse } from "@/test/mock-api";
 import { YnabMemoSyncContent } from "./YnabMemoSyncContent";
 import { YnabPushButton } from "./YnabPushButton";
 import { YnabBulkSyncCard } from "./YnabBulkSyncCard";
-import Receipts from "@/pages/Receipts";
+import { Receipts } from "@/pages/Receipts";
 import { CommandPalette } from "./CommandPalette";
 import { TooltipProvider } from "./ui/tooltip";
 import "@/test/setup-combobox-polyfills";

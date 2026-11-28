@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useStableQuery } from "@/hooks/useStableQuery";
 import { localErrorPolicy } from "@/lib/request-error-policy";
 import { useQuery } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { useDebouncedValue } from "./useDebouncedValue";
 
 export function useReceiptItemSuggestions(

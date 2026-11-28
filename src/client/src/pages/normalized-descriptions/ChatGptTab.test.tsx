@@ -1,12 +1,12 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { createQueryWrapper } from "@/test/test-utils";
 import { ChatGptTab } from "./ChatGptTab";
 
 vi.mock("@/lib/api-client", () => ({
-  default: { GET: vi.fn(), POST: vi.fn() },
+  client: { GET: vi.fn(), POST: vi.fn() },
 }));
 type ApiResult = { data: unknown; error: unknown; response: Response };
 type ApiOptions = { body?: unknown; params?: unknown; signal?: AbortSignal };

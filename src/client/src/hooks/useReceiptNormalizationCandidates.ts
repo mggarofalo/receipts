@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import client from "@/lib/api-client";
-import { toApiError } from "@/lib/problem-details";
+import { client } from "@/lib/api-client";
 import { localErrorPolicy } from "@/lib/request-error-policy";
 import type { components } from "@/generated/api";
 import {
@@ -27,7 +26,7 @@ export function useReceiptNormalizationCandidates(
       !!source.location.trim() &&
       !!source.description.trim(),
     queryFn: async ({ signal }) => {
-      const { data, error, response } = await client.GET(
+      const { data, error } = await client.GET(
         "/api/receipt-items/normalization-candidates",
         {
           ...localErrorPolicy.request,
@@ -37,7 +36,7 @@ export function useReceiptNormalizationCandidates(
           },
         },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
   });

@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
-import client from "@/lib/api-client";
-import { toApiError } from "@/lib/problem-details";
+import { client } from "@/lib/api-client";
 import { localErrorPolicy } from "@/lib/request-error-policy";
 import { repairDomainChange } from "@/lib/query-invalidation";
 import { getSessionVersion } from "@/lib/auth";
@@ -20,11 +19,11 @@ export function useCatalogCoverage() {
   return useQuery({
     queryKey: [...normalizationCatalogKey, "coverage"],
     queryFn: async ({ signal }) => {
-      const { data, error, response } = await client.GET(
+      const { data, error } = await client.GET(
         "/api/normalization-catalog/coverage",
         { signal },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
   });
@@ -46,11 +45,11 @@ export function useCatalogSources(
       limit,
     ],
     queryFn: async ({ signal }) => {
-      const { data, error, response } = await client.GET(
+      const { data, error } = await client.GET(
         "/api/normalization-catalog/sources",
         { signal, params: { query: { q, disposition, offset, limit } } },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
   });
@@ -61,7 +60,7 @@ export function useCatalogCandidates(source: CatalogSource) {
     ...localErrorPolicy.query,
     queryKey: [...normalizationCatalogKey, "candidates", source],
     queryFn: async ({ signal }) => {
-      const { data, error, response } = await client.GET(
+      const { data, error } = await client.GET(
         "/api/normalization-catalog/candidates",
         {
           ...localErrorPolicy.request,
@@ -71,7 +70,7 @@ export function useCatalogCandidates(source: CatalogSource) {
           },
         },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
   });
@@ -81,7 +80,7 @@ export function useCatalogMappings(source: CatalogSource) {
   return useQuery({
     queryKey: [...normalizationCatalogKey, "mappings", source],
     queryFn: async ({ signal }) => {
-      const { data, error, response } = await client.GET(
+      const { data, error } = await client.GET(
         "/api/normalization-catalog/mappings",
         {
           signal,
@@ -90,7 +89,7 @@ export function useCatalogMappings(source: CatalogSource) {
           },
         },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
   });
@@ -101,11 +100,11 @@ export function useCatalogOperations() {
   const result = useQuery<CatalogOperation[]>({
     queryKey: [...normalizationCatalogKey, "operations"],
     queryFn: async ({ signal }) => {
-      const { data, error, response } = await client.GET(
+      const { data, error } = await client.GET(
         "/api/normalization-catalog/operations",
         { signal },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
     refetchInterval: (query) =>
@@ -141,11 +140,11 @@ export function useCatalogOperation(id: string | null) {
         ? 1500
         : false,
     queryFn: async ({ signal }) => {
-      const { data, error, response } = await client.GET(
+      const { data, error } = await client.GET(
         "/api/normalization-catalog/operations/{id}",
         { signal, params: { path: { id: id! } } },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
   });
@@ -185,11 +184,11 @@ export function useCatalogActions(
     mutationFn: async (
       body: components["schemas"]["NormalizationCatalogPreviewRequest"],
     ) => {
-      const { data, error, response } = await client.POST(
+      const { data, error } = await client.POST(
         "/api/normalization-catalog/operations",
         { body },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
     onSuccess: async (operation) => {
@@ -222,8 +221,7 @@ export function useCatalogActions(
                 body: { expectedRevision: operation.revision },
               },
             );
-      if (!result.response.ok)
-        throw toApiError(result.response.status, result.error);
+      if (result.error) throw result.error;
       return result.data!;
     },
     onSuccess: async (operation) => {
@@ -236,14 +234,14 @@ export function useCatalogActions(
   });
   const revoke = useSessionMutation({
     mutationFn: async (mapping: CatalogMapping) => {
-      const { data, error, response } = await client.POST(
+      const { data, error } = await client.POST(
         "/api/normalization-catalog/mappings/{id}/revoke",
         {
           params: { path: { id: mapping.id } },
           body: { expectedRevision: mapping.revision },
         },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
     onSuccess: refresh,
@@ -257,11 +255,11 @@ export function useCatalogSuggestions(onStarted: (run: AiRun) => void) {
     mutationFn: async (
       body: components["schemas"]["StartNormalizationAiSourcesRequest"],
     ) => {
-      const { data, error, response } = await client.POST(
+      const { data, error } = await client.POST(
         "/api/normalization-ai/source-runs",
         { body },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
     onSuccess: async (run) => {
@@ -284,11 +282,11 @@ export function useCatalogLabelActions() {
       targetId: string;
       displayLabel: string | null;
     }) => {
-      const { data, error, response } = await client.POST(
+      const { data, error } = await client.POST(
         "/api/normalization-catalog/targets/{id}/preview-label",
         { params: { path: { id: targetId } }, body: { displayLabel } },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
   });
@@ -300,7 +298,7 @@ export function useCatalogLabelActions() {
       review: CatalogLabelReview;
       suggestion?: { runId: string; proposalId: string; runRevision: string };
     }) => {
-      const { data, error, response } = await client.POST(
+      const { data, error } = await client.POST(
         "/api/normalization-catalog/targets/{id}/approve-label",
         {
           params: { path: { id: review.targetId } },
@@ -314,7 +312,7 @@ export function useCatalogLabelActions() {
           },
         },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
     onSuccess: async () => {

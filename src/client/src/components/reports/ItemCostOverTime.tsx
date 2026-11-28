@@ -128,7 +128,7 @@ function parseItemCostOverTimeParams(
   };
 }
 
-export default function ItemCostOverTime() {
+export function ItemCostOverTime() {
   const [open, setOpen] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const [urlParams, updateParams] = useReportSearchParams(

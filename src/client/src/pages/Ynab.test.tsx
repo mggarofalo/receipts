@@ -13,7 +13,7 @@ import { clearTokens, setTokens } from "@/lib/auth";
 import { clearServerErrorPageFlag } from "@/lib/server-error-bus";
 import { renderWithProviders } from "@/test/test-utils";
 import "@/test/setup-combobox-polyfills";
-import Ynab from "./Ynab";
+import { Ynab } from "./Ynab";
 
 vi.mock("@/hooks/usePageTitle", () => ({ usePageTitle: vi.fn() }));
 

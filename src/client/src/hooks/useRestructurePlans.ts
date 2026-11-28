@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { components } from "@/generated/api";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { invalidateDomainChange } from "@/lib/query-invalidation";
 import { localErrorPolicy } from "@/lib/request-error-policy";
 import { requestTimeout } from "@/lib/request-timeout";
@@ -30,7 +30,8 @@ export function useRestructureApplications() {
         params: { query: { offset: 0, limit: 25 } },
         signal,
       });
-      if (error || !data) throw error ?? new Error("Restructures unavailable");
+      if (error) throw error;
+      if (!data) throw new Error("Restructures unavailable");
       return data.items;
     },
   });
@@ -45,7 +46,8 @@ export function useRestructurePreview() {
         "/api/restructure-plans/preview",
         { ...slowRequest, body: plan },
       );
-      if (error || !data) throw error ?? new Error("Preview unavailable");
+      if (error) throw error;
+      if (!data) throw new Error("Preview unavailable");
       return data;
     },
   });
@@ -79,7 +81,8 @@ export function useRestructureRun() {
           ...slowRequest,
           body: { applicationId: run.applicationId, plan: run.plan },
         });
-        if (error || !data) throw error ?? new Error("Restructure unavailable");
+        if (error) throw error;
+        if (!data) throw new Error("Restructure unavailable");
         current = data;
         run.onProgress?.(current);
       } else {
@@ -87,7 +90,8 @@ export function useRestructureRun() {
           ...localErrorPolicy.request,
           params: { path: { id: run.id } },
         });
-        if (error || !data) throw error ?? new Error("Restructure unavailable");
+        if (error) throw error;
+        if (!data) throw new Error("Restructure unavailable");
         current = data;
       }
       const path =
@@ -100,7 +104,8 @@ export function useRestructureRun() {
           params: { path: { id: current.id } },
           body: { limit: CHUNK },
         });
-        if (error || !data) throw error ?? new Error("Restructure unavailable");
+        if (error) throw error;
+        if (!data) throw new Error("Restructure unavailable");
         current = data;
         run.onProgress?.(current);
       }

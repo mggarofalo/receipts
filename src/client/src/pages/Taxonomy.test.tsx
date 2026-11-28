@@ -8,10 +8,10 @@ import {
 } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { renderWithQueryClient } from "@/test/test-utils";
-import mockClient, { resetMockClient } from "@/test/mock-api-client";
+import { mockClient, resetMockClient } from "@/test/mock-api-client";
 import type { components } from "@/generated/api";
-import Taxonomy from "./Taxonomy";
-vi.mock("@/lib/api-client", () => ({ default: mockClient }));
+import { Taxonomy } from "./Taxonomy";
+vi.mock("@/lib/api-client", () => ({ client: mockClient }));
 const permissions = vi.hoisted(() => ({ admin: true }));
 vi.mock("@/hooks/usePermission", () => ({
   usePermission: () => ({ isAdmin: () => permissions.admin }),

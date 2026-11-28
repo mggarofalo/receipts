@@ -8,7 +8,7 @@ import {
 import { createElement, type ReactNode } from "react";
 
 vi.mock("@/lib/api-client", () => ({
-  default: {
+  client: {
     GET: vi.fn(),
     POST: vi.fn(),
     PUT: vi.fn(),
@@ -20,7 +20,7 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import createClient, { type Middleware } from "openapi-fetch";
 import { getRequestErrorPresentation } from "@/lib/request-error-policy";
 import { toast } from "sonner";

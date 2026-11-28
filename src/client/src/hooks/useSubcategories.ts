@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { useStableQuery } from "@/hooks/useStableQuery";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { fetchAllOffsetPages } from "@/lib/fetch-all-offset-pages";
 import { toast } from "sonner";
 

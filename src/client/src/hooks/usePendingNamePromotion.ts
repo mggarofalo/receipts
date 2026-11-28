@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
-import client from "@/lib/api-client";
-import { parseProblemDetails, toApiError } from "@/lib/problem-details";
+import { client } from "@/lib/api-client";
+import { parseProblemDetails } from "@/lib/problem-details";
 import { toast } from "sonner";
 import { repairDomainChange } from "@/lib/query-invalidation";
 import { getSessionVersion } from "@/lib/auth";
@@ -27,11 +27,11 @@ export function usePendingNamePromotionPreview() {
   return useQuery({
     queryKey: promotionPreviewQueryKey,
     queryFn: async () => {
-      const { data, error, response } = await client.GET(
+      const { data, error } = await client.GET(
         "/api/normalized-descriptions/promotions/preview",
       );
       // Admin-gated: a bodiless 403 must not read as "nothing to promote".
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data;
     },
   });
@@ -41,10 +41,10 @@ export function usePendingNamePromotions() {
   return useQuery({
     queryKey: promotionHistoryQueryKey,
     queryFn: async () => {
-      const { data, error, response } = await client.GET(
+      const { data, error } = await client.GET(
         "/api/normalized-descriptions/promotions",
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data;
     },
   });
@@ -67,11 +67,11 @@ export function usePromotePendingNamesMutation() {
     }: {
       expectedFingerprint: string;
     }) => {
-      const { data, error, response } = await client.POST(
+      const { data, error } = await client.POST(
         "/api/normalized-descriptions/promotions",
         { body: { expectedFingerprint } },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data;
     },
     onSuccess: (data) => {
@@ -97,11 +97,11 @@ export function useUndoPendingNamePromotionMutation() {
   const queryClient = useQueryClient();
   return useSessionMutation({
     mutationFn: async ({ id }: { id: string }) => {
-      const { data, error, response } = await client.POST(
+      const { data, error } = await client.POST(
         "/api/normalized-descriptions/promotions/{id}/undo",
         { params: { path: { id } } },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data;
     },
     onSuccess: (data) => {

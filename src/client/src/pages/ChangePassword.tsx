@@ -35,7 +35,7 @@ const changePasswordSchema = z
 
 type ChangePasswordFormValues = z.infer<typeof changePasswordSchema>;
 
-function ChangePassword() {
+export function ChangePassword() {
   usePageTitle("Change Password");
   const { user, mustResetPassword, changePassword } = useAuth();
   const [error, setError] = useState<string | null>(null);
@@ -149,5 +149,3 @@ function ChangePassword() {
     </div>
   );
 }
-
-export default ChangePassword;

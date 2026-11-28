@@ -1,10 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithQueryClient } from "@/test/test-utils";
-import mockClient, { resetMockClient } from "@/test/mock-api-client";
-import HistoricalCleanup from "./HistoricalCleanup";
+import { mockClient, resetMockClient } from "@/test/mock-api-client";
+import { HistoricalCleanup } from "./HistoricalCleanup";
 
-vi.mock("@/lib/api-client", () => ({ default: mockClient }));
+vi.mock("@/lib/api-client", () => ({ client: mockClient }));
 vi.mock("@/components/categories/CategoryPathPicker", () => ({
   CategoryPathPicker: ({
     onValueChange,

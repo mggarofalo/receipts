@@ -3,12 +3,12 @@ import { createQueryWrapper } from "@/test/test-utils";
 import { useReportsHealthSummary } from "./useReportsHealthSummary";
 
 vi.mock("@/lib/api-client", () => ({
-  default: {
+  client: {
     GET: vi.fn(),
   },
 }));
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 const mockClient = vi.mocked(client);
 
 describe("useReportsHealthSummary", () => {

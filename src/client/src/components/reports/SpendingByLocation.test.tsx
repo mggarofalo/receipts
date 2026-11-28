@@ -2,14 +2,16 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { format, subMonths } from "date-fns";
 import { renderWithQueryClient } from "@/test/test-utils";
-import SpendingByLocation from "./SpendingByLocation";
+import { SpendingByLocation } from "./SpendingByLocation";
 
-vi.mock("@/hooks/useSpendingByLocationReport", () => ({
+// Keep the real page fetcher so CSV export exercises the shared request.
+vi.mock("@/hooks/useSpendingByLocationReport", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useSpendingByLocationReport")>()),
   useSpendingByLocationReport: vi.fn(),
 }));
 
 vi.mock("@/lib/api-client", () => ({
-  default: { GET: vi.fn() },
+  client: { GET: vi.fn() },
 }));
 
 vi.mock("@/lib/export-csv", async (importOriginal) => {
@@ -52,7 +54,7 @@ vi.mock("@/components/charts", () => ({
 }));
 
 import { useSpendingByLocationReport } from "@/hooks/useSpendingByLocationReport";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { downloadCsv } from "@/lib/export-csv";
 import { NO_LOCATION_LABEL } from "@/lib/report-params";
 const mockHook = vi.mocked(useSpendingByLocationReport);

@@ -2,8 +2,7 @@ import { toastErrorPolicy } from "@/lib/request-error-policy";
 import { repairDomainChange } from "@/lib/query-invalidation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
-import client from "@/lib/api-client";
-import { toApiError } from "@/lib/problem-details";
+import { client } from "@/lib/api-client";
 import { toast } from "sonner";
 import type { components } from "@/generated/api";
 import { getSessionVersion } from "@/lib/auth";
@@ -53,19 +52,18 @@ export function useMergeMutation() {
       id: string;
       discardId: string;
     }) => {
-      const { data, error, response } = await client.POST(
+      const { data, error } = await client.POST(
         "/api/normalized-descriptions/{id}/merge",
         {
           params: { path: { id } },
           body: { discardId },
         },
       );
-      // Branch on status: the endpoint is admin-gated, and a 403 arrives with
-      // no body at all, which openapi-fetch surfaces as `error: undefined`.
-      // Checking `error` alone would report the merge as successful. A 404 —
-      // one of the two ids no longer exists — comes through the same path and
+      // The endpoint is admin-gated: a 403 arrives with no body, which the
+      // client's error-normalisation middleware turns into `{ status: 403 }`,
+      // so `error` is truthy for every failure. A 404 (an id no longer exists)
       // reaches the global handler as the server's problem document.
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data;
     },
     onSuccess: (data) => {
@@ -96,14 +94,14 @@ export function useSplitMutation() {
       receiptItemIds: string[];
       canonicalName: string;
     }) => {
-      const { data, error, response } = await client.POST(
+      const { data, error } = await client.POST(
         "/api/normalized-descriptions/{id}/split",
         {
           params: { path: { id } },
           body: { receiptItemIds, canonicalName },
         },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data;
     },
     onSuccess: (_data, variables) => {
@@ -126,14 +124,14 @@ export function useRenameMutation() {
       id: string;
       displayLabel: string | null;
     }) => {
-      const { data, error, response } = await client.PATCH(
+      const { data, error } = await client.PATCH(
         "/api/normalized-descriptions/{id}/rename",
         {
           params: { path: { id } },
           body: { displayLabel },
         },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data;
     },
     onSuccess: (_data, variables) => {
@@ -166,7 +164,7 @@ export function useLinkTemplateMutation() {
       id: string;
       itemTemplateId: string;
     }) => {
-      const { data, error, response } = await client.POST(
+      const { data, error } = await client.POST(
         "/api/normalized-descriptions/{id}/link-template",
         {
           ...toastErrorPolicy.request,
@@ -174,7 +172,7 @@ export function useLinkTemplateMutation() {
           body: { itemTemplateId },
         },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data;
     },
     onSuccess: (data) => {
@@ -208,16 +206,16 @@ export function useUpdateStatusMutation() {
       id: string;
       status: NormalizedDescriptionStatus;
     }) => {
-      const { error, response } = await client.PATCH(
+      const { error } = await client.PATCH(
         "/api/normalized-descriptions/{id}/status",
         {
           params: { path: { id } },
           body: { status },
         },
       );
-      // Success here is 204 (no body), so `error` is undefined on BOTH the
-      // success and the bodiless-failure path — status is the only signal.
-      if (!response.ok) throw toApiError(response.status, error);
+      // Success is a bodiless 204; a bodiless failure is still a truthy
+      // `{ status }` error thanks to the client's normalisation middleware.
+      if (error) throw error;
     },
     onSuccess: (_data, variables) => {
       toast.success(statusToastMessage(variables.status));

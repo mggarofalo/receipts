@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import Reports from "./Reports";
+import { Reports } from "./Reports";
 vi.mock("@/hooks/usePageTitle", () => ({ usePageTitle: vi.fn() }));
 vi.mock("@/hooks/useReportsHealthSummary", () => ({
   useReportsHealthSummary: () => ({ data: undefined }),

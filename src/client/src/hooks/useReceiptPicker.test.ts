@@ -2,9 +2,9 @@ import { createElement, type ReactNode } from "react";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useReceiptPicker } from "./useReceiptPicker";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 
-vi.mock("@/lib/api-client", () => ({ default: { GET: vi.fn() } }));
+vi.mock("@/lib/api-client", () => ({ client: { GET: vi.fn() } }));
 const get = vi.mocked(client.GET);
 const clients: QueryClient[] = [];
 function wrapper() {

@@ -48,7 +48,7 @@ import { Link } from "react-router";
 
 const UNMAPPED_VALUE = "__unmapped__";
 
-export default function YnabSettings() {
+export function YnabSettings() {
   usePageTitle("YNAB Settings");
 
   const {

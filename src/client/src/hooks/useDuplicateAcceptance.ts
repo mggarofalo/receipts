@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { toast } from "sonner";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { queryKeys, repairDomainChange } from "@/lib/query-invalidation";
 import { getSessionVersion } from "@/lib/auth";
 

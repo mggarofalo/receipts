@@ -181,7 +181,7 @@ function DeletedItemsTable({
   );
 }
 
-function RecycleBin() {
+export function RecycleBin() {
   usePageTitle("Recycle Bin");
   const receipts = useDeletedReceipts();
   const receiptItems = useDeletedReceiptItems();
@@ -491,5 +491,3 @@ function RecycleBin() {
     </>
   );
 }
-
-export default RecycleBin;

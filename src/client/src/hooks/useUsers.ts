@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useStableQuery } from "@/hooks/useStableQuery";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
-import client, { attemptTokenRefresh } from "@/lib/api-client";
+import { client, attemptTokenRefresh } from "@/lib/api-client";
 import { toast } from "sonner";
 
 export function useUsers(

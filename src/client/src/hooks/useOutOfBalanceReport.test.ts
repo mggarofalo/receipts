@@ -1,14 +1,17 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import { createQueryWrapper } from "@/test/test-utils";
-import { useOutOfBalanceReport } from "./useOutOfBalanceReport";
+import {
+  fetchOutOfBalanceReportPage,
+  useOutOfBalanceReport,
+} from "./useOutOfBalanceReport";
 
 vi.mock("@/lib/api-client", () => ({
-  default: {
+  client: {
     GET: vi.fn(),
   },
 }));
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 const mockClient = vi.mocked(client);
 
 describe("useOutOfBalanceReport", () => {
@@ -58,6 +61,7 @@ describe("useOutOfBalanceReport", () => {
             pageSize: undefined,
           },
         },
+        signal: expect.any(AbortSignal),
       },
     );
   });
@@ -94,6 +98,7 @@ describe("useOutOfBalanceReport", () => {
             pageSize: 25,
           },
         },
+        signal: expect.any(AbortSignal),
       },
     );
   });
@@ -113,5 +118,57 @@ describe("useOutOfBalanceReport", () => {
 
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.error).toEqual(apiError);
+  });
+});
+
+describe("fetchOutOfBalanceReportPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("requests one page with the given parameters and signal", async () => {
+    const page = { totalCount: 0, items: [] };
+    mockClient.GET.mockResolvedValue({
+      data: page,
+      error: undefined,
+      response: {} as Response,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any);
+    const signal = new AbortController().signal;
+
+    const result = await fetchOutOfBalanceReportPage(
+      {
+        sortBy: "difference",
+        sortDirection: "desc",
+        page: 3,
+        pageSize: 100,
+      },
+      signal,
+    );
+
+    expect(result).toBe(page);
+    expect(mockClient.GET).toHaveBeenCalledWith("/api/reports/out-of-balance", {
+      params: {
+        query: {
+          sortBy: "difference",
+          sortDirection: "desc",
+          page: 3,
+          pageSize: 100,
+        },
+      },
+      signal,
+    });
+  });
+
+  it("throws the client error", async () => {
+    const apiError = { status: 500, title: "Server error" };
+    mockClient.GET.mockResolvedValue({
+      data: undefined,
+      error: apiError,
+      response: {} as Response,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any);
+
+    await expect(fetchOutOfBalanceReportPage({})).rejects.toBe(apiError);
   });
 });

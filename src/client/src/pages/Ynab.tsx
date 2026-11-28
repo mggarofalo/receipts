@@ -32,7 +32,7 @@ const OUTCOME_OPTIONS = [
   { value: "failure", label: "Failure" },
 ];
 
-export default function Ynab() {
+export function Ynab() {
   usePageTitle("YNAB Status");
 
   const {

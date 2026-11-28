@@ -66,7 +66,7 @@ function parseBudgetTrendsParams(searchParams: URLSearchParams) {
 }
 
 /** The budget view: spending by recorded envelope, or by occasion tag. */
-export default function BudgetTrends() {
+export function BudgetTrends() {
   const [urlParams, updateParams] = useReportSearchParams(
     parseBudgetTrendsParams,
   );

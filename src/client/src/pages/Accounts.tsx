@@ -111,7 +111,7 @@ function AccountCardsRow({ accountId }: { accountId: string }) {
   );
 }
 
-function Accounts() {
+export function Accounts() {
   usePageTitle("Accounts");
   const { params: linkParams } = useEntityLinkParams(HIGHLIGHT_PARAMS);
   const { sortBy, sortDirection, toggleSort } = useServerSort({ defaultSortBy: "name", defaultSortDirection: "asc" });
@@ -430,5 +430,3 @@ function Accounts() {
     </>
   );
 }
-
-export default Accounts;

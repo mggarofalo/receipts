@@ -2,11 +2,11 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient, renderWithProviders } from "@/test/test-utils";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { CatalogInbox } from "./CatalogInbox";
 
 vi.mock("@/lib/api-client", () => ({
-  default: { GET: vi.fn(), POST: vi.fn(), PUT: vi.fn() },
+  client: { GET: vi.fn(), POST: vi.fn(), PUT: vi.fn() },
 }));
 vi.mock("@/hooks/useNormalizationAi", () => ({
   useAiConnection: () => ({ data: { models: ["test-model"] } }),

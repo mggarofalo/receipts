@@ -1,6 +1,6 @@
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/msw/server";
-import client, { isTimeoutError } from "./api-client";
+import { client, isTimeoutError } from "./api-client";
 import {
   setTokens,
   clearTokens,

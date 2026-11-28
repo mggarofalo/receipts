@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import client from "@/lib/api-client";
-import { toApiError } from "@/lib/problem-details";
+import { client } from "@/lib/api-client";
 
 export type NormalizedDescriptionStatusFilter =
   | "Active"
@@ -96,14 +95,14 @@ export function useNormalizedDescriptionById(id: string | null) {
     queryKey: ["normalized-descriptions", "detail", id],
     enabled: !!id,
     queryFn: async ({ signal }) => {
-      const { data, error, response } = await client.GET(
+      const { data, error } = await client.GET(
         "/api/normalized-descriptions/{id}",
         {
           signal,
           params: { path: { id: id! } },
         },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
   });

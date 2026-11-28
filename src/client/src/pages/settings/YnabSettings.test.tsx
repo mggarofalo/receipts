@@ -10,7 +10,7 @@ beforeAll(() => {
 });
 import { renderWithProviders } from "@/test/test-utils";
 import { mockQueryResult, mockMutationResult } from "@/test/mock-hooks";
-import YnabSettings from "./YnabSettings";
+import { YnabSettings } from "./YnabSettings";
 
 const envelopes = [
   { id: "env-groceries", name: "Groceries", isActive: true },

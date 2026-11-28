@@ -67,6 +67,25 @@ export default defineConfig([
     },
   },
   {
+    // Prefer named exports (docs/coding-standards.md). React.lazy adapts a
+    // named export with `.then((m) => ({ default: m.X }))`. Tool configs that
+    // need a default export live outside src.
+    files: ["src/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "ExportDefaultDeclaration",
+          message: "Use a named export.",
+        },
+        {
+          selector: "ExportSpecifier[exported.name='default']",
+          message: "Use a named export.",
+        },
+      ],
+    },
+  },
+  {
     // The transport itself and the session-scoped mutation wrapper.
     files: ["src/lib/api-client.ts", "src/lib/token-refresh.ts"],
     rules: { "no-restricted-globals": "off" },

@@ -1,6 +1,6 @@
 import { screen } from "@testing-library/react";
 import { renderWithQueryClient } from "@/test/test-utils";
-import Dashboard from "./Dashboard";
+import { Dashboard } from "./Dashboard";
 
 vi.mock("@/hooks/usePageTitle", () => ({
   usePageTitle: vi.fn(),

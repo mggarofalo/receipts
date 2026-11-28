@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ReactNode } from "react";
 
 vi.mock("@/lib/api-client", () => ({
-  default: {
+  client: {
     GET: vi.fn(),
     POST: vi.fn(),
     PUT: vi.fn(),
@@ -17,7 +17,7 @@ vi.mock("./useDebouncedValue", () => ({
   useDebouncedValue: (value: string) => value,
 }));
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { useReceiptItemSuggestions } from "./useReceiptItemSuggestions";
 
 function createWrapper() {

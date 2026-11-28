@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { localErrorPolicy } from "@/lib/request-error-policy";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 
 export function useTripByReceiptId(receiptId: string | null) {
   return useQuery({

@@ -31,7 +31,7 @@ function isSettingsTab(v: string): v is SettingsTab {
   return TABS.some((t) => t.value === v);
 }
 
-function Settings() {
+export function Settings() {
   usePageTitle("Settings");
   const location = useLocation();
   const navigate = useNavigate();
@@ -223,5 +223,3 @@ function Settings() {
     </>
   );
 }
-
-export default Settings;

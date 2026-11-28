@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "react-router";
 import { usePageTitle } from "@/hooks/usePageTitle";
 
-function NotFound() {
+export function NotFound() {
   usePageTitle("Page Not Found");
   const navigate = useNavigate();
 
@@ -36,5 +36,3 @@ function NotFound() {
     </div>
   );
 }
-
-export default NotFound;

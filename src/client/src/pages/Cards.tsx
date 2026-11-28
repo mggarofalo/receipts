@@ -70,7 +70,7 @@ type StatusFilter = (typeof STATUS_FILTERS)[number];
 
 const HIGHLIGHT_PARAMS = ["highlight"] as const;
 
-function Cards() {
+export function Cards() {
   usePageTitle("Cards");
   const { params: linkParams } = useEntityLinkParams(HIGHLIGHT_PARAMS);
   const { sortBy, sortDirection, toggleSort } = useServerSort({ defaultSortBy: "name", defaultSortDirection: "asc" });
@@ -507,5 +507,3 @@ function Cards() {
     </>
   );
 }
-
-export default Cards;

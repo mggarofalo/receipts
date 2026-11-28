@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "@/test/test-utils";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import {
   normalizationInboxKey,
   useNormalizationInbox,
@@ -11,7 +11,7 @@ import {
 } from "./useNormalizationInbox";
 
 vi.mock("@/lib/api-client", () => ({
-  default: { GET: vi.fn(), PUT: vi.fn(), POST: vi.fn() },
+  client: { GET: vi.fn(), PUT: vi.fn(), POST: vi.fn() },
 }));
 function setup() {
   const cache = createQueryClient();
@@ -44,7 +44,7 @@ it("uses server pagination and search while passing cancellation to the request"
 
 it("retains failed preference reads as errors rather than silently treating them as disabled consent", async () => {
   vi.mocked(client.GET).mockResolvedValue({
-    error: { detail: "Settings unavailable" },
+    error: { status: 503, detail: "Settings unavailable" },
     response: new Response(null, { status: 503 }),
   } as never);
   const { result } = renderHook(
@@ -76,7 +76,7 @@ it("saves the observed preference revision and invalidates both inbox and prefer
   };
   vi.mocked(client.PUT)
     .mockResolvedValueOnce({
-      error: { detail: "Consent changed" },
+      error: { status: 409, detail: "Consent changed" },
       response: new Response(null, { status: 409 }),
     } as never)
     .mockResolvedValueOnce({

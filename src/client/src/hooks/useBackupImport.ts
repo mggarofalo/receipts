@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { components } from "@/generated/api";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { getSessionVersion } from "@/lib/auth";
 import { localErrorPolicy } from "@/lib/request-error-policy";
 import { requestTimeout } from "@/lib/request-timeout";

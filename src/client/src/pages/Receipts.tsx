@@ -53,6 +53,7 @@ import {
 import { BulkActionsBar } from "@/components/BulkActionsBar";
 import { useTripByReceiptId } from "@/hooks/useTrips";
 import {
+  EmptyState,
   Icon,
   PageHead,
   YnabChip,
@@ -311,7 +312,7 @@ function ReceiptInlineDetails({
   );
 }
 
-function Receipts() {
+export function Receipts() {
   usePageTitle("Receipts");
   const { params: linkParams, clearParams: clearLinkParams } =
     useEntityLinkParams(HIGHLIGHT_PARAMS);
@@ -584,13 +585,11 @@ function Receipts() {
             entityName="receipts"
           />
         ) : Object.keys(filterValues).length > 0 ? (
-          <div className="empty">
-            <div className="icon-frame">
-              <Icon.Inbox />
-            </div>
-            <h3>No receipts match your filters</h3>
-            <p>Try widening the date range or clearing filters.</p>
-            <div className="actions">
+          <EmptyState
+            icon={Icon.Inbox}
+            title="No receipts match your filters"
+            body="Try widening the date range or clearing filters."
+            actions={
               <button
                 type="button"
                 className="btn"
@@ -598,21 +597,19 @@ function Receipts() {
               >
                 Clear filters
               </button>
-            </div>
-          </div>
+            }
+          />
         ) : (
-          <div className="empty">
-            <div className="icon-frame">
-              <Icon.Inbox />
-            </div>
-            <h3>No receipts yet</h3>
-            <p>Add your first receipt to start tracking spend.</p>
-            <div className="actions">
+          <EmptyState
+            icon={Icon.Inbox}
+            title="No receipts yet"
+            body="Add your first receipt to start tracking spend."
+            actions={
               <Link to="/receipts/new" className="btn primary">
                 <Icon.Plus /> New receipt
               </Link>
-            </div>
-          </div>
+            }
+          />
         )
       ) : (
         <>
@@ -986,5 +983,3 @@ function Receipts() {
     </>
   );
 }
-
-export default Receipts;

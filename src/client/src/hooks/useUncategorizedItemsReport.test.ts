@@ -1,14 +1,17 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import { createQueryWrapper } from "@/test/test-utils";
-import { useUncategorizedItemsReport } from "./useUncategorizedItemsReport";
+import {
+  fetchUncategorizedItemsReportPage,
+  useUncategorizedItemsReport,
+} from "./useUncategorizedItemsReport";
 
 vi.mock("@/lib/api-client", () => ({
-  default: {
+  client: {
     GET: vi.fn(),
   },
 }));
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 const mockClient = vi.mocked(client);
 
 describe("useUncategorizedItemsReport", () => {
@@ -63,6 +66,7 @@ describe("useUncategorizedItemsReport", () => {
             suggestion: undefined,
           },
         },
+        signal: expect.any(AbortSignal),
       },
     );
   });
@@ -101,6 +105,7 @@ describe("useUncategorizedItemsReport", () => {
             suggestion: "with",
           },
         },
+        signal: expect.any(AbortSignal),
       },
     );
   });
@@ -132,6 +137,7 @@ describe("useUncategorizedItemsReport", () => {
         params: {
           query: expect.objectContaining({ suggestion: "without" }),
         },
+        signal: expect.any(AbortSignal),
       },
     );
   });
@@ -151,5 +157,59 @@ describe("useUncategorizedItemsReport", () => {
 
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.error).toEqual(apiError);
+  });
+});
+
+describe("fetchUncategorizedItemsReportPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("requests one page with the given parameters and signal", async () => {
+    const page = { totalCount: 0, items: [] };
+    mockClient.GET.mockResolvedValue({
+      data: page,
+      error: undefined,
+      response: {} as Response,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any);
+    const signal = new AbortController().signal;
+
+    const result = await fetchUncategorizedItemsReportPage(
+      {
+        sortBy: "total",
+        sortDirection: "desc",
+        page: 3,
+        pageSize: 100,
+        suggestion: "with",
+      },
+      signal,
+    );
+
+    expect(result).toBe(page);
+    expect(mockClient.GET).toHaveBeenCalledWith("/api/reports/uncategorized-items", {
+      params: {
+        query: {
+          sortBy: "total",
+          sortDirection: "desc",
+          page: 3,
+          pageSize: 100,
+          suggestion: "with",
+        },
+      },
+      signal,
+    });
+  });
+
+  it("throws the client error", async () => {
+    const apiError = { status: 500, title: "Server error" };
+    mockClient.GET.mockResolvedValue({
+      data: undefined,
+      error: apiError,
+      response: {} as Response,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any);
+
+    await expect(fetchUncategorizedItemsReportPage({})).rejects.toBe(apiError);
   });
 });

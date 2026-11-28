@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { addSessionChangeListener, getSessionVersion } from "@/lib/auth";
 import { localErrorPolicy } from "@/lib/request-error-policy";
 import { queryKeys } from "@/lib/query-invalidation";

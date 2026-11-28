@@ -6,7 +6,7 @@ import {
 } from "./useNormalizedDescriptionMaintenance";
 
 vi.mock("@/lib/api-client", () => ({
-  default: {
+  client: {
     GET: vi.fn(),
     POST: vi.fn(),
   },
@@ -16,7 +16,7 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { toast } from "sonner";
 const mockClient = vi.mocked(client);
 
@@ -51,12 +51,13 @@ describe("useRequeuePendingPreview", () => {
   });
 
   it("treats a bodiless 403 as an error, not an empty preview", async () => {
-    // The endpoint is admin-gated and ASP.NET sends no body on a 403, which openapi-fetch
-    // surfaces as `error: undefined`. Branching on `error` alone would render "nothing to
-    // requeue" to an operator who simply is not allowed to see the number.
+    // The endpoint is admin-gated and ASP.NET sends no body on a 403;
+    // errorNormalizationMiddleware turns that into `{ status: 403 }`, so the preview
+    // fails instead of rendering "nothing to requeue" to an operator who is not allowed
+    // to see the number.
     mockClient.GET.mockResolvedValue({
       data: undefined,
-      error: undefined,
+      error: { status: 403 },
       response: { status: 403, ok: false } as Response,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any);
@@ -151,7 +152,10 @@ describe("useRequeuePendingMutation", () => {
   it("surfaces a 409 stale-preview guard as an error carrying the status", async () => {
     mockClient.POST.mockResolvedValue({
       data: undefined,
-      error: "The set of pending-review descriptions changed since it was previewed.",
+      error: {
+        status: 409,
+        detail: "The set of pending-review descriptions changed since it was previewed.",
+      },
       response: { status: 409, ok: false } as Response,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any);
@@ -177,7 +181,7 @@ describe("useRequeuePendingMutation", () => {
   it("treats a bodiless 403 as a failure rather than a silent success", async () => {
     mockClient.POST.mockResolvedValue({
       data: undefined,
-      error: undefined,
+      error: { status: 403 },
       response: { status: 403, ok: false } as Response,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any);

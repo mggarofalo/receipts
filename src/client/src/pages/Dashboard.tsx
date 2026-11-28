@@ -38,7 +38,7 @@ function getDefaultRange(): DateRange {
   };
 }
 
-function Dashboard() {
+export function Dashboard() {
   usePageTitle("Dashboard");
   const [{ dateRange, categoryView }, updateParams] =
     useReportSearchParams(parseDashboardParams);
@@ -199,5 +199,3 @@ function Dashboard() {
     </>
   );
 }
-
-export default Dashboard;

@@ -5,7 +5,7 @@ import { useSessionMutation } from "@/hooks/useSessionMutation";
 import type { components } from "@/generated/api";
 import type { CategoryChoice } from "@/lib/category-paths";
 import { generateId } from "@/lib/id";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { invalidateDomainChange } from "@/lib/query-invalidation";
 
 interface CategorizeReceiptItemsInput {

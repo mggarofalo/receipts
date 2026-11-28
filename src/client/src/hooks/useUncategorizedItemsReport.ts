@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 
 export interface UncategorizedItemsParams {
   sortBy?: "description" | "total" | "itemCode";
@@ -8,6 +8,27 @@ export interface UncategorizedItemsParams {
   pageSize?: number;
   /** Items Jev has answered for, or not. */
   suggestion?: "any" | "with" | "without";
+}
+
+/** One page of the uncategorized-items report; shared by the hook and the CSV export. */
+export async function fetchUncategorizedItemsReportPage(
+  params: UncategorizedItemsParams,
+  signal?: AbortSignal,
+) {
+  const { data, error } = await client.GET("/api/reports/uncategorized-items", {
+    params: {
+      query: {
+        sortBy: params.sortBy,
+        sortDirection: params.sortDirection,
+        page: params.page,
+        pageSize: params.pageSize,
+        suggestion: params.suggestion,
+      },
+    },
+    signal,
+  });
+  if (error) throw error;
+  return data;
 }
 
 export function useUncategorizedItemsReport(
@@ -24,23 +45,6 @@ export function useUncategorizedItemsReport(
       params.suggestion,
     ],
     placeholderData: keepPreviousData,
-    queryFn: async () => {
-      const { data, error } = await client.GET(
-        "/api/reports/uncategorized-items",
-        {
-          params: {
-            query: {
-              sortBy: params.sortBy,
-              sortDirection: params.sortDirection,
-              page: params.page,
-              pageSize: params.pageSize,
-              suggestion: params.suggestion,
-            },
-          },
-        },
-      );
-      if (error) throw error;
-      return data;
-    },
+    queryFn: ({ signal }) => fetchUncategorizedItemsReportPage(params, signal),
   });
 }

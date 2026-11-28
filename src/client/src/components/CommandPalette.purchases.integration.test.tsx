@@ -7,7 +7,7 @@ import { http, HttpResponse } from "msw";
 import { server } from "@/test/msw/server";
 import { renderWithQueryClient } from "@/test/test-utils";
 import { CommandPalette } from "./CommandPalette";
-import PurchaseSearch from "@/pages/PurchaseSearch";
+import { PurchaseSearch } from "@/pages/PurchaseSearch";
 vi.mock("@/lib/command-palette/entity-results", () => ({
   useEntityResults: () => [],
 }));

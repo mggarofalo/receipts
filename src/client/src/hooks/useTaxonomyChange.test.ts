@@ -6,11 +6,11 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import type { components } from "@/generated/api";
-import mockClient, { resetMockClient } from "@/test/mock-api-client";
+import { mockClient, resetMockClient } from "@/test/mock-api-client";
 import { queryKeys } from "@/lib/query-invalidation";
 import { useTaxonomyChange } from "./useTaxonomyChange";
 
-vi.mock("@/lib/api-client", () => ({ default: mockClient }));
+vi.mock("@/lib/api-client", () => ({ client: mockClient }));
 
 type Revision = components["schemas"]["TaxonomyRevisionResponse"];
 type Request = components["schemas"]["TaxonomyChangeRequest"];

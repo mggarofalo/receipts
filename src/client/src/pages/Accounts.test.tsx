@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import { mockQueryResult } from "@/test/mock-hooks";
 import { mockAccountResponse, mockCardResponse } from "@/test/mock-api";
-import Accounts from "./Accounts";
+import { Accounts } from "./Accounts";
 
 vi.mock("@/hooks/usePageTitle", () => ({
   usePageTitle: vi.fn(),

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { localErrorPolicy } from "@/lib/request-error-policy";
 import {
@@ -193,8 +193,8 @@ function HistoricalAssistanceForActor({
           params: { query: { offset: 0, limit: 25 } },
         },
       );
-      if (result.error || !result.data)
-        throw result.error ?? new Error("Response unavailable");
+      if (result.error) throw result.error;
+      if (!result.data) throw new Error("Response unavailable");
       return result.data;
     },
   });
@@ -219,8 +219,8 @@ function HistoricalAssistanceForActor({
           params: { path: { operationId: savedIntent!.operationId } },
         },
       );
-      if (result.error || !result.data)
-        throw result.error ?? new Error("Response unavailable");
+      if (result.error) throw result.error;
+      if (!result.data) throw new Error("Response unavailable");
       let storageError: string | undefined;
       if (result.data.operationId === savedIntent!.operationId) {
         try {
@@ -254,8 +254,8 @@ function HistoricalAssistanceForActor({
           params: { path: { operationId: displayedId! } },
         },
       );
-      if (result.error || !result.data)
-        throw result.error ?? new Error("Response unavailable");
+      if (result.error) throw result.error;
+      if (!result.data) throw new Error("Response unavailable");
       return result.data;
     },
   });

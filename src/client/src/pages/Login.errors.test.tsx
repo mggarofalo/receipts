@@ -10,7 +10,7 @@ import { AppearanceProvider } from "@/contexts/AppearanceContext";
 import { createAppQueryClient } from "@/lib/query-client";
 import { clearTokens } from "@/lib/auth";
 import { clearServerErrorPageFlag } from "@/lib/server-error-bus";
-import Login from "./Login";
+import { Login } from "./Login";
 
 let status = 429;
 const server = setupServer(

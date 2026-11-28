@@ -24,7 +24,7 @@ import { clearServerErrorPageFlag } from "@/lib/server-error-bus";
 import { locationHistory } from "@/lib/location-history";
 import type { ReceiptLineItem } from "./LineItemsSection";
 import type { ReceiptTransaction } from "./TransactionsSection";
-import NewReceiptPage from "./NewReceiptPage";
+import { NewReceiptPage } from "./NewReceiptPage";
 import "@/test/setup-combobox-polyfills";
 
 // Typed child-input fixtures supply valid rows. The actual page/header, MRU,

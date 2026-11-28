@@ -3,11 +3,10 @@ import { useMemo } from "react";
 import { useStableQuery } from "@/hooks/useStableQuery";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { fetchAllOffsetPages } from "@/lib/fetch-all-offset-pages";
 import { localErrorPolicy, toastErrorPolicy } from "@/lib/request-error-policy";
 import { handleGlobalError } from "@/lib/global-error-handler";
-import { toApiError } from "@/lib/problem-details";
 import { toast } from "sonner";
 import type { components } from "@/generated/api";
 
@@ -299,7 +298,7 @@ export function mergeCardsPreviewQueryOptions(
     staleTime: 0,
     retry: false,
     queryFn: async ({ signal }): Promise<MergeCardsPreview | null> => {
-      const { data, error, response } = await client.POST(
+      const { data, error } = await client.POST(
         "/api/cards/merge/preview",
         {
           signal,
@@ -312,7 +311,7 @@ export function mergeCardsPreviewQueryOptions(
           },
         },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data ?? null;
     },
   });
@@ -340,25 +339,22 @@ export function useMergeCards() {
         },
       });
 
-      // Branch on the status, NOT on `error` being truthy. Merge rejects with
-      // bodiless responses (403 from RequireAdmin, 404 for a stale card or
-      // target account), and openapi-fetch reports those as `error: undefined`
-      // — so `if (error)` would fall through and report a destructive
-      // operation that never happened as a success.
+      // Merge rejects with bodiless responses (403 from RequireAdmin, 404 for a
+      // stale card or target account). errorNormalizationMiddleware gives those
+      // a `{ status }` error, so a destructive operation that never happened is
+      // not reported as a success.
       // Falling back to zeroes on a bodiless 200 is deliberate: the generic
       // "Cards merged" that used to be shown unconditionally is exactly the claim
       // this endpoint can no longer make without evidence. No body, no boast.
       if (response.ok) return data ?? NO_IMPACT;
 
-      // `error &&` matters now that the guard above is a status check rather
-      // than a truthiness check: without it a bodiless 409 would reach the
-      // dereference below and throw a TypeError, which the global handler
-      // would misreport as a network failure.
-      if (response.status === 409 && error) {
-        const body = error as unknown as {
-          message: string;
-          conflicts: YnabMappingConflict[];
-        };
+      // Only a body that lists conflicts is a resolvable conflict. A bodiless
+      // 409 arrives normalised as `{ status: 409 }` and stays a plain error.
+      const body = error as unknown as {
+        message: string;
+        conflicts?: YnabMappingConflict[];
+      };
+      if (response.status === 409 && Array.isArray(body.conflicts)) {
         const conflict: MergeCardsConflict = {
           conflict: true,
           message: body.message,
@@ -370,9 +366,9 @@ export function useMergeCards() {
       // Everything else goes to the global handler as a ProblemDetails-shaped
       // object. Since RECEIPTS-886 the merge endpoint already answers that way
       // for its most useful rejections ("all of its cards must be included in
-      // the merge, or none"); toApiError still stamps the real HTTP status over
-      // the body, which is what the bodiless 403/404 case depends on.
-      throw toApiError(response.status, error);
+      // the merge, or none"); errorNormalizationMiddleware gives the bodiless
+      // 403/404 case the same shape, with the real HTTP status.
+      throw error;
     },
     onSuccess: (impact) => {
       // A merge that changed nothing has nothing to invalidate, and saying "Cards

@@ -86,7 +86,7 @@ function PurchaseQueryForm({
   );
 }
 
-export default function PurchaseSearch() {
+export function PurchaseSearch() {
   usePageTitle("Purchase history");
   const [params, setParams] = useSearchParams();
   const q = (params.get("q") ?? "").trim();

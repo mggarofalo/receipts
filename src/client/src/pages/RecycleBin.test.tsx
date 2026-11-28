@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
 import { mockQueryResult, mockMutationResult } from "@/test/mock-hooks";
-import RecycleBin from "./RecycleBin";
+import { RecycleBin } from "./RecycleBin";
 
 vi.mock("@/hooks/usePageTitle", () => ({
   usePageTitle: vi.fn(),

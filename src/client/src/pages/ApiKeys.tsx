@@ -9,7 +9,7 @@ import { useOpenNewItem } from "@/hooks/useOpenNewItem";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { showSuccess, showError } from "@/lib/toast";
 import { capitalize, formatTimestampDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -107,7 +107,7 @@ function statusBadgeVariant(
   }
 }
 
-function ApiKeys() {
+export function ApiKeys() {
   usePageTitle("API Keys");
   const queryClient = useQueryClient();
   const { isAdmin } = usePermission();
@@ -583,5 +583,3 @@ function ApiKeys() {
     </>
   );
 }
-
-export default ApiKeys;

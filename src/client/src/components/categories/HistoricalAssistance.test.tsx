@@ -11,7 +11,7 @@ import {
   renderWithQueryClient as renderWithQueryClientBase,
 } from "@/test/test-utils";
 import { QueryClientProvider } from "@tanstack/react-query";
-import mockClient, { resetMockClient } from "@/test/mock-api-client";
+import { mockClient, resetMockClient } from "@/test/mock-api-client";
 import { findStorageMethodOwner } from "@/test/storage-spy";
 import { HistoricalAssistance } from "./HistoricalAssistance";
 import { AuthContext } from "@/contexts/auth-context";
@@ -40,7 +40,7 @@ const savedBody = () => ({
   groups: [row("Original").group],
 });
 
-vi.mock("@/lib/api-client", () => ({ default: mockClient }));
+vi.mock("@/lib/api-client", () => ({ client: mockClient }));
 
 const row = (name: string, purchaseCount = 3) => ({
   group: { store: "Shop", rawDescription: name, itemCode: null },

@@ -18,11 +18,11 @@ import { AuthProvider } from "@/contexts/AuthContext";
 import { AppearanceProvider } from "@/contexts/AppearanceContext";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { RootLayout } from "@/components/RootLayout";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { createAppQueryClient } from "@/lib/query-client";
 import { clearTokens, setTokens } from "@/lib/auth";
 import { clearServerErrorPageFlag } from "@/lib/server-error-bus";
-import ReceiptDetail from "./ReceiptDetail";
+import { ReceiptDetail } from "./ReceiptDetail";
 import "@/test/setup-combobox-polyfills";
 
 const receiptId = "95000000-0000-4000-8000-000000000002";

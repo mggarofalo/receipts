@@ -3,7 +3,7 @@ import { screen, within } from "@testing-library/react";
 import { renderWithQueryClient } from "@/test/test-utils";
 import { mockQueryResult, mockMutationResult } from "@/test/mock-hooks";
 import { mockCardResponse } from "@/test/mock-api";
-import Cards from "./Cards";
+import { Cards } from "./Cards";
 
 vi.mock("@/hooks/usePageTitle", () => ({
   usePageTitle: vi.fn(),

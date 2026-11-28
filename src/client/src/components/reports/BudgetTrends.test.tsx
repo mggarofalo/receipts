@@ -5,7 +5,7 @@ import { renderWithQueryClient } from "@/test/test-utils";
 import { mockQueryResult } from "@/test/mock-hooks";
 import type { BudgetTrendsResult } from "@/lib/budget-trends";
 import type { Envelope, Occasion } from "@/hooks/useEnvelopes";
-import BudgetTrends from "./BudgetTrends";
+import { BudgetTrends } from "./BudgetTrends";
 
 // jsdom polyfills required by the Radix Select used for Top N.
 beforeAll(() => {

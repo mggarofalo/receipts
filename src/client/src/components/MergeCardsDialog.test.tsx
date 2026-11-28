@@ -20,7 +20,7 @@ const businessPost = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/api-client", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/api-client")>(),
-  default: {
+  client: {
     GET: vi.fn(),
     POST: vi.fn((path: string, options: unknown) => path === "/api/cards/merge/preview"
       ? Promise.resolve({ data: DEFAULT_PREVIEW, response: { status: 200, ok: true } })
@@ -51,7 +51,7 @@ vi.mock("@/hooks/useCards", async (importOriginal) => {
   };
 });
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { toast } from "sonner";
 import { useMergeCardsPreview } from "@/hooks/useCards";
 

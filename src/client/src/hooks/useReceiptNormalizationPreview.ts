@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { localErrorPolicy } from "@/lib/request-error-policy";
-import { toApiError } from "@/lib/problem-details";
 import {
   normalizationSourceKey,
   type ReceiptNormalizationSource,
@@ -23,7 +22,7 @@ export function useReceiptNormalizationPreview(
     enabled:
       !!source.location.trim() && !!source.description.trim() && !isDebouncing,
     queryFn: async ({ signal }) => {
-      const { data, error, response } = await client.POST(
+      const { data, error } = await client.POST(
         "/api/receipt-items/normalization-preview",
         {
           ...localErrorPolicy.request,
@@ -31,7 +30,7 @@ export function useReceiptNormalizationPreview(
           body: { source, query: query || null, offset, limit: 10 },
         },
       );
-      if (!response.ok) throw toApiError(response.status, error);
+      if (error) throw error;
       return data!;
     },
   });

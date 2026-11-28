@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { localErrorPolicy } from "@/lib/request-error-policy";
 import { repairDomainChange, queryKeys } from "@/lib/query-invalidation";
@@ -27,8 +27,8 @@ export function useTaxonomyChange(options?: {
         ...localErrorPolicy.request,
         body,
       });
-      if (error || !data)
-        throw error ?? new Error("No taxonomy revision returned");
+      if (error) throw error;
+      if (!data) throw new Error("No taxonomy revision returned");
       return data;
     },
     onSuccess: async (saved, body) => {

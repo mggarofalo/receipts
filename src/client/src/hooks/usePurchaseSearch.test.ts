@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { createQueryWrapper } from "@/test/test-utils";
 import { usePurchaseSearch } from "./usePurchaseSearch";
 const { get } = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock("@/lib/api-client", () => ({ default: { GET: get } }));
+vi.mock("@/lib/api-client", () => ({ client: { GET: get } }));
 const classification = {
   categoryView: "asClassified",
   assignmentSelection: "currentPointer",

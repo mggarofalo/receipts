@@ -4,7 +4,7 @@ import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { assertSessionCurrent, getSessionVersion } from "@/lib/auth";
 import { showSuccess, showError } from "@/lib/toast";
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { localErrorPolicy } from "@/lib/request-error-policy";
 import { requestTimeout } from "@/lib/request-timeout";
 

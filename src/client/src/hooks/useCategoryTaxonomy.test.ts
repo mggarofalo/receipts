@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import { createQueryWrapper } from "@/test/test-utils";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { useCategoryTaxonomy } from "./useCategoryTaxonomy";
 
-vi.mock("@/lib/api-client", () => ({ default: { GET: vi.fn() } }));
+vi.mock("@/lib/api-client", () => ({ client: { GET: vi.fn() } }));
 
 beforeEach(() => vi.clearAllMocks());
 

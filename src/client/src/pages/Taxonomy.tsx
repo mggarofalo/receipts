@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { MoreHorizontal, Plus } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { localErrorPolicy } from "@/lib/request-error-policy";
 import { extractErrorMessage } from "@/lib/problem-details";
@@ -157,7 +157,8 @@ function TaxonomyEditor({
             ...localErrorPolicy.request,
             signal,
           });
-          if (error || !data) throw error ?? new Error("No taxonomy returned");
+          if (error) throw error;
+          if (!data) throw new Error("No taxonomy returned");
           return data;
         },
       });
@@ -321,7 +322,7 @@ function TaxonomyEditor({
   );
 }
 
-export default function Taxonomy() {
+export function Taxonomy() {
   usePageTitle("Categories");
   const { isAdmin } = usePermission();
   const [params] = useSearchParams();
@@ -349,8 +350,8 @@ export default function Taxonomy() {
             ...localErrorPolicy.request,
             signal,
           });
-      if (result.error || !result.data)
-        throw result.error ?? new Error("No taxonomy returned");
+      if (result.error) throw result.error;
+      if (!result.data) throw new Error("No taxonomy returned");
       return result.data;
     },
   });

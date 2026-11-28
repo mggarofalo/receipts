@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 
 export interface SpendingByNormalizedDescriptionParams {
   from?: string;
@@ -8,6 +8,28 @@ export interface SpendingByNormalizedDescriptionParams {
   sortDirection?: "asc" | "desc";
   page?: number;
   pageSize?: number;
+}
+
+/** One page of the spending-by-normalized-description report; shared by the hook and the CSV export. */
+export async function fetchSpendingByNormalizedDescriptionReportPage(
+  params: SpendingByNormalizedDescriptionParams,
+  signal?: AbortSignal,
+) {
+  const { data, error } = await client.GET("/api/reports/spending-by-normalized-description", {
+    params: {
+      query: {
+        from: params.from,
+        to: params.to,
+        sortBy: params.sortBy,
+        sortDirection: params.sortDirection,
+        page: params.page,
+        pageSize: params.pageSize,
+      },
+    },
+    signal,
+  });
+  if (error) throw error;
+  return data;
 }
 
 export function useSpendingByNormalizedDescription(
@@ -25,24 +47,6 @@ export function useSpendingByNormalizedDescription(
       params.pageSize,
     ],
     placeholderData: keepPreviousData,
-    queryFn: async () => {
-      const { data, error } = await client.GET(
-        "/api/reports/spending-by-normalized-description",
-        {
-          params: {
-            query: {
-              from: params.from,
-              to: params.to,
-              sortBy: params.sortBy,
-              sortDirection: params.sortDirection,
-              page: params.page,
-              pageSize: params.pageSize,
-            },
-          },
-        },
-      );
-      if (error) throw error;
-      return data;
-    },
+    queryFn: ({ signal }) => fetchSpendingByNormalizedDescriptionReportPage(params, signal),
   });
 }

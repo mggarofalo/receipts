@@ -8,7 +8,7 @@ import { usePageTitle } from "@/hooks/usePageTitle";
  * without an authenticated session and the app chooses to land them here
  * instead of `/login` — e.g. a deep-link they followed from email.
  */
-function Unauthorized() {
+export function Unauthorized() {
   usePageTitle("Sign in required");
 
   return (
@@ -36,5 +36,3 @@ function Unauthorized() {
     </div>
   );
 }
-
-export default Unauthorized;

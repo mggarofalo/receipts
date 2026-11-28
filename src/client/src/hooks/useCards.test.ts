@@ -5,7 +5,7 @@ import { createElement, type ReactNode } from "react";
 
 vi.mock("@/lib/api-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api-client")>()),
-  default: {
+  client: {
     GET: vi.fn(),
     POST: vi.fn(),
     PUT: vi.fn(),
@@ -17,7 +17,7 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { toast } from "sonner";
 import {
   useCards,
@@ -356,7 +356,7 @@ describe("useCards", () => {
 
   it("merge mutation presents non-conflict failure once through its local hook owner", async () => {
     (client.POST as Mock).mockResolvedValue({
-      error: { message: "boom" },
+      error: { status: 500, title: "boom" },
       response: { status: 500, ok: false },
     });
 
@@ -377,14 +377,13 @@ describe("useCards", () => {
   // A merge is destructive — it deletes the emptied source accounts — so the one
   // outcome the hook must never produce is "reported as merged when it wasn't".
   // 403 (RequireAdmin) and 404 (stale card/account) both arrive with an EMPTY
-  // body, which openapi-fetch reports as `error: undefined`. Branching on
-  // `error` instead of the status silently turned those into successes.
+  // body; errorNormalizationMiddleware hands the hook `{ status }` for them.
   it.each([403, 404])(
     "merge mutation rejects a bodiless %i instead of reporting success",
     async (status) => {
       (client.POST as Mock).mockResolvedValue({
         data: undefined,
-        error: undefined,
+        error: { status },
         response: { status, ok: false },
       });
 
@@ -418,7 +417,7 @@ describe("useCards", () => {
   it("merge mutation does not crash on a 409 that carries no body", async () => {
     (client.POST as Mock).mockResolvedValue({
       data: undefined,
-      error: undefined,
+      error: { status: 409 },
       response: { status: 409, ok: false },
     });
 
@@ -443,12 +442,13 @@ describe("useCards", () => {
     expect(caught).toMatchObject({ status: 409 });
   });
 
-  it("merge mutation preserves a bare-string 400 reason as ProblemDetails detail", async () => {
+  it("merge mutation passes a 400 ProblemDetails reason through", async () => {
     const reason =
       "Source account would be partially merged: all of its cards must be included in the merge, or none.";
     (client.POST as Mock).mockResolvedValue({
       data: undefined,
-      error: reason,
+      // The shape errorNormalizationMiddleware gives a bare JSON string body.
+      error: { status: 400, detail: reason },
       response: { status: 400, ok: false },
     });
 

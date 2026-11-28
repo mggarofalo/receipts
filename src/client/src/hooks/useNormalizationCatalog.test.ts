@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type PropsWithChildren } from "react";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { repairDomainChange } from "@/lib/query-invalidation";
 import { extractErrorMessage } from "@/lib/problem-details";
 import { createQueryWrapper } from "@/test/test-utils";
@@ -20,7 +20,7 @@ import {
 } from "./useNormalizationCatalog";
 
 vi.mock("@/lib/api-client", () => ({
-  default: { GET: vi.fn(), POST: vi.fn() },
+  client: { GET: vi.fn(), POST: vi.fn() },
 }));
 vi.mock("@/lib/query-invalidation", () => ({
   repairDomainChange: vi.fn().mockResolvedValue(undefined),

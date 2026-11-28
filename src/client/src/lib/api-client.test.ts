@@ -334,6 +334,27 @@ describe("errorNormalizationMiddleware.onResponse", () => {
     });
   });
 
+  it("stamps the real status over a ProblemDetails body whose status disagrees", async () => {
+    // A stale numeric `status` must not survive: callers trust `error.status`.
+    const problem = {
+      type: "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+      title: "Conflict",
+      status: 200,
+      detail: "Cannot delete — 3 transaction(s) reference this card",
+      transactionCount: 3,
+    };
+    const response = () => new Response(JSON.stringify(problem), {
+      status: 409,
+      headers: { "Content-Type": "application/problem+json" },
+    });
+
+    expect(await callOnResponse(response())).toBeInstanceOf(Response);
+    expect(await errorAsSeenByCallers(response())).toEqual({
+      ...problem,
+      status: 409,
+    });
+  });
+
   it("leaves an array body untouched rather than spreading its indices", async () => {
     const body = ["first", "second"];
 

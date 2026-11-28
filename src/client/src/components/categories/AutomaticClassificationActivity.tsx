@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import { useCategoryTaxonomy } from "@/hooks/useCategoryTaxonomy";
 import { useAuth } from "@/hooks/useAuth";
 import { categoryPaths } from "@/lib/category-paths";
@@ -31,7 +31,8 @@ export function AutomaticClassificationActivity() {
           signal,
         },
       );
-      if (error || !data) throw error ?? new Error("Activity unavailable");
+      if (error) throw error;
+      if (!data) throw new Error("Activity unavailable");
       return data;
     },
   });
@@ -47,8 +48,8 @@ export function AutomaticClassificationActivity() {
         const { data, error } = await client.GET("/api/taxonomy", {
           ...localErrorPolicy.request,
         });
-        if (error || !data)
-          throw error ?? new Error("Current categories unavailable");
+        if (error) throw error;
+        if (!data) throw new Error("Current categories unavailable");
         revision = data.id;
         checkingCategories = false;
       }
@@ -67,7 +68,8 @@ export function AutomaticClassificationActivity() {
             },
           },
         );
-        if (error || !data) throw error ?? new Error("Undo unavailable");
+        if (error) throw error;
+        if (!data) throw new Error("Undo unavailable");
         if (data.state === "undone") break;
       }
       await queryClient.invalidateQueries({

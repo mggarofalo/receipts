@@ -4,12 +4,12 @@ import { isPageSize } from "@/lib/page-size";
 import { useCallback, useMemo } from "react";
 import { Link } from "react-router";
 import {
+  fetchSpendingByNormalizedDescriptionReportPage,
   useSpendingByNormalizedDescription,
   type SpendingByNormalizedDescriptionParams,
 } from "@/hooks/useSpendingByNormalizedDescription";
 import { useCsvExport } from "@/hooks/useCsvExport";
 import { useReportSearchParams } from "@/hooks/useReportSearchParams";
-import client from "@/lib/api-client";
 import { csvFilename } from "@/lib/export-csv";
 import { fetchAllReportPages } from "@/lib/fetch-all-report-pages";
 import { formatCurrency } from "@/lib/format";
@@ -98,7 +98,7 @@ function formatShare(amount: number, grandTotal: number): string {
   return `${((amount / grandTotal) * 100).toFixed(1)}%`;
 }
 
-export default function SpendingByNormalizedDescription() {
+export function SpendingByNormalizedDescription() {
   const [urlParams, updateParams] = useReportSearchParams(
     parseSpendingByNormalizedDescriptionParams,
   );
@@ -191,22 +191,14 @@ export default function SpendingByNormalizedDescription() {
       rows: async () => {
         const allItems = await fetchAllReportPages(
           async (exportPage, exportPageSize) => {
-            const { data: pageData, error } = await client.GET(
-              "/api/reports/spending-by-normalized-description",
-              {
-                params: {
-                  query: {
-                    from: dateRange.startDate,
-                    to: dateRange.endDate,
-                    sortBy,
-                    sortDirection,
-                    page: exportPage,
-                    pageSize: exportPageSize,
-                  },
-                },
-              },
-            );
-            if (error) throw error;
+            const pageData = await fetchSpendingByNormalizedDescriptionReportPage({
+              from: dateRange.startDate,
+              to: dateRange.endDate,
+              sortBy,
+              sortDirection,
+              page: exportPage,
+              pageSize: exportPageSize,
+            });
             return {
               items: pageData?.items ?? [],
               totalCount: Number(pageData?.totalCount ?? 0),

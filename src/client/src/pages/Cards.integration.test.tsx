@@ -6,7 +6,7 @@ import { server } from "@/test/msw/server";
 import { accounts } from "@/test/msw/fixtures/accounts";
 import { createListHandlers } from "@/test/msw/handler-factories";
 import { renderWithQueryClient } from "@/test/test-utils";
-import Cards from "./Cards";
+import { Cards } from "./Cards";
 
 beforeEach(() => {
   localStorage.clear();

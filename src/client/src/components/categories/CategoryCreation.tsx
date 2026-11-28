@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import client from "@/lib/api-client";
+import { client } from "@/lib/api-client";
 import {
   useTaxonomyChange,
   type TaxonomyChangeRequest,
@@ -106,7 +106,8 @@ export function CategoryCreation({
         "/api/taxonomy",
         localErrorPolicy.request,
       );
-      if (error || !data) throw error ?? new Error("No taxonomy returned");
+      if (error) throw error;
+      if (!data) throw new Error("No taxonomy returned");
       await cache.cancelQueries({
         queryKey: queryKeys.taxonomyCurrent,
         exact: true,

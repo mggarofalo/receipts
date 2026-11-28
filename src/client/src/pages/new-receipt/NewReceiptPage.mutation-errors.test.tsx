@@ -17,7 +17,7 @@ import { clearServerErrorPageFlag } from "@/lib/server-error-bus";
 import type { ReceiptLineItem } from "./LineItemsSection";
 import type { ReceiptTransaction } from "./TransactionsSection";
 import { normalizationSourceKey } from "@/lib/receipt-normalization";
-import NewReceiptPage from "./NewReceiptPage";
+import { NewReceiptPage } from "./NewReceiptPage";
 import "@/test/setup-combobox-polyfills";
 
 // Supply valid rows at child input boundaries. The actual page/header validation,
