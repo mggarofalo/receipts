@@ -1,3 +1,5 @@
+import { formatCurrency } from "./format";
+
 export function purchaseSearchHref(query: string): string {
   return `/search?${new URLSearchParams({ q: query.trim() })}`;
 }
@@ -8,11 +10,9 @@ export function formatPurchasePrice(
   currency: string,
   unitPrice = false,
 ): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency,
+  return formatCurrency(amount, currency, {
     currencyDisplay: "code",
     minimumFractionDigits: 2,
     maximumFractionDigits: unitPrice ? 4 : 2,
-  }).format(amount);
+  });
 }

@@ -1,4 +1,5 @@
 import { useState, useCallback } from "react";
+import { formatTimestampDate } from "@/lib/format";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -215,11 +216,6 @@ function AdminUsers() {
     });
   }
 
-  function formatDate(dateStr: string | null | undefined) {
-    if (!dateStr) return "-";
-    return new Date(dateStr).toLocaleDateString();
-  }
-
   return (
     <>
       <PageHead
@@ -311,8 +307,12 @@ function AdminUsers() {
                           {user.isDisabled ? "Disabled" : "Active"}
                         </Badge>
                       </TableCell>
-                      <TableCell>{formatDate(user.createdAt)}</TableCell>
-                      <TableCell>{formatDate(user.lastLoginAt)}</TableCell>
+                      <TableCell>
+                        {formatTimestampDate(user.createdAt, "-")}
+                      </TableCell>
+                      <TableCell>
+                        {formatTimestampDate(user.lastLoginAt, "-")}
+                      </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-1">
                           <Button

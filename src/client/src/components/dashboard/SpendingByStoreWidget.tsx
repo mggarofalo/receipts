@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { formatCurrencyWhole } from "@/lib/format";
 import { ChartCard, BarChart } from "@/components/charts";
 import { useDashboardSpendingByStore } from "@/hooks/useDashboard";
 import type { DateRange } from "@/hooks/useDashboard";
@@ -6,15 +7,6 @@ import type { DateRange } from "@/hooks/useDashboard";
 interface SpendingByStoreWidgetProps {
   dateRange: DateRange;
   className?: string;
-}
-
-function formatCurrency(value: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(value);
 }
 
 export function SpendingByStoreWidget({
@@ -52,7 +44,7 @@ export function SpendingByStoreWidget({
         <BarChart
           data={chartData}
           layout="horizontal"
-          formatValue={formatCurrency}
+          formatValue={formatCurrencyWhole}
           aria-labelledby={titleId}
         />
         {items.length > 0 && (
@@ -79,10 +71,10 @@ export function SpendingByStoreWidget({
                       {item.visitCount}
                     </td>
                     <td className="py-2 pr-4 text-right tabular-nums">
-                      {formatCurrency(Number(item.totalAmount ?? 0))}
+                      {formatCurrencyWhole(Number(item.totalAmount ?? 0))}
                     </td>
                     <td className="py-2 text-right tabular-nums">
-                      {formatCurrency(Number(item.averagePerVisit ?? 0))}
+                      {formatCurrencyWhole(Number(item.averagePerVisit ?? 0))}
                     </td>
                   </tr>
                 ))}

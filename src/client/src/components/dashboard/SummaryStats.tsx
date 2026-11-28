@@ -1,20 +1,13 @@
 import { useDashboardSummary } from "@/hooks/useDashboard";
 import type { DateRange } from "@/hooks/useDashboard";
 import type { CategoryReportView } from "@/lib/report-params";
+import { formatCurrency } from "@/lib/format";
 import { StatCard } from "./StatCard";
 
 interface SummaryStatsProps {
   dateRange: DateRange;
   categoryView: CategoryReportView;
   className?: string;
-}
-
-function formatCurrency(value: number | string | undefined): string {
-  const num = Number(value ?? 0);
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-  }).format(num);
 }
 
 export function SummaryStats({
@@ -33,12 +26,12 @@ export function SummaryStats({
       />
       <StatCard
         title="Total spent"
-        value={formatCurrency(data?.totalSpent)}
+        value={formatCurrency(Number(data?.totalSpent ?? 0))}
         loading={isLoading}
       />
       <StatCard
         title="Avg trip"
-        value={formatCurrency(data?.averageTripAmount)}
+        value={formatCurrency(Number(data?.averageTripAmount ?? 0))}
         loading={isLoading}
       />
       <StatCard

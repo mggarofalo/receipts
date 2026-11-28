@@ -11,7 +11,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import client from "@/lib/api-client";
 import { showSuccess, showError } from "@/lib/toast";
-import { capitalize } from "@/lib/format";
+import { capitalize, formatTimestampDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Icon, PageHead } from "@/components/primitives";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -105,11 +105,6 @@ function statusBadgeVariant(
     case "revoked":
       return "destructive";
   }
-}
-
-function formatDate(dateStr: string | null | undefined): string {
-  if (!dateStr) return "-";
-  return new Date(dateStr).toLocaleDateString();
 }
 
 function ApiKeys() {
@@ -392,9 +387,15 @@ function ApiKeys() {
                           <TableCell className="font-medium">
                             {key.name}
                           </TableCell>
-                          <TableCell>{formatDate(key.createdAt)}</TableCell>
-                          <TableCell>{formatDate(key.lastUsedAt)}</TableCell>
-                          <TableCell>{formatDate(key.expiresAt)}</TableCell>
+                          <TableCell>
+                            {formatTimestampDate(key.createdAt, "-")}
+                          </TableCell>
+                          <TableCell>
+                            {formatTimestampDate(key.lastUsedAt, "-")}
+                          </TableCell>
+                          <TableCell>
+                            {formatTimestampDate(key.expiresAt, "-")}
+                          </TableCell>
                           <TableCell>
                             <Badge variant={statusBadgeVariant(status)}>
                               {capitalize(status)}

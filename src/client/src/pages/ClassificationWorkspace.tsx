@@ -13,6 +13,7 @@ import { extractErrorMessage } from "@/lib/problem-details";
 import { categoryPaths, type CategoryChoice } from "@/lib/category-paths";
 import { CategoryPathPicker } from "@/components/categories/CategoryPathPicker";
 import { assistanceSuggestions } from "@/lib/assistance-candidates";
+import { formatCurrency, formatDateTime } from "@/lib/format";
 import { RememberCategoryControl } from "@/components/categories/RememberCategory";
 import { AutomaticClassificationActivity } from "@/components/categories/AutomaticClassificationActivity";
 import { PageHead } from "@/components/primitives";
@@ -204,7 +205,7 @@ export default function ClassificationWorkspace() {
             >
               <p>
                 {entry.affectedItemCount} item(s) classified on{" "}
-                {new Date(entry.savedAt).toLocaleString()}.
+                {formatDateTime(entry.savedAt)}.
               </p>
               <p>
                 Saved category: {entry.categoryId}. This records the completed
@@ -872,7 +873,7 @@ function SuggestionCard({
             {item.confidence == null
               ? "not provided"
               : `${Math.round(item.confidence * 100)}%`}
-            . Suggested {new Date(item.createdAt).toLocaleString()}.
+            . Suggested {formatDateTime(item.createdAt)}.
           </p>
           {!item.isCurrent && (
             <p role="alert">
@@ -945,10 +946,10 @@ function SuggestionCard({
                       </span>
                       <span className="block text-muted-foreground">
                         {receiptItem.date} · {receiptItem.store} ·{" "}
-                        {new Intl.NumberFormat(undefined, {
-                          style: "currency",
-                          currency: receiptItem.currency,
-                        }).format(receiptItem.totalAmount)}
+                        {formatCurrency(
+                          receiptItem.totalAmount,
+                          receiptItem.currency,
+                        )}
                       </span>
                       <Link
                         className="underline"

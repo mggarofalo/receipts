@@ -83,25 +83,6 @@ export function actionBadgeVariant(
   }
 }
 
-export function formatAuditTimestamp(iso: string): string {
-  return new Date(iso).toLocaleString();
-}
-
-export function relativeTime(iso: string): string {
-  const now = Date.now();
-  const then = new Date(iso).getTime();
-  const diffSeconds = Math.floor((now - then) / 1000);
-
-  if (diffSeconds < 60) return "just now";
-  const diffMinutes = Math.floor(diffSeconds / 60);
-  if (diffMinutes < 60) return `${diffMinutes}m ago`;
-  const diffHours = Math.floor(diffMinutes / 60);
-  if (diffHours < 24) return `${diffHours}h ago`;
-  const diffDays = Math.floor(diffHours / 24);
-  if (diffDays < 30) return `${diffDays}d ago`;
-  return formatAuditTimestamp(iso);
-}
-
 export function truncateId(id: string, length = 8): string {
   return id.length > length ? `${id.slice(0, length)}...` : id;
 }

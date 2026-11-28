@@ -3,6 +3,7 @@ import { ChartCard, DonutChart } from "@/components/charts";
 import { useDashboardSpendingByCategory } from "@/hooks/useDashboard";
 import type { DateRange, CategoryReportOptions } from "@/hooks/useDashboard";
 import type { components } from "@/generated/api";
+import { formatCurrency } from "@/lib/format";
 
 type Item = components["schemas"]["SpendingCategoryItem"];
 const MAX_SLICES = 5;
@@ -81,10 +82,7 @@ export function SpendingByCategoryWidget({
             ];
       const total = items.reduce((sum, item) => sum + item.amount, 0);
       const percentage = items.reduce((sum, item) => sum + item.percentage, 0);
-      const formatMoney = (value: number) =>
-        new Intl.NumberFormat("en-US", { style: "currency", currency }).format(
-          value,
-        );
+      const formatMoney = (value: number) => formatCurrency(value, currency);
       const formatValue = (value: number) =>
         `${formatMoney(value)} (${total ? ((value / total) * percentage).toFixed(1) : "0.0"}% of ${currency})`;
       return { currency, items, chartData, total, formatMoney, formatValue };

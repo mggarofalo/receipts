@@ -26,6 +26,7 @@ import {
   type Granularity,
 } from "@/lib/trend-granularity";
 import { csvFilename } from "@/lib/export-csv";
+import { formatCurrency } from "@/lib/format";
 import type { CategoryTrendsParams } from "@/hooks/useCategoryTrendsReport";
 import { Button } from "@/components/ui/button";
 import {
@@ -262,7 +263,7 @@ export default function CategoryTrends() {
                 <p className="text-sm font-medium">
                   {group.currency}
                   {group.total !== undefined
-                    ? ` - ${new Intl.NumberFormat("en-US", { style: "currency", currency: group.currency }).format(group.total)} total`
+                    ? ` - ${formatCurrency(group.total, group.currency)} total`
                     : ""}
                 </p>
                 <StackedAreaChart
@@ -270,10 +271,7 @@ export default function CategoryTrends() {
                   buckets={group.buckets}
                   aria-label={`${group.currency} category trends`}
                   formatValue={(value) =>
-                    new Intl.NumberFormat("en-US", {
-                      style: "currency",
-                      currency: group.currency,
-                    }).format(value)
+                    formatCurrency(value, group.currency)
                   }
                 />
               </section>

@@ -1,8 +1,8 @@
 import type { AuditLog } from "@/lib/audit-utils";
+import { formatDateTime } from "@/lib/format";
 import {
   parseChanges,
   actionBadgeVariant,
-  formatAuditTimestamp,
   truncateId,
 } from "@/lib/audit-utils";
 import { Badge } from "@/components/ui/badge";
@@ -60,7 +60,7 @@ function AuditRow({
       <>
         <TableRow>
           <TableCell className="text-xs">
-            {formatAuditTimestamp(log.changedAt)}
+            {formatDateTime(log.changedAt)}
           </TableCell>
           <TableCell>
             {entityTypeLabels[log.entityType] ?? log.entityType}

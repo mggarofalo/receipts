@@ -11,6 +11,7 @@ import { CategoryPathPicker } from "@/components/categories/CategoryPathPicker";
 import { HistoricalAssistance } from "@/components/categories/HistoricalAssistance";
 import type { CategoryChoice } from "@/lib/category-paths";
 import { categoryPaths } from "@/lib/category-paths";
+import { formatCurrency } from "@/lib/format";
 import { PageHead } from "@/components/primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -711,10 +712,10 @@ export default function HistoricalCleanup() {
                           </p>
                           <p className="text-sm text-muted-foreground">
                             USD impact:{" "}
-                            {new Intl.NumberFormat("en-US", {
-                              style: "currency",
-                              currency: row.impactCurrency,
-                            }).format(row.impactAmount)}
+                            {formatCurrency(
+                              row.impactAmount,
+                              row.impactCurrency,
+                            )}
                           </p>
                           <p className="mt-1 text-xs text-muted-foreground">
                             {[

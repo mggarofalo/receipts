@@ -26,6 +26,7 @@ import {
 } from "@/hooks/useSubcategories";
 import { usePurgeTrash } from "@/hooks/useTrash";
 import { truncateId } from "@/lib/audit-utils";
+import { formatCurrency } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { PageHead } from "@/components/primitives";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -316,7 +317,7 @@ function RecycleBin() {
         entityTypeLabel: "Transaction",
         group: "Transaction",
         id: t.id,
-        label: `$${Number(t.amount ?? 0).toFixed(2)} - ${t.date}`,
+        label: `${formatCurrency(Number(t.amount ?? 0))} - ${t.date}`,
       });
     }
     for (const it of itemTemplates.data ?? []) {

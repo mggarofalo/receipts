@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo } from "react";
+import { formatCurrency } from "@/lib/format";
 import { ChartCard, AreaTimeChart } from "@/components/charts";
 import { CategoryPathPicker } from "@/components/categories/CategoryPathPicker";
 import { useCategoryTaxonomy } from "@/hooks/useCategoryTaxonomy";
@@ -63,14 +64,13 @@ const windowSizeOptions: { value: WindowSize; label: string }[] = [
   { value: "12", label: "12-period" },
 ];
 
-function formatCurrency(value: number, currency: string): string {
+/** The empty-series placeholder has no currency code, which Intl rejects. */
+function formatSeriesAmount(value: number, currency: string): string {
   try {
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency,
+    return formatCurrency(value, currency, {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
-    }).format(value);
+    });
   } catch {
     return `${value.toFixed(2)} ${currency}`;
   }
@@ -478,7 +478,7 @@ export default function ItemCostOverTime() {
                   ? computeRollingAverage(chartData, Number(windowSize))
                   : undefined
               }
-              formatValue={(amount) => formatCurrency(amount, currency)}
+              formatValue={(amount) => formatSeriesAmount(amount, currency)}
               aria-label={`${chartTitle} · ${currency}`}
             />
           </ChartCard>
