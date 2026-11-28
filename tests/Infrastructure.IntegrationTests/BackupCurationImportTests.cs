@@ -65,7 +65,7 @@ public partial class BackupCurationImportTests
 			new DbContextOptionsBuilder<ApplicationDbContext>(target.CreateOptions())
 				.AddInterceptors(importConnection)
 				.Options;
-		BackupImportService importer = new(new Factory(importOptions), NullLogger<BackupImportService>.Instance);
+		BackupImportService importer = new(new Factory(importOptions), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 		artifact.CloseForRead();
 		FileStream stream = File.OpenRead(artifact.Path);
 		await using (stream)
@@ -486,7 +486,7 @@ public partial class BackupCurationImportTests
 
 	private async Task<BackupImportResult> Import(Artifact artifact)
 	{
-		BackupImportService importer = new(new Factory(target.CreateOptions()), NullLogger<BackupImportService>.Instance);
+		BackupImportService importer = new(new Factory(target.CreateOptions()), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 		artifact.CloseForRead();
 		await using FileStream stream = File.OpenRead(artifact.Path);
 		return await importer.ImportFromSqliteAsync(stream, CancellationToken.None);

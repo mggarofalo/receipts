@@ -747,12 +747,12 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 
 	private async Task ImportCurrentBackupAsync()
 	{
-		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance)
+		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System)
 			.ExportToSqliteAsync();
 		try
 		{
 			await using var input = File.OpenRead(path);
-			await new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance)
+			await new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance, TimeProvider.System)
 				.ImportFromSqliteAsync(input, default);
 		}
 		finally { File.Delete(path); }

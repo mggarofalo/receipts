@@ -80,7 +80,7 @@ public class BackupImportConcurrencyTests(PostgresFixture fixture) : IClassFixtu
 			// A direct SQL contender must fail NOWAIT while the restore owns its destination lock.
 			DestinationLockProbe probe = new(fixture);
 			DbContextOptions<ApplicationDbContext> options = new DbContextOptionsBuilder<ApplicationDbContext>(fixture.CreateOptions()).AddInterceptors(probe).Options;
-			BackupImportService service = new(new Factory(options), NullLogger<BackupImportService>.Instance);
+			BackupImportService service = new(new Factory(options), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			// BackupImportLock is process-wide. In the full suite another restore can
 			// hold its local lease for over 40 seconds before this import can start.
 			using CancellationTokenSource timeout = new(TimeSpan.FromMinutes(2));

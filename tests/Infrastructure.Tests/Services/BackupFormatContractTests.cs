@@ -81,7 +81,7 @@ public class BackupFormatContractTests
 		artifact.Execute("UPDATE backup_metadata SET value = '14' WHERE key = 'export_version'");
 		string present = table == "review_disposition_archive" ? "review_preference_archive" : "review_disposition_archive";
 		artifact.Execute($"CREATE TABLE {present}(kind TEXT NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(kind,id))");
-		var importer = new BackupImportService(new UnavailableFactory(), NullLogger<BackupImportService>.Instance);
+		var importer = new BackupImportService(new UnavailableFactory(), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 
 		Func<Task> import = () => artifact.Import(importer);
 		await import.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*missing required '{table}'*");
@@ -91,7 +91,7 @@ public class BackupFormatContractTests
 	public async Task Import_GzipMagicFollowedByGarbage_IsRejectedAsInvalidBackupBeforeDestinationAccess()
 	{
 		// Arrange
-		var importer = new BackupImportService(new UnavailableFactory(), NullLogger<BackupImportService>.Instance);
+		var importer = new BackupImportService(new UnavailableFactory(), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 		using MemoryStream upload = new([0x1F, 0x8B, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
 
 		// Act
@@ -110,7 +110,7 @@ public class BackupFormatContractTests
 
 	private static DbContextOptions<ApplicationDbContext> Options() => new DbContextOptionsBuilder<ApplicationDbContext>()
 		.UseInMemoryDatabase($"backup-format-{Guid.NewGuid():N}").ConfigureWarnings(row => row.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options;
-	private static BackupImportService Importer(DbContextOptions<ApplicationDbContext> options) => new(new Factory(options), NullLogger<BackupImportService>.Instance);
+	private static BackupImportService Importer(DbContextOptions<ApplicationDbContext> options) => new(new Factory(options), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 	private sealed class Factory(DbContextOptions<ApplicationDbContext> options) : IDbContextFactory<ApplicationDbContext>
 	{
 		public ApplicationDbContext CreateDbContext()

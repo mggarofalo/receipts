@@ -98,7 +98,7 @@ public class EmbeddingGenerationService(
 		}
 
 		string modelVersion = OnnxEmbeddingService.EmbeddingSpaceFingerprint;
-		DateTimeOffset now = DateTimeOffset.UtcNow;
+		DateTimeOffset now = clock.GetUtcNow();
 
 		List<GeneratedItem> canonical = accepted
 			.Where(generated => generated.Item.EntityType == CanonicalEntityType)

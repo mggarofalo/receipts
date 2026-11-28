@@ -47,7 +47,7 @@ public sealed class PortableTaxonomyRestoreTests : IClassFixture<PostgresFixture
 		var plan = await migration.PreflightAsync(new("portable-roundtrip", Guid.NewGuid(), "maintenance-admin", observed));
 		await migration.ApplyAsync(LegacyMigrationFreeze.Source(plan));
 		Guid identity = plan.Items.Single().CategoryId!.Value;
-		string prefixPath = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string prefixPath = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		Guid next = Guid.NewGuid(), operation = Guid.NewGuid();
 		await using (var db = source.CreateDbContext())
 		{
@@ -90,12 +90,12 @@ public sealed class PortableTaxonomyRestoreTests : IClassFixture<PostgresFixture
 			await db.SaveChangesAsync();
 			await tx.CommitAsync();
 		}
-		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		var target = new PostgresFixture();
 		await target.InitializeAsync();
 		try
 		{
-			var importer = new BackupImportService(new Factory(target), NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(new Factory(target), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			async Task Restore()
 			{
 				await using var input = File.OpenRead(path);

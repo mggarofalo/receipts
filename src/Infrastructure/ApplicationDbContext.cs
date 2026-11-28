@@ -26,28 +26,36 @@ public partial class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
 	private readonly ICurrentUserAccessor? _currentUserAccessor;
 	private readonly IDescriptionChangeSignal? _descriptionChangeSignal;
+	private readonly TimeProvider _timeProvider;
 
 	// [ActivatorUtilitiesConstructor] so the (singleton) IDbContextFactory injects the current-user
 	// accessor and the description-change signal when it builds a context via ActivatorUtilities.
 	// Both dependencies are singletons, so resolving them from the factory's root provider is legal
 	// (no captive dependency). Before RECEIPTS-753 this attribute sat on the options-only ctor below,
 	// which left both fields null on every factory-created context (the primary write path).
+	// The clock is optional for the same reason as the signal: entry points that register the
+	// factory directly (DbMigrator) need not register a TimeProvider; ActivatorUtilities injects
+	// the registered one whenever it exists.
 	[ActivatorUtilitiesConstructor]
 	public ApplicationDbContext(
 		DbContextOptions<ApplicationDbContext> options,
 		ICurrentUserAccessor currentUserAccessor,
-		IDescriptionChangeSignal? descriptionChangeSignal = null)
+		IDescriptionChangeSignal? descriptionChangeSignal = null,
+		TimeProvider? timeProvider = null)
 		: base(options)
 	{
 		_currentUserAccessor = currentUserAccessor;
 		_descriptionChangeSignal = descriptionChangeSignal;
+		_timeProvider = timeProvider ?? TimeProvider.System;
 	}
 
 	// Options-only ctor retained for design-time tooling (migrations) and tests that intentionally
-	// exercise the null-accessor path. No longer the ActivatorUtilities default.
+	// exercise the null-accessor path. No longer the ActivatorUtilities default. Nothing can inject
+	// a clock here, so it reads the system clock.
 	public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
 		: base(options)
 	{
+		_timeProvider = TimeProvider.System;
 	}
 
 	/// <summary>
@@ -364,7 +372,7 @@ public partial class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 				}
 
 				entry.State = EntityState.Modified;
-				entity.DeletedAt = DateTimeOffset.UtcNow;
+				entity.DeletedAt = _timeProvider.GetUtcNow();
 				entity.DeletedByUserId = _currentUserAccessor?.UserId;
 				entity.DeletedByApiKeyId = _currentUserAccessor?.ApiKeyId;
 			}
@@ -379,7 +387,7 @@ public partial class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 					continue;
 				}
 
-				target.DeletedAt = DateTimeOffset.UtcNow;
+				target.DeletedAt = _timeProvider.GetUtcNow();
 				target.DeletedByUserId = _currentUserAccessor?.UserId;
 				target.DeletedByApiKeyId = _currentUserAccessor?.ApiKeyId;
 				target.CascadeDeletedByParentId = parentId;
@@ -452,7 +460,7 @@ public partial class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 		// Replay tombstones and the reconciled review queue are bookkeeping; business/evidence mutations retain their item/catalog audits.
 		HashSet<Type> excludedTypes = [typeof(Infrastructure.Entities.Organization.OrganizationDirtySourceEntity), typeof(Infrastructure.Entities.Organization.OrganizationRunEntity), typeof(Infrastructure.Entities.Organization.OrganizationSourceEntity), typeof(Infrastructure.Entities.Organization.OrganizationItemEntity), typeof(Infrastructure.Entities.Organization.OrganizationDirtyItemEntity), typeof(ReceiptWriteRequestEntity), typeof(NormalizationReviewWorkEntity), typeof(NormalizationAssistanceAttemptEntity), typeof(NormalizationAiRunEntity), typeof(NormalizationAiProposalEntity), typeof(NormalizationAiConnectionEntity), typeof(AuditLogEntity), typeof(AuthAuditLogEntity), typeof(SeedHistoryEntry), typeof(YnabSyncRecordEntity), typeof(YnabSelectedBudgetEntity), typeof(YnabAccountMappingEntity), typeof(YnabCategoryMappingEntity), typeof(YnabServerKnowledgeEntity), typeof(YnabSyncEventEntity), typeof(DistinctDescriptionEntity), typeof(ApiKeyEntity), typeof(AcceptedDuplicatePairEntity)];
 		List<AuditEntry> auditEntries = [];
-		DateTimeOffset now = DateTimeOffset.UtcNow;
+		DateTimeOffset now = _timeProvider.GetUtcNow();
 
 		foreach (EntityEntry entry in ChangeTracker.Entries())
 		{

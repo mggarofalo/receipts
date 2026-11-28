@@ -444,29 +444,6 @@ public class AccountsControllerTests
 	}
 
 	[Fact]
-	public async Task DeleteAccount_ReturnsConflict_WhenTransactionsExist_EvenWithNoCards()
-	{
-		// RECEIPTS-754: transactions can outlive the card that created them, so an account
-		// with zero cards can still own transactions. The delete rejects it with 409.
-		// Arrange
-		Guid id = Guid.NewGuid();
-
-		_mediatorMock.Setup(m => m.Send(
-			It.Is<DeleteAccountCommand>(c => c.Id == id),
-			It.IsAny<CancellationToken>()))
-			.ThrowsAsync(ResourceInUseException.AccountHasTransactions(7));
-
-		// Act
-		Results<NoContent, NotFound, ConflictProblem> result = await _controller.DeleteAccount(id);
-
-		// Assert
-		ConflictProblem conflict = Assert.IsType<ConflictProblem>(result.Result);
-		conflict.Value!.Detail.Should().Be("Cannot delete — 7 transaction(s) reference this account");
-		conflict.Value.Extensions["transactionCount"].Should().Be(7);
-		_notifierMock.Verify(n => n.NotifyDeleted(It.IsAny<CommittedEntityType>(), It.IsAny<Guid>()), Times.Never);
-	}
-
-	[Fact]
 	public async Task DeleteAccount_ThrowsException_WhenMediatorFails()
 	{
 		// Arrange

@@ -21,8 +21,6 @@ public class YnabAccountMappingControllerTests
 	private static readonly Guid Budget1 = Guid.Parse("11111111-1111-1111-1111-111111111111");
 	private static readonly Guid BudgetB = Guid.Parse("22222222-2222-2222-2222-222222222222");
 	private readonly Mock<IMediator> _mediatorMock;
-	private readonly Mock<IYnabApiClient> _ynabClientMock;
-	private readonly Mock<IYnabBudgetSelectionService> _budgetSelectionMock;
 	private readonly YnabMapper _mapper;
 	private readonly Mock<ILogger<YnabController>> _loggerMock;
 	private readonly YnabController _controller;
@@ -30,11 +28,9 @@ public class YnabAccountMappingControllerTests
 	public YnabAccountMappingControllerTests()
 	{
 		_mediatorMock = new Mock<IMediator>();
-		_ynabClientMock = new Mock<IYnabApiClient>();
-		_budgetSelectionMock = new Mock<IYnabBudgetSelectionService>();
 		_mapper = new YnabMapper();
 		_loggerMock = ControllerTestHelpers.GetLoggerMock<YnabController>();
-		_controller = new YnabController(_mediatorMock.Object, _ynabClientMock.Object, _budgetSelectionMock.Object, _mapper, new EnvelopeMapper(), _loggerMock.Object);
+		_controller = new YnabController(_mediatorMock.Object, _mapper, new EnvelopeMapper(), _loggerMock.Object);
 		_controller.ControllerContext = new ControllerContext
 		{
 			HttpContext = new DefaultHttpContext()
@@ -158,8 +154,8 @@ public class YnabAccountMappingControllerTests
 			It.Is<GetYnabAccountMappingByIdQuery>(q => q.Id == id),
 			It.IsAny<CancellationToken>()))
 			.ReturnsAsync(existing);
-		_budgetSelectionMock.Setup(s => s.GetSelectedBudgetIdAsync(It.IsAny<CancellationToken>()))
-			.ReturnsAsync("budget-1");
+		_mediatorMock.Setup(m => m.Send(It.IsAny<GetSelectedYnabBudgetQuery>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabBudgetSelection("budget-1"));
 
 		_mediatorMock.Setup(m => m.Send(
 			It.IsAny<UpdateYnabAccountMappingCommand>(),
@@ -215,8 +211,8 @@ public class YnabAccountMappingControllerTests
 			It.Is<GetYnabAccountMappingByIdQuery>(q => q.Id == id),
 			It.IsAny<CancellationToken>()))
 			.ReturnsAsync(existing);
-		_budgetSelectionMock.Setup(s => s.GetSelectedBudgetIdAsync(It.IsAny<CancellationToken>()))
-			.ReturnsAsync("budget-B");
+		_mediatorMock.Setup(m => m.Send(It.IsAny<GetSelectedYnabBudgetQuery>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabBudgetSelection("budget-B"));
 
 		UpdateYnabAccountMappingRequest request = new()
 		{
@@ -247,8 +243,8 @@ public class YnabAccountMappingControllerTests
 			It.Is<GetYnabAccountMappingByIdQuery>(q => q.Id == id),
 			It.IsAny<CancellationToken>()))
 			.ReturnsAsync(existing);
-		_budgetSelectionMock.Setup(s => s.GetSelectedBudgetIdAsync(It.IsAny<CancellationToken>()))
-			.ReturnsAsync("budget-1");
+		_mediatorMock.Setup(m => m.Send(It.IsAny<GetSelectedYnabBudgetQuery>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabBudgetSelection("budget-1"));
 
 		_mediatorMock.Setup(m => m.Send(
 			It.IsAny<DeleteYnabAccountMappingCommand>(),
@@ -290,8 +286,8 @@ public class YnabAccountMappingControllerTests
 			It.Is<GetYnabAccountMappingByIdQuery>(q => q.Id == id),
 			It.IsAny<CancellationToken>()))
 			.ReturnsAsync(existing);
-		_budgetSelectionMock.Setup(s => s.GetSelectedBudgetIdAsync(It.IsAny<CancellationToken>()))
-			.ReturnsAsync("budget-B");
+		_mediatorMock.Setup(m => m.Send(It.IsAny<GetSelectedYnabBudgetQuery>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabBudgetSelection("budget-B"));
 
 		Results<NoContent, NotFound> result = await _controller.DeleteAccountMapping(id, CancellationToken.None);
 
@@ -302,7 +298,7 @@ public class YnabAccountMappingControllerTests
 	}
 
 	[Fact]
-	public async Task GetAccounts_Returns200_WithActiveAccounts()
+	public async Task GetAccounts_Returns200_WithAccountsOfTheSelectedBudget()
 	{
 		// Arrange
 		_mediatorMock.Setup(m => m.Send(
@@ -313,11 +309,12 @@ public class YnabAccountMappingControllerTests
 		List<YnabAccount> accounts =
 		[
 			new("acc-1", "Checking", "checking", true, false, 100000),
-			new("acc-2", "Closed Account", "savings", true, true, 0),
 			new("acc-3", "Savings", "savings", true, false, 50000),
 		];
 
-		_ynabClientMock.Setup(c => c.GetAccountsAsync("budget-1", It.IsAny<CancellationToken>()))
+		_mediatorMock.Setup(m => m.Send(
+			It.Is<GetYnabAccountsQuery>(q => q.BudgetId == "budget-1"),
+			It.IsAny<CancellationToken>()))
 			.ReturnsAsync(accounts);
 
 		// Act
@@ -327,8 +324,7 @@ public class YnabAccountMappingControllerTests
 		// Assert
 		Ok<YnabAccountListResponse> okResult = Assert.IsType<Ok<YnabAccountListResponse>>(result.Result);
 		YnabAccountListResponse response = okResult.Value!;
-		response.Data.Should().HaveCount(2); // Closed account filtered out
-		response.Data.Select(a => a.Name).Should().Contain("Checking").And.Contain("Savings");
+		response.Data.Select(a => a.Name).Should().Equal("Checking", "Savings");
 	}
 
 	[Fact]
@@ -347,5 +343,6 @@ public class YnabAccountMappingControllerTests
 		// Assert
 		Ok<YnabAccountListResponse> okResult = Assert.IsType<Ok<YnabAccountListResponse>>(result.Result);
 		okResult.Value!.Data.Should().BeEmpty();
+		_mediatorMock.Verify(m => m.Send(It.IsAny<GetYnabAccountsQuery>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 }

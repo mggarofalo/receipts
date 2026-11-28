@@ -19,7 +19,7 @@ public class BackupHistoricalFidelityTests : IAsyncLifetime
 	public async Task InitializeAsync()
 	{
 		await _fixture.InitializeAsync(); Directory.CreateDirectory(_tempDir);
-		_importService = new(new Factory(_fixture), NullLogger<BackupImportService>.Instance);
+		_importService = new(new Factory(_fixture), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 	}
 	public async Task DisposeAsync() { Directory.Delete(_tempDir, true); await _fixture.DisposeAsync(); }
 	private ApplicationDbContext Target() => _fixture.CreateDbContext();

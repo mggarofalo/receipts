@@ -41,8 +41,6 @@ public class DeleteInUseWireTests
 	[Theory]
 	[InlineData("account-cards", "/api/accounts/11111111-1111-1111-1111-111111111111",
 		"{" + Conflict + ",\"detail\":\"Cannot delete — 2 card(s) reference this account\",\"cardCount\":2}")]
-	[InlineData("account-transactions", "/api/accounts/11111111-1111-1111-1111-111111111111",
-		"{" + Conflict + ",\"detail\":\"Cannot delete — 7 transaction(s) reference this account\",\"transactionCount\":7}")]
 	[InlineData("card", "/api/cards/22222222-2222-2222-2222-222222222222",
 		"{" + Conflict + ",\"detail\":\"Cannot delete — 3 transaction(s) reference this card\",\"transactionCount\":3}")]
 	[InlineData("category", "/api/categories/33333333-3333-3333-3333-333333333333",
@@ -84,7 +82,7 @@ public class DeleteInUseWireTests
 		mediator.Setup(m => m.Send(It.IsAny<GetSubcategoryByIdQuery>(), It.IsAny<CancellationToken>()))
 			.ReturnsAsync(new Subcategory(SubcategoryId, "Produce", CategoryId));
 		mediator.Setup(m => m.Send(It.IsAny<DeleteAccountCommand>(), It.IsAny<CancellationToken>()))
-			.ThrowsAsync(scenario == "account-cards" ? ResourceInUseException.AccountHasCards(2) : ResourceInUseException.AccountHasTransactions(7));
+			.ThrowsAsync(ResourceInUseException.AccountHasCards(2));
 		mediator.Setup(m => m.Send(It.IsAny<DeleteCardCommand>(), It.IsAny<CancellationToken>()))
 			.ThrowsAsync(ResourceInUseException.CardHasTransactions(3));
 		mediator.Setup(m => m.Send(It.IsAny<DeleteCategoryCommand>(), It.IsAny<CancellationToken>()))

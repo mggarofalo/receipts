@@ -193,7 +193,7 @@ public sealed partial class CategoryAssistancePersistenceTests
 	{
 		string actor = await Admin(); var settings = await Store().GetAsync();
 		await Store().UpdateAsync(actor, settings.Revision, settings with { Enabled = false });
-		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
 			await using var sqlite = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());

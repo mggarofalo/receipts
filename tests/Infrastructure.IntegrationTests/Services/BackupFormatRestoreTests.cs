@@ -128,7 +128,7 @@ public class BackupFormatRestoreTests(PostgresFixture server) : IClassFixture<Po
 
 
 	private static BackupImportService Importer(DbContextOptions<ApplicationDbContext> options) =>
-		new(new Factory(options), NullLogger<BackupImportService>.Instance);
+		new(new Factory(options), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 
 	private sealed class Factory(DbContextOptions<ApplicationDbContext> options) : IDbContextFactory<ApplicationDbContext>
 	{

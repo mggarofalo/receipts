@@ -23,7 +23,8 @@ public class AuthController(
 	ITokenService tokenService,
 	IUserService userService,
 	IAuthAuditService authAuditService,
-	ILogger<AuthController> logger) : ControllerBase
+	ILogger<AuthController> logger,
+	TimeProvider timeProvider) : ControllerBase
 {
 	// A throwaway user and a precomputed, valid PHC-format hash whose PBKDF2 work factor matches a
 	// freshly-hashed password from the default hasher. Verifying a supplied password against this runs
@@ -87,8 +88,8 @@ public class AuthController(
 		// Persist only the hash of the refresh token; the plaintext is returned to the client below and
 		// never stored, so a leaked database/backup cannot yield a usable token.
 		user.RefreshToken = userService.HashRefreshToken(refreshToken);
-		user.RefreshTokenExpiresAt = DateTimeOffset.UtcNow.AddDays(30);
-		user.LastLoginAt = DateTimeOffset.UtcNow;
+		user.RefreshTokenExpiresAt = timeProvider.GetUtcNow().AddDays(30);
+		user.LastLoginAt = timeProvider.GetUtcNow();
 
 		IdentityResult updateResult = await userManager.UpdateAsync(user);
 		if (!updateResult.Succeeded)
@@ -126,7 +127,7 @@ public class AuthController(
 		if (user is null
 			|| user.RefreshToken != userService.HashRefreshToken(request.RefreshToken)
 			|| user.RefreshTokenExpiresAt is null
-			|| user.RefreshTokenExpiresAt < DateTimeOffset.UtcNow)
+			|| user.RefreshTokenExpiresAt < timeProvider.GetUtcNow())
 		{
 			return TypedResults.Unauthorized();
 		}
@@ -137,7 +138,7 @@ public class AuthController(
 		string newRefreshToken = tokenService.GenerateRefreshToken();
 
 		user.RefreshToken = userService.HashRefreshToken(newRefreshToken);
-		user.RefreshTokenExpiresAt = DateTimeOffset.UtcNow.AddDays(30);
+		user.RefreshTokenExpiresAt = timeProvider.GetUtcNow().AddDays(30);
 
 		IdentityResult updateResult = await userManager.UpdateAsync(user);
 		if (!updateResult.Succeeded)
@@ -240,7 +241,7 @@ public class AuthController(
 		string refreshToken = tokenService.GenerateRefreshToken();
 
 		user.RefreshToken = userService.HashRefreshToken(refreshToken);
-		user.RefreshTokenExpiresAt = DateTimeOffset.UtcNow.AddDays(30);
+		user.RefreshTokenExpiresAt = timeProvider.GetUtcNow().AddDays(30);
 
 		IdentityResult sessionUpdateResult = await userManager.UpdateAsync(user);
 		if (!sessionUpdateResult.Succeeded)
@@ -277,7 +278,7 @@ public class AuthController(
 
 			if (user is null
 				|| user.RefreshTokenExpiresAt is null
-				|| user.RefreshTokenExpiresAt < DateTimeOffset.UtcNow)
+				|| user.RefreshTokenExpiresAt < timeProvider.GetUtcNow())
 			{
 				return TypedResults.Ok(new TokenIntrospectionResponse { Active = false });
 			}
@@ -391,7 +392,7 @@ public class AuthController(
 				failureReason,
 				HttpContext.Connection.RemoteIpAddress?.ToString(),
 				Request.Headers.UserAgent.ToString(),
-				DateTimeOffset.UtcNow,
+				timeProvider.GetUtcNow(),
 				null));
 		}
 		catch (Exception ex)

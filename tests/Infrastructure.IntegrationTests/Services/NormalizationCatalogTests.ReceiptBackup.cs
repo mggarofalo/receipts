@@ -23,7 +23,7 @@ public sealed partial class NormalizationCatalogTests
 		var original = (await ReadAsync([itemId])).Single();
 		var facts = await FactsAsync([itemId]);
 		var audits = await AuditCountAsync([itemId]);
-		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
 			await using (var archive = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -36,7 +36,7 @@ public sealed partial class NormalizationCatalogTests
 				await command.ExecuteNonQueryAsync();
 			}
 			await using var stream = File.OpenRead(path);
-			Func<Task> restore = () => new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance).ImportFromSqliteAsync(stream, CancellationToken.None);
+			Func<Task> restore = () => new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance, TimeProvider.System).ImportFromSqliteAsync(stream, CancellationToken.None);
 
 			await restore.Should().ThrowAsync<InvalidOperationException>();
 
@@ -61,7 +61,7 @@ public sealed partial class NormalizationCatalogTests
 		var target = await CanonicalAsync("Reviewed reusable product");
 		var saved = await EntryWriter().CreateAsync(EntryReceipt(), [], [EntryItem(new(ReceiptNormalizationIntentKind.ConfirmExisting, Guid.NewGuid(), NormalizationCatalogPolicy.Hash(Source), target.Id, target.NormalizationRevision, RememberSource: true))], [], CancellationToken.None);
 		var originalId = saved.Items.Single().Id;
-		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
 			await using (var legacy = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -74,7 +74,7 @@ public sealed partial class NormalizationCatalogTests
 			await StartFreshDatabaseAsync();
 			await using (var stream = File.OpenRead(path))
 			{
-				await new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance).ImportFromSqliteAsync(stream, CancellationToken.None);
+				await new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance, TimeProvider.System).ImportFromSqliteAsync(stream, CancellationToken.None);
 			}
 			var history = (await ReadAsync([originalId])).Single();
 			history.NormalizedDescriptionId.Should().Be(target.Id);
@@ -102,13 +102,13 @@ public sealed partial class NormalizationCatalogTests
 		var ids = saved.Items.Select(x => x.Id).ToArray();
 		var original = await ReadAsync(ids);
 		var facts = await FactsAsync(ids);
-		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
 			await StartFreshDatabaseAsync();
 			await using (var stream = File.OpenRead(path))
 			{
-				await new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance).ImportFromSqliteAsync(stream, CancellationToken.None);
+				await new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance, TimeProvider.System).ImportFromSqliteAsync(stream, CancellationToken.None);
 			}
 
 			(await FactsAsync(ids)).Should().BeEquivalentTo(facts);

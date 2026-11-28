@@ -37,7 +37,7 @@ public class ApiKeyLastUsedTests(PostgresFixture fixture) : IClassFixture<Postgr
 			await setup.SaveChangesAsync();
 		}
 
-		ApiKeyService service = new(new FixtureDbContextFactory(fixture));
+		ApiKeyService service = new(new FixtureDbContextFactory(fixture), TimeProvider.System);
 		CreateApiKeyResult created = await service.CreateApiKeyAsync(userId, "integration-key", expiresAt: null);
 
 		// Sanity — a freshly created key has never been used.

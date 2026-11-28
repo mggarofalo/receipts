@@ -16,7 +16,7 @@ public static class ChatGptEvaluationCommand
 	private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
 	public static async Task<int> RunAsync(string model, string split, string reportPath, IChatGptRunner runner,
-		TextWriter output, CancellationToken cancellationToken)
+		TextWriter output, TimeProvider timeProvider, CancellationToken cancellationToken)
 	{
 		if (split is not ("example" or "holdout") || string.IsNullOrWhiteSpace(model) || model.Length > 128 || model.Any(char.IsControl))
 		{ throw new ArgumentException("Choose an explicit model and example or holdout split."); }
@@ -35,6 +35,7 @@ public static class ChatGptEvaluationCommand
 		List<JsonElement> cases = root.GetProperty("cases").EnumerateArray().Where(value => value.GetProperty("split").GetString() == split).ToList();
 		EvaluationReport report = new()
 		{
+			StartedAt = timeProvider.GetUtcNow(),
 			Model = model,
 			Split = split,
 			CorpusVersion = root.GetProperty("corpusVersion").GetString()!,
@@ -108,7 +109,7 @@ public static class ChatGptEvaluationCommand
 		}
 		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { report.ErrorCode = "cancelled"; exitCode = 130; }
 		catch (Exception exception) { report.ErrorCode = exception is ChatGptRunnerException provider ? SafeCode(provider.Code) : "evaluation_failed"; exitCode = 1; }
-		report.CompletedAt = DateTimeOffset.UtcNow;
+		report.CompletedAt = timeProvider.GetUtcNow();
 		report.Status = exitCode == 0 ? "completed" : exitCode == 130 ? "cancelled" : "stopped_on_failure";
 		foreach (EvaluationCase scenario in report.Cases) { scenario.Metrics = Measure([scenario]); }
 		report.Metrics = Measure(report.Cases);
@@ -210,7 +211,7 @@ public static class ChatGptEvaluationCommand
 		public object? HumanLabelUsefulness { get; } = null;
 		public string Baseline { get; } = "not_run; no baseline improvement claim";
 		public string InvariantEvidence { get; } = "Selection exclusions only. Database apply, financial preservation, tombstone races and audit require the separate PostgreSQL integration tests; this experiment cannot certify them.";
-		public DateTimeOffset StartedAt { get; } = DateTimeOffset.UtcNow;
+		public DateTimeOffset StartedAt { get; init; }
 		public DateTimeOffset? CompletedAt { get; set; }
 		public string Status { get; set; } = "running";
 		public string? ErrorCode { get; set; }

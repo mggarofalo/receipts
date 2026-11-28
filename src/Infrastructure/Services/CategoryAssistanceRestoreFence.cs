@@ -6,7 +6,7 @@ namespace Infrastructure.Services;
 /// <summary>Revokes deployment-local assistance before portable business rows are restored.</summary>
 internal static class CategoryAssistanceRestoreFence
 {
-	internal static async Task FenceAsync(ApplicationDbContext db, CancellationToken ct)
+	internal static async Task FenceAsync(ApplicationDbContext db, DateTimeOffset now, CancellationToken ct)
 	{
 		CategoryAssistanceSettingsStore.RequireTransaction(db);
 		// Dispatch and connection rotation take these locks in the same order.
@@ -35,7 +35,6 @@ internal static class CategoryAssistanceRestoreFence
 		connection.Changing = true;
 		connection.ConfigurationFingerprint = "";
 
-		DateTimeOffset now = DateTimeOffset.UtcNow;
 		// Started calls remain charged. Unsent queued work has no debit.
 		foreach (var attempt in await db.CategoryAssistanceAttempts
 					 .Where(x => x.State == "queued" || x.State == "dispatching" || x.State == "suggested")

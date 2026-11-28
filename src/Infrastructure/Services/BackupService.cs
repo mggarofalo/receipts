@@ -11,7 +11,8 @@ namespace Infrastructure.Services;
 
 public class BackupService(
 	IDbContextFactory<ApplicationDbContext> dbContextFactory,
-	ILogger<BackupService> logger) : IBackupService
+	ILogger<BackupService> logger,
+	TimeProvider timeProvider) : IBackupService
 {
 	public Task<string> ExportToSqliteAsync(CancellationToken cancellationToken = default)
 			=> ExportToSqliteCoreAsync(true, cancellationToken);
@@ -35,7 +36,7 @@ public class BackupService(
 
 	private async Task<string> ExportToSqliteCoreAsync(bool candidate, CancellationToken cancellationToken)
 	{
-		string tempPath = Path.Combine(Path.GetTempPath(), $"receipts-backup-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.db");
+		string tempPath = Path.Combine(Path.GetTempPath(), $"receipts-backup-{timeProvider.GetUtcNow():yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.db");
 		logger.LogInformation("Starting SQLite export to {Path}", tempPath);
 
 		try
@@ -721,13 +722,13 @@ public class BackupService(
 		}
 	}
 
-	private static async Task WriteMetadataAsync(SqliteConnection sqlite, CancellationToken cancellationToken)
+	private async Task WriteMetadataAsync(SqliteConnection sqlite, CancellationToken cancellationToken)
 	{
 		Dictionary<string, string> metadata = new()
 		{
 			// The v14 taxonomy codec ("candidate") is carried unchanged inside the current format.
 			["export_version"] = PortableBackupFormat.CurrentVersion.ToString(CultureInfo.InvariantCulture),
-			["exported_at"] = DateTimeOffset.UtcNow.ToString("O"),
+			["exported_at"] = timeProvider.GetUtcNow().ToString("O"),
 			["format"] = "receipts-sqlite-backup",
 		};
 

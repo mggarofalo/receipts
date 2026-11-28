@@ -124,18 +124,13 @@ public class AccountRepository(IDbContextFactory<ApplicationDbContext> contextFa
 			return;
 		}
 
+		// The card guard also covers transactions: a transaction belongs to an account only
+		// through its card (Transaction.Card.AccountId), and a card is hard-deleted only once
+		// no transaction, trashed or not, references it.
 		int cardCount = await CountCardsAsync(context, id, cancellationToken);
 		if (cardCount > 0)
 		{
 			throw ResourceInUseException.AccountHasCards(cardCount);
-		}
-
-		// RECEIPTS-754: transactions can outlive the card that created them (a card may be
-		// moved to another account), so the card guard alone is not enough.
-		int transactionCount = await CountTransactionsAsync(context, id, cancellationToken);
-		if (transactionCount > 0)
-		{
-			throw ResourceInUseException.AccountHasTransactions(transactionCount);
 		}
 
 		context.Accounts.Remove(entity);

@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Infrastructure.Services;
 
-public class UserService(ApplicationDbContext dbContext) : IUserService
+public class UserService(ApplicationDbContext dbContext, TimeProvider timeProvider) : IUserService
 {
 	internal static readonly Dictionary<string, Expression<Func<ApplicationUser, object>>> AllowedSortColumns = new(StringComparer.OrdinalIgnoreCase)
 	{
@@ -54,7 +54,7 @@ public class UserService(ApplicationDbContext dbContext) : IUserService
 			user.FirstName,
 			user.LastName,
 			rolesByUserId.GetValueOrDefault(user.Id, []),
-			user.LockoutEnabled && user.LockoutEnd > DateTimeOffset.UtcNow,
+			user.LockoutEnabled && user.LockoutEnd > timeProvider.GetUtcNow(),
 			user.CreatedAt,
 			user.LastLoginAt
 		)).ToList();

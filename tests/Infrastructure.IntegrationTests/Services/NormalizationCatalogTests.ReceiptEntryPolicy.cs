@@ -69,6 +69,7 @@ public sealed partial class NormalizationCatalogTests
 		using var provider = new ServiceCollection()
 			.AddSingleton(embeddings.Object)
 			.AddSingleton<NormalizedDescriptionMapper>()
+			.AddSingleton(TimeProvider.System)
 			.AddSingleton<IDbContextFactory<ApplicationDbContext>>(new Factory(fixture))
 			.AddScoped<INormalizedDescriptionService, NormalizedDescriptionService>()
 			.AddSingleton<ICommittedChangePublisher, NullCommittedChangePublisher>()

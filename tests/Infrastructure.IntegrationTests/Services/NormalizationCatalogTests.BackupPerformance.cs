@@ -44,7 +44,7 @@ public sealed partial class NormalizationCatalogTests
 				item.ReviewedAt,
 				item.ReviewMappingRevision,
 			}).ToArray();
-			string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+			string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 			try
 			{
 				await StartFreshDatabaseAsync();
@@ -56,7 +56,7 @@ public sealed partial class NormalizationCatalogTests
 						.AddInterceptors(reads, saves).Options;
 					await using (var stream = File.OpenRead(path))
 					{
-						await new BackupImportService(new MeasuredRestoreFactory(options), NullLogger<BackupImportService>.Instance)
+						await new BackupImportService(new MeasuredRestoreFactory(options), NullLogger<BackupImportService>.Instance, TimeProvider.System)
 							.ImportFromSqliteAsync(stream, CancellationToken.None);
 					}
 					(attempt == 0 ? emptyImports : repeatedImports).Add((reads.Count, saves.Count));

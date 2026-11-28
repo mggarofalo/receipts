@@ -167,7 +167,7 @@ public class PersistenceContractTests(PostgresFixture fixture) : IClassFixture<P
 		}
 		string canonical = $"Split winner {Guid.NewGuid():N}";
 		InsertRace race = new(fixture.CreateOptions(), canonical);
-		NormalizedDescriptionService service = new(new Factory(Options(race), actor), Mock.Of<IEmbeddingService>(), new NormalizedDescriptionMapper(), new NullCommittedChangePublisher());
+		NormalizedDescriptionService service = new(new Factory(Options(race), actor), Mock.Of<IEmbeddingService>(), new NormalizedDescriptionMapper(), new NullCommittedChangePublisher(), TimeProvider.System);
 
 		await service.SplitAsync([item.Id], canonical, CancellationToken.None);
 

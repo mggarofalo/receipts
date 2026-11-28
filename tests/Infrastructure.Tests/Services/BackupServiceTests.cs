@@ -21,7 +21,7 @@ public class BackupServiceTests : IDisposable
 			.Options;
 
 		_dbContextFactory = new TestDbContextFactory(options);
-		_service = new BackupService(_dbContextFactory, NullLogger<BackupService>.Instance);
+		_service = new BackupService(_dbContextFactory, NullLogger<BackupService>.Instance, TimeProvider.System);
 		using ApplicationDbContext source = _dbContextFactory.CreateDbContext();
 		CurrentBackupFixture.Seed(source);
 	}

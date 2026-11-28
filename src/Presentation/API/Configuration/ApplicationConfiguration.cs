@@ -179,7 +179,7 @@ public static class ApplicationConfiguration
 						$"Rate limit exceeded on {path}",
 						ip,
 						userAgent,
-						DateTimeOffset.UtcNow,
+						context.HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow(),
 						JsonSerializer.Serialize(new { path, policy = context.Lease.TryGetMetadata(MetadataName.ReasonPhrase, out string? reason) ? reason : null })),
 						cancellationToken);
 				}

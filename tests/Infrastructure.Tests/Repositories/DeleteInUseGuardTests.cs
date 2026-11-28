@@ -41,6 +41,31 @@ public class DeleteInUseGuardTests
 	}
 
 	[Fact]
+	public async Task AccountDelete_RejectsAnAccountWithTransactions_ThroughItsCardGuard()
+	{
+		// Arrange
+		AccountEntity account = AccountEntityGenerator.Generate();
+		CardEntity card = new() { Id = Guid.NewGuid(), AccountId = account.Id, Name = "Card", CardCode = "1" };
+		TransactionEntity trashed = TransactionEntityGenerator.Generate(cardId: card.Id);
+		trashed.DeletedAt = DateTimeOffset.UnixEpoch;
+		await SeedAsync(context =>
+		{
+			context.Accounts.Add(account);
+			context.Cards.Add(card);
+			context.Transactions.AddRange(TransactionEntityGenerator.Generate(cardId: card.Id), trashed);
+		});
+
+		// Act
+		Func<Task> act = () => new AccountRepository(_contextFactory).DeleteAsync(account.Id, CancellationToken.None);
+
+		// Assert
+		ResourceInUseException rejection = (await act.Should().ThrowAsync<ResourceInUseException>()).Which;
+		rejection.Message.Should().Be("Cannot delete — 1 card(s) reference this account");
+		rejection.Extensions.Should().Equal(new Dictionary<string, object?> { ["cardCount"] = 1 });
+		(await ExistsAsync<AccountEntity>(account.Id)).Should().BeTrue();
+	}
+
+	[Fact]
 	public async Task AccountDelete_RemovesAnUnreferencedAccount()
 	{
 		// Arrange

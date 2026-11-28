@@ -448,7 +448,7 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 		await using AsyncServiceScope scope = _app.Services.CreateAsyncScope();
 		UserManager<ApplicationUser> manager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
 		ApplicationUser user = (await manager.FindByIdAsync(userId))!;
-		return new TokenService(Configuration).GenerateAccessToken(user.Id, user.Email!, await manager.GetRolesAsync(user), false, user.SecurityStamp!);
+		return new TokenService(Configuration, TimeProvider.System).GenerateAccessToken(user.Id, user.Email!, await manager.GetRolesAsync(user), false, user.SecurityStamp!);
 	}
 
 	private HttpClient Client(string credential, bool apiKey = false)

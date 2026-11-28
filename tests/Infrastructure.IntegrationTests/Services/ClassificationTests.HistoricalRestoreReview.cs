@@ -35,7 +35,7 @@ public sealed class ClassificationHistoricalRestoreReviewTests(PostgresFixture s
 	public async Task HistoricalPortableMalformedSourceCoverageFailsBeforeDestinationCreation(string corruption)
 	{
 		await HistoricalSeedAsync();
-		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
 			await using (var sqlite = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -55,7 +55,7 @@ public sealed class ClassificationHistoricalRestoreReviewTests(PostgresFixture s
 				await command.ExecuteNonQueryAsync();
 			}
 			var destination = new RejectDestinationFactory();
-			var importer = new BackupImportService(destination, NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(destination, NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			await using var stream = File.OpenRead(path);
 			Func<Task> restore = () => importer.ImportFromSqliteAsync(stream, default);
 			(await restore.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().ContainEquivalentOf("source revision");
@@ -89,12 +89,12 @@ public sealed class ClassificationHistoricalRestoreReviewTests(PostgresFixture s
 		var ids = rows.Select(x => x.ItemId).ToList();
 		var assignments = await source.Classifications.AsNoTracking().Where(x => ids.Contains(x.ReceiptItemId)).OrderBy(x => x.Id).ToListAsync();
 		var pointers = await source.CurrentClassifications.AsNoTracking().Where(x => ids.Contains(x.ReceiptItemId)).OrderBy(x => x.ReceiptItemId).ToListAsync();
-		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		var target = new PostgresFixture(); await target.InitializeAsync();
 		try
 		{
 			var factory = new Factory(target);
-			var importer = new BackupImportService(factory, NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(factory, NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			async Task Restore() { await using var stream = File.OpenRead(path); await importer.ImportFromSqliteAsync(stream, default); }
 			await Restore(); await Restore();
 			await using var restored = target.CreateDbContext();

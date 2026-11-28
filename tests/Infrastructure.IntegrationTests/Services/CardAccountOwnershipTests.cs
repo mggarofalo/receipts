@@ -91,7 +91,7 @@ public class CardAccountOwnershipTests(PostgresFixture fixture) : IClassFixture<
 			seed.Transactions.AddRange(new() { Id = live, ReceiptId = receipt, CardId = card1, Amount = 10, Date = new(2025, 1, 1) }, new() { Id = deleted1, ReceiptId = receipt, CardId = card1, Amount = 20, Date = new(2025, 1, 1), DeletedAt = DateTimeOffset.UtcNow }, new() { Id = deleted2, ReceiptId = receipt, CardId = card2, Amount = 30, Date = new(2025, 1, 1), DeletedAt = DateTimeOffset.UtcNow });
 			await seed.SaveChangesAsync();
 		}
-		AccountMergeService service = new(new Factory(fixture.CreateOptions()));
+		AccountMergeService service = new(new Factory(fixture.CreateOptions()), TimeProvider.System);
 		var preview = await service.PreviewMergeCardsAsync(target, [card1, card2], null, CancellationToken.None);
 		preview.TransactionsToRepoint.Should().Be(1);
 		preview.TrashedTransactionsToRepoint.Should().Be(2);
@@ -121,7 +121,7 @@ public class CardAccountOwnershipTests(PostgresFixture fixture) : IClassFixture<
 			seed.Transactions.Add(new() { Id = payment, ReceiptId = receipt, CardId = card, Amount = 10, Date = new(2025, 1, 1) });
 			await seed.SaveChangesAsync();
 		}
-		string path = await new BackupService(new Factory(fixture.CreateOptions()), Microsoft.Extensions.Logging.Abstractions.NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(fixture.CreateOptions()), Microsoft.Extensions.Logging.Abstractions.NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
 			await using FileStream stream = File.OpenRead(path);
@@ -129,7 +129,7 @@ public class CardAccountOwnershipTests(PostgresFixture fixture) : IClassFixture<
 			await target.InitializeAsync();
 			try
 			{
-				await new BackupImportService(new Factory(target.CreateOptions()), Microsoft.Extensions.Logging.Abstractions.NullLogger<BackupImportService>.Instance).ImportFromSqliteAsync(stream, CancellationToken.None);
+				await new BackupImportService(new Factory(target.CreateOptions()), Microsoft.Extensions.Logging.Abstractions.NullLogger<BackupImportService>.Instance, TimeProvider.System).ImportFromSqliteAsync(stream, CancellationToken.None);
 				await using ApplicationDbContext read = target.CreateDbContext();
 				var restored = await read.Transactions.SingleAsync(row => row.Id == payment);
 				restored.CardId.Should().Be(card);

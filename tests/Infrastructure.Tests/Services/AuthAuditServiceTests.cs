@@ -20,7 +20,7 @@ public class AuthAuditServiceTests
 	{
 		// Arrange
 		(IDbContextFactory<ApplicationDbContext> contextFactory, MockCurrentUserAccessor _) = DbContextWithUserHelpers.CreateInMemoryContextFactoryWithUser();
-		AuthAuditService service = new(contextFactory);
+		AuthAuditService service = new(contextFactory, TimeProvider.System);
 		AuthAuditEntryDto entry = new(
 			Guid.Empty,
 			"Login",
@@ -54,7 +54,7 @@ public class AuthAuditServiceTests
 	{
 		// Arrange
 		(IDbContextFactory<ApplicationDbContext> contextFactory, MockCurrentUserAccessor _) = DbContextWithUserHelpers.CreateInMemoryContextFactoryWithUser();
-		AuthAuditService service = new(contextFactory);
+		AuthAuditService service = new(contextFactory, TimeProvider.System);
 		AuthAuditEntryDto entry = new(
 			Guid.Empty,
 			"LoginFailed",
@@ -86,7 +86,7 @@ public class AuthAuditServiceTests
 	{
 		// Arrange
 		(IDbContextFactory<ApplicationDbContext> contextFactory, MockCurrentUserAccessor _) = DbContextWithUserHelpers.CreateInMemoryContextFactoryWithUser();
-		AuthAuditService service = new(contextFactory);
+		AuthAuditService service = new(contextFactory, TimeProvider.System);
 		Guid apiKeyId = Guid.NewGuid();
 		AuthAuditEntryDto entry = new(
 			Guid.Empty,
@@ -118,7 +118,7 @@ public class AuthAuditServiceTests
 	{
 		// Arrange
 		(IDbContextFactory<ApplicationDbContext> contextFactory, MockCurrentUserAccessor _) = DbContextWithUserHelpers.CreateInMemoryContextFactoryWithUser();
-		AuthAuditService service = new(contextFactory);
+		AuthAuditService service = new(contextFactory, TimeProvider.System);
 		AuthAuditEntryDto entry = new(
 			Guid.Empty,
 			"Login",
@@ -149,7 +149,7 @@ public class AuthAuditServiceTests
 	{
 		// Arrange
 		(IDbContextFactory<ApplicationDbContext> contextFactory, MockCurrentUserAccessor _) = DbContextWithUserHelpers.CreateInMemoryContextFactoryWithUser();
-		AuthAuditService service = new(contextFactory);
+		AuthAuditService service = new(contextFactory, TimeProvider.System);
 		string metadata = """{"mfa":"totp","device":"desktop"}""";
 		AuthAuditEntryDto entry = new(
 			Guid.Empty,
@@ -192,7 +192,7 @@ public class AuthAuditServiceTests
 			await context.SaveChangesAsync();
 		}
 
-		AuthAuditService service = new(contextFactory);
+		AuthAuditService service = new(contextFactory, TimeProvider.System);
 
 		// Act
 		PagedResult<AuthAuditEntryDto> results = await service.GetMyAuditLogAsync(targetUserId, 0, 50, DefaultSort);
@@ -224,7 +224,7 @@ public class AuthAuditServiceTests
 			await context.SaveChangesAsync();
 		}
 
-		AuthAuditService service = new(contextFactory);
+		AuthAuditService service = new(contextFactory, TimeProvider.System);
 
 		// Act
 		PagedResult<AuthAuditEntryDto> results = await service.GetMyAuditLogAsync(userId, 0, 5, DefaultSort);
@@ -252,7 +252,7 @@ public class AuthAuditServiceTests
 			await context.SaveChangesAsync();
 		}
 
-		AuthAuditService service = new(contextFactory);
+		AuthAuditService service = new(contextFactory, TimeProvider.System);
 
 		// Act
 		PagedResult<AuthAuditEntryDto> results = await service.GetRecentAsync(0, 50, DefaultSort);
@@ -282,7 +282,7 @@ public class AuthAuditServiceTests
 			await context.SaveChangesAsync();
 		}
 
-		AuthAuditService service = new(contextFactory);
+		AuthAuditService service = new(contextFactory, TimeProvider.System);
 
 		// Act
 		PagedResult<AuthAuditEntryDto> results = await service.GetFailedAttemptsAsync(0, 50, DefaultSort);

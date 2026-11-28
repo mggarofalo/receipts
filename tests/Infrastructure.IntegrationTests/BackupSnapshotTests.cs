@@ -59,7 +59,7 @@ public class BackupSnapshotTests(PostgresFixture fixture) : IClassFixture<Postgr
 		DbContextOptions<ApplicationDbContext> options = new DbContextOptionsBuilder<ApplicationDbContext>(fixture.CreateOptions())
 			.AddInterceptors(boundary).Options;
 		ExportPathLogger logger = new();
-		BackupService service = new(new Factory(options), logger);
+		BackupService service = new(new Factory(options), logger, TimeProvider.System);
 		try
 		{
 			string path = await service.ExportToSqliteAsync();
@@ -116,7 +116,7 @@ public class BackupSnapshotTests(PostgresFixture fixture) : IClassFixture<Postgr
 				try
 				{
 					await target.InitializeAsync();
-					BackupImportService importer = new(new Factory(target.CreateOptions()), NullLogger<BackupImportService>.Instance);
+					BackupImportService importer = new(new Factory(target.CreateOptions()), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 					await using (FileStream stream = File.OpenRead(path))
 					{
 						await importer.ImportFromSqliteAsync(stream, CancellationToken.None);
@@ -172,7 +172,7 @@ public class BackupSnapshotTests(PostgresFixture fixture) : IClassFixture<Postgr
 			throw expected;
 		});
 		DbContextOptions<ApplicationDbContext> options = new DbContextOptionsBuilder<ApplicationDbContext>(fixture.CreateOptions()).AddInterceptors(boundary).Options;
-		BackupService service = new(new Factory(options), logger);
+		BackupService service = new(new Factory(options), logger, TimeProvider.System);
 		try
 		{
 			Func<Task> export = () => service.ExportToSqliteAsync(cancellation.Token);
@@ -193,7 +193,7 @@ public class BackupSnapshotTests(PostgresFixture fixture) : IClassFixture<Postgr
 			ExportPathLogger recoveryLog = new();
 			try
 			{
-				BackupService recovery = new(new Factory(fixture.CreateOptions()), recoveryLog);
+				BackupService recovery = new(new Factory(fixture.CreateOptions()), recoveryLog, TimeProvider.System);
 				string path = await recovery.ExportToSqliteAsync();
 				using (FileStream exclusive = new(path, FileMode.Open, FileAccess.Read, FileShare.None))
 				{

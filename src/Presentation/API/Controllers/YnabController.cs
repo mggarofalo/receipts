@@ -8,13 +8,11 @@ using Application.Commands.Ynab.PushTransactions;
 using Application.Commands.Ynab.SelectBudget;
 using Application.Commands.Ynab.StaleMappings;
 using Application.Exceptions;
-using Application.Interfaces.Services;
 using Application.Models;
 using Application.Models.Ynab;
 using Application.Queries.Core.Ynab;
 using Asp.Versioning;
 using Common;
-using Infrastructure.Ynab;
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -26,7 +24,7 @@ namespace API.Controllers;
 [ApiController]
 [Route("api/ynab")]
 [Authorize]
-public class YnabController(IMediator mediator, IYnabApiClient ynabClient, IYnabBudgetSelectionService budgetSelectionService, YnabMapper mapper, EnvelopeMapper envelopeMapper, ILogger<YnabController> logger) : ControllerBase
+public class YnabController(IMediator mediator, YnabMapper mapper, EnvelopeMapper envelopeMapper, ILogger<YnabController> logger) : ControllerBase
 {
 	[HttpGet("connection-status")]
 	[EndpointSummary("Get YNAB connection status")]
@@ -120,11 +118,8 @@ public class YnabController(IMediator mediator, IYnabApiClient ynabClient, IYnab
 				return TypedResults.Ok(mapper.ToAccountListResponse([]));
 			}
 
-			List<YnabAccount> accounts = await ynabClient.GetAccountsAsync(selection.SelectedBudgetId, cancellationToken);
-
-			// Return only open (not closed) accounts
-			List<YnabAccount> activeAccounts = accounts.Where(a => !a.Closed).ToList();
-			return TypedResults.Ok(mapper.ToAccountListResponse(activeAccounts));
+			List<YnabAccount> accounts = await mediator.Send(new GetYnabAccountsQuery(selection.SelectedBudgetId), cancellationToken);
+			return TypedResults.Ok(mapper.ToAccountListResponse(accounts));
 		}
 		catch (YnabAuthException ex)
 		{
@@ -140,8 +135,8 @@ public class YnabController(IMediator mediator, IYnabApiClient ynabClient, IYnab
 	[RequireYnabConfigured]
 	public async Task<Results<Ok<YnabCategoryListResponse>, StatusCodeHttpResult>> GetCategories(CancellationToken cancellationToken)
 	{
-		string? budgetId = await budgetSelectionService.GetSelectedBudgetIdAsync(cancellationToken);
-		if (string.IsNullOrEmpty(budgetId))
+		YnabBudgetSelection selection = await mediator.Send(new GetSelectedYnabBudgetQuery(), cancellationToken);
+		if (string.IsNullOrEmpty(selection.SelectedBudgetId))
 		{
 			logger.LogWarning("No YNAB budget selected");
 			return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -149,9 +144,8 @@ public class YnabController(IMediator mediator, IYnabApiClient ynabClient, IYnab
 
 		try
 		{
-			List<YnabCategory> categories = await mediator.Send(new GetYnabCategoriesQuery(budgetId), cancellationToken);
-			List<YnabCategory> visible = categories.Where(c => !c.Hidden).ToList();
-			return TypedResults.Ok(mapper.ToCategoryListResponse(visible));
+			List<YnabCategory> categories = await mediator.Send(new GetYnabCategoriesQuery(selection.SelectedBudgetId), cancellationToken);
+			return TypedResults.Ok(mapper.ToCategoryListResponse(categories));
 		}
 		catch (YnabAuthException ex)
 		{
@@ -222,8 +216,8 @@ public class YnabController(IMediator mediator, IYnabApiClient ynabClient, IYnab
 		CancellationToken cancellationToken)
 	{
 		YnabAccountMappingDto? existing = await mediator.Send(new GetYnabAccountMappingByIdQuery(id), cancellationToken);
-		string? selectedBudgetId = await budgetSelectionService.GetSelectedBudgetIdAsync(cancellationToken);
-		if (existing is null || !string.Equals(existing.YnabBudgetId, selectedBudgetId, StringComparison.Ordinal))
+		YnabBudgetSelection selection = await mediator.Send(new GetSelectedYnabBudgetQuery(), cancellationToken);
+		if (existing is null || !string.Equals(existing.YnabBudgetId, selection.SelectedBudgetId, StringComparison.Ordinal))
 		{
 			return TypedResults.NotFound();
 		}
@@ -254,8 +248,8 @@ public class YnabController(IMediator mediator, IYnabApiClient ynabClient, IYnab
 		CancellationToken cancellationToken)
 	{
 		YnabAccountMappingDto? existing = await mediator.Send(new GetYnabAccountMappingByIdQuery(id), cancellationToken);
-		string? selectedBudgetId = await budgetSelectionService.GetSelectedBudgetIdAsync(cancellationToken);
-		if (existing is null || !string.Equals(existing.YnabBudgetId, selectedBudgetId, StringComparison.Ordinal))
+		YnabBudgetSelection selection = await mediator.Send(new GetSelectedYnabBudgetQuery(), cancellationToken);
+		if (existing is null || !string.Equals(existing.YnabBudgetId, selection.SelectedBudgetId, StringComparison.Ordinal))
 		{
 			return TypedResults.NotFound();
 		}

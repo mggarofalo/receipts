@@ -31,7 +31,7 @@ public sealed partial class NormalizationCatalogTests
 		using var provider = services.BuildServiceProvider();
 		using var worker = new EmbeddingGenerationService(provider.GetRequiredService<IServiceScopeFactory>(),
 			NullLogger<EmbeddingGenerationService>.Instance, publisher.Object, TimeProvider.System);
-		var names = new NormalizedDescriptionService(new Factory(fixture), vectors.Object, new NormalizedDescriptionMapper(), new NullCommittedChangePublisher());
+		var names = new NormalizedDescriptionService(new Factory(fixture), vectors.Object, new NormalizedDescriptionMapper(), new NullCommittedChangePublisher(), TimeProvider.System);
 		await DrainAsync(worker);
 		var built = await ReadTargetAsync(target.Id);
 		(await names.GetEmbeddingCoverageAsync(CancellationToken.None)).CanonicalReady.Should().Be(2);

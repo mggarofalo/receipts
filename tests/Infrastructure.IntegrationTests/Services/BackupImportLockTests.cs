@@ -36,7 +36,7 @@ public class BackupImportLockTests
 			// Historical literal, independent of the renamed helper: upgrades must retain this cross-instance lock.
 			await using NpgsqlCommand acquire = new("SELECT pg_advisory_xact_lock(23157103317831764)", legacyInstance, legacyTransaction);
 			await acquire.ExecuteNonQueryAsync();
-			BackupImportService service = new(new ContextFactory(isolated), NullLogger<BackupImportService>.Instance);
+			BackupImportService service = new(new ContextFactory(isolated), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			using CancellationTokenSource cancellation = new();
 			await using FileStream firstStream = File.OpenRead(path);
 			Task import = service.ImportFromSqliteAsync(firstStream, cancellation.Token);
@@ -121,8 +121,8 @@ public class BackupImportLockTests
 			{
 				await acquire.ExecuteNonQueryAsync();
 			}
-			BackupImportService serviceA = new(new ContextFactory(a), NullLogger<BackupImportService>.Instance);
-			BackupImportService serviceB = new(new ContextFactory(b), NullLogger<BackupImportService>.Instance);
+			BackupImportService serviceA = new(new ContextFactory(a), NullLogger<BackupImportService>.Instance, TimeProvider.System);
+			BackupImportService serviceB = new(new ContextFactory(b), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			await using FileStream streamA = File.OpenRead(pathA);
 			importA = serviceA.ImportFromSqliteAsync(streamA, CancellationToken.None);
 			await using (NpgsqlCommand waiting = new("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))", holderA, lockA))

@@ -72,7 +72,7 @@ public class BackupCurationRoundTripTests(PostgresFixture source) : IClassFixtur
 		}
 
 		ExportPathLogger logger = new();
-		BackupService exporter = new(new Factory(source.CreateOptions()), logger);
+		BackupService exporter = new(new Factory(source.CreateOptions()), logger, TimeProvider.System);
 		try
 		{
 			string path = await exporter.ExportToSqliteAsync();
@@ -89,7 +89,7 @@ public class BackupCurationRoundTripTests(PostgresFixture source) : IClassFixtur
 			try
 			{
 				await target.InitializeAsync();
-				BackupImportService importer = new(new Factory(target.CreateOptions()), NullLogger<BackupImportService>.Instance);
+				BackupImportService importer = new(new Factory(target.CreateOptions()), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 				await using (FileStream stream = File.OpenRead(path))
 				{
 					BackupImportResult result = await importer.ImportFromSqliteAsync(stream, CancellationToken.None);

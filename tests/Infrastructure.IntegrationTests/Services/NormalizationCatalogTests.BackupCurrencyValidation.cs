@@ -62,7 +62,7 @@ public sealed partial class NormalizationCatalogTests
 		var facts = await FactsAsync(ids);
 		int auditCount;
 		await using (var baseline = fixture.CreateDbContext()) { auditCount = await baseline.AuditLogs.CountAsync(); }
-		string exported = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string exported = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		string corrupted = Path.GetTempFileName();
 		try
 		{
@@ -77,7 +77,7 @@ public sealed partial class NormalizationCatalogTests
 				(await command.ExecuteNonQueryAsync()).Should().BeGreaterThan(0);
 			}
 			await using var stream = File.OpenRead(corrupted);
-			var failure = await Record.ExceptionAsync(() => new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance)
+			var failure = await Record.ExceptionAsync(() => new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance, TimeProvider.System)
 				.ImportFromSqliteAsync(stream, CancellationToken.None));
 
 			using var assertions = new AssertionScope();

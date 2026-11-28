@@ -252,12 +252,12 @@ public sealed partial class NormalizationAiWorkflowTests(PostgresFixture server)
 		await service.ProcessNextAsync(CancellationToken.None);
 		(await service.GetRunAsync(Owner, run.Id, CancellationToken.None))!.State.Should().Be("ready");
 		var factory = new Factory(fixture);
-		var backup = new BackupService(factory, NullLogger<BackupService>.Instance);
+		var backup = new BackupService(factory, NullLogger<BackupService>.Instance, TimeProvider.System);
 		string path = await backup.ExportToSqliteAsync();
 		try
 		{
 			await using var stream = File.OpenRead(path);
-			await new BackupImportService(factory, NullLogger<BackupImportService>.Instance).ImportFromSqliteAsync(stream, CancellationToken.None);
+			await new BackupImportService(factory, NullLogger<BackupImportService>.Instance, TimeProvider.System).ImportFromSqliteAsync(stream, CancellationToken.None);
 			var fenced = (await service.GetRunAsync(Owner, run.Id, CancellationToken.None))!;
 			fenced.State.Should().Be("cancelled");
 			fenced.ErrorCode.Should().Be("context_changed");

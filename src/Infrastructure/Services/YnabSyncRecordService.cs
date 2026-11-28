@@ -20,7 +20,7 @@ public class YnabSyncRecordService(
 
 	public async Task<YnabSyncRecordDto> CreateAsync(Guid localTransactionId, string ynabBudgetId, YnabSyncType syncType, CancellationToken cancellationToken)
 	{
-		DateTimeOffset now = DateTimeOffset.UtcNow;
+		DateTimeOffset now = timeProvider.GetUtcNow();
 		YnabSyncRecordEntity entity = new()
 		{
 			LocalTransactionId = localTransactionId,
@@ -204,11 +204,11 @@ public class YnabSyncRecordService(
 		entity.SyncStatus = status;
 		entity.YnabTransactionId = ynabTransactionId ?? entity.YnabTransactionId;
 		entity.LastError = lastError;
-		entity.UpdatedAt = DateTimeOffset.UtcNow;
+		entity.UpdatedAt = timeProvider.GetUtcNow();
 
 		if (status == YnabSyncStatus.Synced)
 		{
-			entity.SyncedAtUtc = DateTimeOffset.UtcNow;
+			entity.SyncedAtUtc = timeProvider.GetUtcNow();
 		}
 
 		if (await repository.UpdateAsync(entity, cancellationToken))

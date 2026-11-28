@@ -26,7 +26,7 @@ public partial class TemplatePricePrecisionTests
 
 			await seed.SaveChangesAsync();
 		}
-		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
 			await using (SqliteConnection sqlite = new($"Data Source={path};Pooling=False"))
@@ -56,7 +56,7 @@ public partial class TemplatePricePrecisionTests
 				{
 					await using (FileStream stream = File.OpenRead(path))
 					{
-						await new BackupImportService(new Factory(target), NullLogger<BackupImportService>.Instance).ImportFromSqliteAsync(stream, CancellationToken.None);
+						await new BackupImportService(new Factory(target), NullLogger<BackupImportService>.Instance, TimeProvider.System).ImportFromSqliteAsync(stream, CancellationToken.None);
 					}
 
 					await using ApplicationDbContext read = target.CreateDbContext();
@@ -97,7 +97,7 @@ public partial class TemplatePricePrecisionTests
 				seed.ItemTemplates.Add(new() { Id = templateId, Name = $"Legacy price {templateId}", DefaultUnitPrice = 1.25m, DefaultUnitPriceCurrency = Currency.USD });
 				await seed.SaveChangesAsync();
 			}
-			string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+			string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 			try
 			{
 				await using (SqliteConnection sqlite = new($"Data Source={path};Pooling=False"))
@@ -117,7 +117,7 @@ public partial class TemplatePricePrecisionTests
 					auditCount = await target.AuditLogs.CountAsync();
 				}
 				await using FileStream stream = File.OpenRead(path);
-				Func<Task> import = () => new BackupImportService(new Factory(isolated), NullLogger<BackupImportService>.Instance).ImportFromSqliteAsync(stream, CancellationToken.None);
+				Func<Task> import = () => new BackupImportService(new Factory(isolated), NullLogger<BackupImportService>.Instance, TimeProvider.System).ImportFromSqliteAsync(stream, CancellationToken.None);
 				if (fits)
 				{
 					await import();

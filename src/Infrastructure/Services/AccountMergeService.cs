@@ -9,7 +9,8 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Infrastructure.Services;
 
 public class AccountMergeService(
-	IDbContextFactory<ApplicationDbContext> contextFactory) : IAccountMergeService
+	IDbContextFactory<ApplicationDbContext> contextFactory,
+	TimeProvider timeProvider) : IAccountMergeService
 {
 	public const string AtLeastOneCardRequired = "Merge requires at least one source card.";
 	public const string TargetAccountNotFound = "Target account not found.";
@@ -128,10 +129,10 @@ public class AccountMergeService(
 			foreach (YnabAccountMappingEntity winner in sourceWinners)
 			{
 				winner.ReceiptsAccountId = targetAccountId;
-				winner.UpdatedAt = DateTimeOffset.UtcNow;
+				winner.UpdatedAt = timeProvider.GetUtcNow();
 			}
 
-			DateTimeOffset now = DateTimeOffset.UtcNow;
+			DateTimeOffset now = timeProvider.GetUtcNow();
 			foreach (Guid sourceAccountId in sourceAccountIds)
 			{
 				List<Guid> cardsMovedFromThisAccount = [.. originalCardAccountIds

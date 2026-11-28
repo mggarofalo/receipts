@@ -20,7 +20,8 @@ namespace API.Controllers;
 public class ApiKeyController(
 	IApiKeyService apiKeyService,
 	IAuthAuditService authAuditService,
-	ILogger<ApiKeyController> logger) : ControllerBase
+	ILogger<ApiKeyController> logger,
+	TimeProvider timeProvider) : ControllerBase
 {
 	[HttpGet]
 	[EndpointSummary("Get all API keys for the authenticated user")]
@@ -108,7 +109,7 @@ public class ApiKeyController(
 				failureReason,
 				HttpContext.Connection.RemoteIpAddress?.ToString(),
 				Request.Headers.UserAgent.ToString(),
-				DateTimeOffset.UtcNow,
+				timeProvider.GetUtcNow(),
 				metadataJson));
 		}
 		catch (Exception ex)

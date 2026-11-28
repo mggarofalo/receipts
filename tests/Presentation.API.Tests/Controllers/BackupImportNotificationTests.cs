@@ -31,6 +31,7 @@ public class BackupImportNotificationTests : IDisposable
 		services.AddSingleton(_export.Object);
 		services.AddSingleton(_import.Object);
 		services.AddSingleton(_notifier.Object);
+		services.AddSingleton(TimeProvider.System);
 		services.AddSingleton<ILogger<BackupController>>(NullLogger<BackupController>.Instance);
 		_services = services.BuildServiceProvider();
 		_controller = ActivatorUtilities.CreateInstance<BackupController>(_services);

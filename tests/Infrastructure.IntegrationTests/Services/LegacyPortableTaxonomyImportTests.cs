@@ -28,7 +28,7 @@ public sealed class LegacyPortableTaxonomyImportTests
 	}
 	private sealed class Factory(PostgresFixture fixture) : IDbContextFactory<ApplicationDbContext>
 	{ public ApplicationDbContext CreateDbContext() => new(fixture.CreateOptions(), new Actor()); }
-	private static BackupImportService Importer(PostgresFixture fixture) => new(new Factory(fixture), NullLogger<BackupImportService>.Instance);
+	private static BackupImportService Importer(PostgresFixture fixture) => new(new Factory(fixture), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 	private static async Task ImportAsync(PostgresFixture fixture, string path)
 	{ await using var input = File.OpenRead(path); await Importer(fixture).ImportFromSqliteAsync(input, CancellationToken.None); }
 	private static async Task EditAsync(string path, string sql)
@@ -138,7 +138,7 @@ public sealed class LegacyPortableTaxonomyImportTests
 			await new ReceiptItemRepository(new Factory(target)).CreateAsync([new ReceiptItemEntity {
 				Id = Id(70), ReceiptId = Id(4), Description = "Ordinary later save", Category = "Grocery", Subcategory = "Dairy",
 				Quantity = 1, UnitPrice = 2, TotalAmount = 2 }], CancellationToken.None);
-			exported = await new BackupService(new Factory(target), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+			exported = await new BackupService(new Factory(target), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 			await ImportAsync(restored, exported);
 			await using (var db = restored.CreateDbContext())
 			{

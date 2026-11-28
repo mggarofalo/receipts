@@ -474,7 +474,7 @@ public sealed class ClassificationHistoricalApprovedMappingExecutorTests(Postgre
 		await using var db = isolated.CreateDbContext();
 		await using var tx = await db.Database.BeginTransactionAsync();
 		await Infrastructure.Utilities.NormalizationWriteGuard.AcquireWriteGateAsync(db, default);
-		await CategoryAssistanceRestoreFence.FenceAsync(db, default);
+		await CategoryAssistanceRestoreFence.FenceAsync(db, TimeProvider.System.GetUtcNow(), default);
 		Task<int> queuedCapture = capture.CaptureAsync(request);
 		Task<HistoricalProgress> queuedApply = executor.ApplyChunkAsync(request.ExpectedRestoreGeneration, Actor, captured.Request.OperationId, 1);
 		try

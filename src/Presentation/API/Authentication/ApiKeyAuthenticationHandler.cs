@@ -104,7 +104,7 @@ public class ApiKeyAuthenticationHandler(
 				failureReason,
 				Context.Connection.RemoteIpAddress?.ToString(),
 				Request.Headers.UserAgent.ToString(),
-				DateTimeOffset.UtcNow,
+				TimeProvider.GetUtcNow(),
 				null));
 		}
 		catch (Exception ex)

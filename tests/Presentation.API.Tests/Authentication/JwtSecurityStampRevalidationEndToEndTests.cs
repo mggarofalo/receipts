@@ -43,7 +43,7 @@ public class JwtSecurityStampRevalidationEndToEndTests
 		new ConfigurationBuilder().AddInMemoryCollection(JwtConfig).Build();
 
 	private static string MintToken(string userId, string securityStamp) =>
-		new TokenService(BuildConfiguration())
+		new TokenService(BuildConfiguration(), TimeProvider.System)
 			.GenerateAccessToken(userId, "test@example.com", new List<string> { "User" }, false, securityStamp);
 
 	private static Mock<UserManager<ApplicationUser>> CreateUserManagerMock()
@@ -74,7 +74,7 @@ public class JwtSecurityStampRevalidationEndToEndTests
 		appBuilder.Services.AddAuthServices(appBuilder.Configuration);
 		appBuilder.Services.AddScoped(_ => userManager);
 		appBuilder.Services.AddSingleton(userService ?? Mock.Of<IUserService>());
-		appBuilder.Services.AddSingleton<ITokenService>(new TokenService(appBuilder.Configuration));
+		appBuilder.Services.AddSingleton<ITokenService>(new TokenService(appBuilder.Configuration, TimeProvider.System));
 		appBuilder.Services.AddControllers().AddApplicationPart(typeof(AuthController).Assembly);
 		// Collaborators needed if the policy scheme selects the API-key handler for a request.
 		appBuilder.Services.AddSingleton(Mock.Of<IApiKeyService>());
@@ -174,7 +174,7 @@ public class JwtSecurityStampRevalidationEndToEndTests
 		Mock<IUserService> sessions = new();
 		await using WebApplication app = BuildHost(manager.Object, sessions.Object);
 		await app.StartAsync();
-		string token = new TokenService(BuildConfiguration()).GenerateAccessToken(user.Id, user.Email, [], false, user.SecurityStamp, family);
+		string token = new TokenService(BuildConfiguration(), TimeProvider.System).GenerateAccessToken(user.Id, user.Email, [], false, user.SecurityStamp, family);
 		using HttpClient client = app.GetTestClient();
 		client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 

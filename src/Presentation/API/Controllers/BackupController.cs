@@ -20,7 +20,8 @@ public class BackupController(
 	IBackupService backupService,
 	IBackupImportService importService,
 	ILogger<BackupController> logger,
-	IEntityChangeNotifier notifier) : ControllerBase
+	IEntityChangeNotifier notifier,
+	TimeProvider timeProvider) : ControllerBase
 {
 	// Upload cap. Exports are gzip-compressed, so this admits backups several times larger as SQLite.
 	private const long MaxFileSizeBytes = 100 * 1024 * 1024; // 100 MB
@@ -59,7 +60,7 @@ public class BackupController(
 				throw;
 			}
 
-			string fileName = $"receipts-backup-{DateTime.UtcNow:yyyyMMdd-HHmmss}.db.gz";
+			string fileName = $"receipts-backup-{timeProvider.GetUtcNow():yyyyMMdd-HHmmss}.db.gz";
 			return TypedResults.Stream(stream, "application/octet-stream", fileName);
 		}
 		catch (Exception ex) when (ex is not OperationCanceledException)

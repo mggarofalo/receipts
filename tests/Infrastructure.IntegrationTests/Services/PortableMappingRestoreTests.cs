@@ -39,13 +39,13 @@ public sealed class PortableMappingRestoreTests(PostgresFixture source) : IClass
 		var approved = await service.ChangeAsync(actor, command);
 		var revoked = await service.ChangeAsync(actor, command with { ExpectedMappingRevisionId = approved.Id, CategoryId = null, OperationId = Guid.NewGuid() });
 		var renewed = await service.ChangeAsync(actor, command with { ExpectedMappingRevisionId = revoked.Id, OperationId = Guid.NewGuid() });
-		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		var inspection = await new OfflinePortableBackupInspection().InspectAsync(path);
 		inspection.FormatVersion.Should().Be(15);
 		var target = new PostgresFixture(); await target.InitializeAsync();
 		try
 		{
-			var importer = new BackupImportService(new Factory(target), NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(new Factory(target), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			async Task Restore() { await using var input = File.OpenRead(path); await importer.ImportFromSqliteAsync(input, CancellationToken.None); }
 			await Restore(); await Restore();
 			await using (var db = target.CreateDbContext())
@@ -66,7 +66,7 @@ public sealed class PortableMappingRestoreTests(PostgresFixture source) : IClass
 			await Restore();
 			await using (var db = target.CreateDbContext()) { (await db.CategoryMappingRevisions.CountAsync()).Should().Be(3); }
 			var later = await restoredService.ChangeAsync(actor, command with { ExpectedMappingRevisionId = renewed.Id, CategoryId = null, OperationId = Guid.NewGuid() });
-			File.Delete(path); path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+			File.Delete(path); path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 			await FluentActions.Awaiting(Restore).Should().ThrowAsync<InvalidOperationException>().WithMessage("*immutable destination history*");
 			await using (var db = target.CreateDbContext()) { (await db.CategoryMappingHeads.SingleAsync()).RevisionId.Should().Be(later.Id); }
 			await using (var sqlite = new SqliteConnection($"Data Source={path};Pooling=False"))

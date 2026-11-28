@@ -26,7 +26,7 @@ public class BackupControllerTests : IDisposable
 		_backupServiceMock = new Mock<IBackupService>();
 		_importServiceMock = new Mock<IBackupImportService>();
 		_loggerMock = ControllerTestHelpers.GetLoggerMock<BackupController>();
-		_controller = new BackupController(_backupServiceMock.Object, _importServiceMock.Object, _loggerMock.Object, Mock.Of<IEntityChangeNotifier>());
+		_controller = new BackupController(_backupServiceMock.Object, _importServiceMock.Object, _loggerMock.Object, Mock.Of<IEntityChangeNotifier>(), TimeProvider.System);
 		_controller.ControllerContext = new ControllerContext
 		{
 			HttpContext = new DefaultHttpContext()

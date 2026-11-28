@@ -15,7 +15,7 @@ public class TokenServiceBranchTests
 		IConfiguration configuration = new ConfigurationBuilder()
 			.AddInMemoryCollection(config)
 			.Build();
-		TokenService service = new(configuration);
+		TokenService service = new(configuration, TimeProvider.System);
 
 		// Act — should not throw, falls back to defaults
 		string token = service.GenerateAccessToken("user-1", "a@b.com", new List<string> { "User" }, false, "stamp-1");
@@ -38,7 +38,7 @@ public class TokenServiceBranchTests
 		IConfiguration configuration = new ConfigurationBuilder()
 			.AddInMemoryCollection(config)
 			.Build();
-		TokenService service = new(configuration);
+		TokenService service = new(configuration, TimeProvider.System);
 
 		string token = service.GenerateAccessToken("user-2", "b@c.com", new List<string> { "Admin" }, false, "stamp-2");
 
@@ -63,7 +63,7 @@ public class TokenServiceBranchTests
 		IConfiguration configuration = new ConfigurationBuilder()
 			.AddInMemoryCollection(config)
 			.Build();
-		TokenService service = new(configuration);
+		TokenService service = new(configuration, TimeProvider.System);
 
 		// Act
 		string token = service.GenerateAccessToken("user-3", "c@d.com", new List<string> { "User" }, true, "stamp-3");
@@ -86,7 +86,7 @@ public class TokenServiceBranchTests
 		IConfiguration configuration = new ConfigurationBuilder()
 			.AddInMemoryCollection(config)
 			.Build();
-		TokenService service = new(configuration);
+		TokenService service = new(configuration, TimeProvider.System);
 
 		// Act
 		string token = service.GenerateAccessToken("user-4", "d@e.com", new List<string> { "User" }, false, "stamp-4");
@@ -109,13 +109,13 @@ public class TokenServiceBranchTests
 		IConfiguration explicitConfiguration = new ConfigurationBuilder()
 			.AddInMemoryCollection(explicitConfig)
 			.Build();
-		TokenService explicitService = new(explicitConfiguration);
+		TokenService explicitService = new(explicitConfiguration, TimeProvider.System);
 
 		Dictionary<string, string?> defaultConfig = new();
 		IConfiguration defaultConfiguration = new ConfigurationBuilder()
 			.AddInMemoryCollection(defaultConfig)
 			.Build();
-		TokenService defaultService = new(defaultConfiguration);
+		TokenService defaultService = new(defaultConfiguration, TimeProvider.System);
 
 		string token = explicitService.GenerateAccessToken("user-5", "e@f.com", new List<string> { "User" }, false, "stamp-5");
 
@@ -134,7 +134,7 @@ public class TokenServiceBranchTests
 		IConfiguration configuration = new ConfigurationBuilder()
 			.AddInMemoryCollection(config)
 			.Build();
-		TokenService service = new(configuration);
+		TokenService service = new(configuration, TimeProvider.System);
 
 		// Act
 		string refreshToken = service.GenerateRefreshToken();

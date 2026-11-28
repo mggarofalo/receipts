@@ -51,7 +51,8 @@ public class UsersControllerTests
 			_authAuditServiceMock.Object,
 			_apiKeyServiceMock.Object,
 			_loggerMock.Object,
-			_roleManagementServiceMock.Object);
+			_roleManagementServiceMock.Object,
+			TimeProvider.System);
 
 		_controller.ControllerContext = new ControllerContext
 		{

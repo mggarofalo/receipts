@@ -28,7 +28,7 @@ public class AccountMergeServiceTests : IDisposable
 		_userAccessor = new MockCurrentUserAccessor { UserId = "test-user" };
 
 		TestFactory factory = new(_options, _userAccessor);
-		_service = new AccountMergeService(factory);
+		_service = new AccountMergeService(factory, TimeProvider.System);
 	}
 
 	public void Dispose()
@@ -612,7 +612,7 @@ public class AccountMergeServiceTests : IDisposable
 			concurrent.YnabAccountMappings.Add(lateTargetMapping);
 			concurrent.SaveChanges();
 		});
-		AccountMergeService service = new(factory);
+		AccountMergeService service = new(factory, TimeProvider.System);
 
 		MergeCardsResult result = await service.MergeCardsAsync(
 			target.Id, [sourceCard.Id], null, CancellationToken.None);

@@ -20,12 +20,12 @@ public sealed partial class NormalizationCatalogTests
 		var approved = await service.ApproveAsync(Actor, preview.Id, preview.Revision, CancellationToken.None);
 		var before = await FactsAsync(ids);
 		var mappingBefore = (await service.ListMappingsAsync(Actor, Source, CancellationToken.None)).Single();
-		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
 			await using (var stream = File.OpenRead(path))
 			{
-				await new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance).ImportFromSqliteAsync(stream, CancellationToken.None);
+				await new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance, TimeProvider.System).ImportFromSqliteAsync(stream, CancellationToken.None);
 			}
 			(await FactsAsync(ids)).Should().BeEquivalentTo(before);
 			(await ReadAsync(ids)).Should().OnlyContain(x => x.NormalizationOrigin == "mapped" && x.NormalizedDescriptionId == target.Id && x.NormalizationMappingId == mappingBefore.Id);

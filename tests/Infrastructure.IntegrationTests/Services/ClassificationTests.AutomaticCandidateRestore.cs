@@ -24,12 +24,12 @@ public abstract partial class ClassificationTestBase
 		(await executor.UndoChunkAsync(CurrentRestoreGeneration(), Actor, captured.Request.OperationId, undo, 1)).Undone.Should().Be(1);
 
 		var sourceHistory = await Service().HistoryAsync(captured.Item, null, 10);
-		var exporter = new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance);
+		var exporter = new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System);
 		string path = await exporter.ExportToSqliteAsync();
 		try
 		{
-			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance);
-			var failingImporter = new BackupImportService(new FailCandidateRestoreFactory(destination), NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance, TimeProvider.System);
+			var failingImporter = new BackupImportService(new FailCandidateRestoreFactory(destination), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			await using (var failingInput = File.OpenRead(path))
 			{
 				Func<Task> fail = () => failingImporter.ImportFromSqliteAsync(failingInput, default);
@@ -148,10 +148,10 @@ public sealed class ClassificationAutomaticCandidateRestoreTests(PostgresFixture
 		var progress = await original.ApprovedExecutor().ApplyChunkAsync(captured.Request.ExpectedRestoreGeneration, Actor, captured.Request.OperationId, 1);
 		progress.State.Should().Be(HistoricalOperationState.Applying);
 		progress.Applied.Should().Be(1); progress.Pending.Should().Be(1);
-		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
-			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			for (int attempt = 0; attempt < 2; attempt++)
 			{
 				await using var input = File.OpenRead(path);
@@ -177,10 +177,10 @@ public sealed class ClassificationAutomaticCandidateRestoreTests(PostgresFixture
 		await using var destination = await fixture.CreateIsolatedAsync();
 		var subject = new ClassificationTests(destination);
 		var captured = await subject.CaptureExecutableAsync();
-		string path = await new BackupService(new Factory(destination), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(destination), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
-			var failing = new BackupImportService(new FailAfterAbandonFactory(destination), NullLogger<BackupImportService>.Instance);
+			var failing = new BackupImportService(new FailAfterAbandonFactory(destination), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			await using (var input = File.OpenRead(path))
 			{
 				Func<Task> import = () => failing.ImportFromSqliteAsync(input, default);
@@ -190,7 +190,7 @@ public sealed class ClassificationAutomaticCandidateRestoreTests(PostgresFixture
 			{
 				(await db.HistoricalOperations.AsNoTracking().SingleAsync(x => x.Id == captured.Request.OperationId)).State.Should().Be(HistoricalOperationState.Preview);
 			}
-			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			await using (var input = File.OpenRead(path)) { await importer.ImportFromSqliteAsync(input, default); }
 			var stopped = await subject.ApprovedExecutor().ApplyChunkAsync(subject.CurrentRestoreGeneration(), Actor, captured.Request.OperationId, 1);
 			stopped.State.Should().Be(HistoricalOperationState.Cancelled);
@@ -212,16 +212,16 @@ public sealed class ClassificationAutomaticCandidateRestoreTests(PostgresFixture
 		var progress = await original.ApprovedExecutor().UndoChunkAsync(original.CurrentRestoreGeneration(), Actor, captured.Request.OperationId, undo, 1);
 		progress.State.Should().Be(HistoricalOperationState.Undoing);
 		Guid oldGeneration = restored.CurrentRestoreGeneration();
-		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
-			var failing = new BackupImportService(new FailCandidateRestoreFactory(destination), NullLogger<BackupImportService>.Instance);
+			var failing = new BackupImportService(new FailCandidateRestoreFactory(destination), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			await using (var input = File.OpenRead(path))
 			{ await Assert.ThrowsAsync<InvalidOperationException>(() => failing.ImportFromSqliteAsync(input, default)); }
 			restored.CurrentRestoreGeneration().Should().Be(oldGeneration);
 			await using (var db = destination.CreateDbContext())
 			{ (await db.HistoricalOperations.AnyAsync(x => x.Id == captured.Request.OperationId)).Should().BeFalse(); }
-			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			for (int attempt = 0; attempt < 2; attempt++)
 			{ await using var input = File.OpenRead(path); await importer.ImportFromSqliteAsync(input, default); }
 			restored.CurrentRestoreGeneration().Should().NotBe(oldGeneration);
@@ -264,12 +264,12 @@ public sealed class ClassificationAutomaticCandidateRestoreTests(PostgresFixture
 		var undo = new HistoricalUndoCommand(captured.Request.TaxonomyRevisionId, "Frozen restore intent");
 		Guid generation = subject.CurrentRestoreGeneration();
 		(await subject.ApprovedExecutor().UndoChunkAsync(generation, Actor, captured.Request.OperationId, undo, 1)).Undone.Should().Be(1);
-		string path = await new BackupService(new Factory(isolated), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(isolated), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
 			var restoreGate = new HistoricalRaceGate(true, writeGateOnly: true);
 			var undoGate = new HistoricalRaceGate(false, writeGateOnly: true);
-			var importer = new BackupImportService(new HistoricalRaceFactory(isolated, restoreGate), NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(new HistoricalRaceFactory(isolated, restoreGate), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			var executor = new HistoricalApprovedMappingExecutor(new HistoricalRaceFactory(isolated, undoGate), TimeProvider.System,
 				Microsoft.Extensions.Options.Options.Create(new ClassificationOptions { WritesEnabled = true }));
 			await using var input = File.OpenRead(path);
@@ -309,10 +309,10 @@ public sealed class ClassificationAutomaticCandidateRestoreTests(PostgresFixture
 		var undo = new HistoricalUndoCommand(captured.Request.TaxonomyRevisionId, "Frozen restore intent");
 		Guid generation = original.CurrentRestoreGeneration();
 		(await original.ApprovedExecutor().UndoChunkAsync(generation, Actor, captured.Request.OperationId, undo, 1)).Undone.Should().Be(1);
-		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
-			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			await using (var input = File.OpenRead(path)) { await importer.ImportFromSqliteAsync(input, default); }
 			await using (var adminDb = destination.CreateDbContext())
 			{
@@ -345,10 +345,10 @@ public sealed class ClassificationAutomaticCandidateRestoreTests(PostgresFixture
 		var original = new ClassificationTests(source);
 		var captured = await original.CaptureExecutableAsync();
 		(await original.ApprovedExecutor().ApplyChunkAsync(captured.Request.ExpectedRestoreGeneration, Actor, captured.Request.OperationId, 1)).Applied.Should().Be(1);
-		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
-			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			await using (var input = File.OpenRead(path)) { await importer.ImportFromSqliteAsync(input, default); }
 			var restored = new ClassificationTests(destination);
 			var applied = (await restored.Service().HistoryAsync(captured.Item, null, 1)).Items.Single();
@@ -374,10 +374,10 @@ public sealed class ClassificationAutomaticCandidateRestoreTests(PostgresFixture
 		var completed = await original.CaptureExecutableAsync();
 		await original.ApprovedExecutor().ApplyChunkAsync(completed.Request.ExpectedRestoreGeneration, Actor, completed.Request.OperationId, 1);
 		var pending = await new ClassificationTests(destination).CaptureExecutableAsync();
-		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
-			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			await using var input = File.OpenRead(path);
 			Func<Task> import = () => importer.ImportFromSqliteAsync(input, default);
 			await import.Should().ThrowAsync<InvalidOperationException>();
@@ -396,7 +396,7 @@ public sealed class ClassificationAutomaticCandidateRestoreTests(PostgresFixture
 		var original = new ClassificationTests(source);
 		var captured = await original.CaptureExecutableAsync();
 		var gate = new CandidateSnapshotGate();
-		var exporter = new BackupService(new CandidateSnapshotFactory(source, gate), NullLogger<BackupService>.Instance);
+		var exporter = new BackupService(new CandidateSnapshotFactory(source, gate), NullLogger<BackupService>.Instance, TimeProvider.System);
 		Task<string> exporting = exporter.ExportToSqliteAsync();
 		string? path = null;
 		try
@@ -431,7 +431,7 @@ public sealed class ClassificationAutomaticCandidateRestoreTests(PostgresFixture
 		var seed = await original.HistoricalSeedAsync();
 		var request = (await original.HistoricalRequest(seed.Item, seed.Revision, seed.Root)) with { Reason = new string('x', 128 * 1024 + 1) };
 		await original.Historical().SavePreviewAsync(request);
-		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
 			await using (var sqlite = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -447,7 +447,7 @@ public sealed class ClassificationAutomaticCandidateRestoreTests(PostgresFixture
 					await command.ExecuteNonQueryAsync();
 				}
 			}
-			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			await using var input = File.OpenRead(path);
 			await importer.ImportFromSqliteAsync(input, default);
 			await using var db = destination.CreateDbContext();

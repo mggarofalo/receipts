@@ -15,11 +15,11 @@ namespace Infrastructure.IntegrationTests.Services;
 
 public abstract partial class ClassificationTestBase
 {
-	internal Task<string> AcceptanceExport() => new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+	internal Task<string> AcceptanceExport() => new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 	internal async Task AcceptanceImport(string path)
 	{
 		await using var stream = File.OpenRead(path);
-		await new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance).ImportFromSqliteAsync(stream, default);
+		await new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance, TimeProvider.System).ImportFromSqliteAsync(stream, default);
 	}
 
 	internal static async Task AcceptanceSql(string path, string sql)
@@ -163,7 +163,7 @@ public sealed class ClassificationArchiveAcceptanceTests(PostgresFixture server)
 				"archive-acceptance", "synthetic-proposer", now.AddMinutes(-1), [name], [], [merge], [],
 				new("synthetic-reviewer", now, [new(merge.DecisionId, "Same synthetic product identity"), new(name.DecisionId, "Reviewed synthetic survivor name")]));
 			await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(manifest, OfflineNormalizationManifestPolicy.JsonOptions));
-			var service = new PortableBackupNormalizationService();
+			var service = new PortableBackupNormalizationService(TimeProvider.System);
 			await service.ApplyAsync(source, manifestPath, output);
 			await service.VerifyAsync(source, manifestPath, output);
 			var transformed = await inspection.InspectAsync(output);

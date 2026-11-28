@@ -59,7 +59,7 @@ public class BackupLegacyCurationTests
 					Execute(sqlite, "INSERT INTO normalized_descriptions VALUES ($id, 'Milk canonical', 'PendingReview', '2024-01-01T00:00:00Z')", ("$id", canonicalId.ToString()));
 				}
 			}
-			BackupImportService importer = new(new NeverFactory(), NullLogger<BackupImportService>.Instance);
+			BackupImportService importer = new(new NeverFactory(), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			await using (FileStream stream = File.OpenRead(path))
 			{
 				Func<Task> import = () => importer.ImportFromSqliteAsync(stream, CancellationToken.None);

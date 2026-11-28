@@ -44,6 +44,7 @@ public class DatabaseSeederServiceTests : IDisposable
 		services.AddSingleton(_mockUserManager.Object);
 		services.AddSingleton(_configuration);
 		services.AddSingleton<ILoggerFactory>(new LoggerFactory());
+		services.AddSingleton(TimeProvider.System);
 
 		DbContextOptions<ApplicationDbContext> dbOptions = new DbContextOptionsBuilder<ApplicationDbContext>()
 			.UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -406,6 +407,7 @@ public class DatabaseSeederServiceTests : IDisposable
 		services.AddSingleton(userManager.Object);
 		services.AddSingleton<IConfiguration>(emptyAdminConfig);
 		services.AddSingleton<ILoggerFactory>(mockLoggerFactory.Object);
+		services.AddSingleton(TimeProvider.System);
 		services.AddScoped(_ => new ApplicationDbContext(dbOptions));
 
 		using ServiceProvider sp = services.BuildServiceProvider();

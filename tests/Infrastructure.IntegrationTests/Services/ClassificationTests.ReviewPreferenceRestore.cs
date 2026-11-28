@@ -132,10 +132,10 @@ public sealed class ClassificationReviewPreferenceRestoreTests(PostgresFixture s
 			});
 			await db.SaveChangesAsync();
 		}
-		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
-			var failure = new BackupImportService(new FailAfterPreferenceFactory(destination), NullLogger<BackupImportService>.Instance);
+			var failure = new BackupImportService(new FailAfterPreferenceFactory(destination), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			await using (var input = File.OpenRead(path))
 			{
 				Func<Task> import = () => failure.ImportFromSqliteAsync(input, default);
@@ -147,7 +147,7 @@ public sealed class ClassificationReviewPreferenceRestoreTests(PostgresFixture s
 				(await db.CategoryAssistanceReviewOperations.CountAsync()).Should().Be(1);
 				(await db.ReceiptItems.AnyAsync(x => x.Id == seed.Item)).Should().BeFalse();
 			}
-			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(new Factory(destination), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			for (int n = 0; n < 2; n++)
 			{
 				await using var input = File.OpenRead(path);

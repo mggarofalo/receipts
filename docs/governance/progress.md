@@ -178,3 +178,24 @@ Client:
 - Raw `.empty` markup uses `EmptyState`. (C19)
 
 Verification beyond unit tests: the PostgreSQL lane (1,198 tests) passes on this branch.
+
+### Round 7 — YNAB through Application, one clock; pages talk to hooks only
+
+Backend:
+- `YnabController` uses only Application: `GetYnabAccountsQuery` owns the closed-account filter,
+  the categories handler owns the hidden filter, the selected budget is always read through its
+  query, and `YnabAuthException` is part of the Application port contract. The controller left the
+  architecture allowlist. Wire tests pin every YNAB response, including the bodiless 503s. (B10)
+- The unreachable account-delete transaction guard is gone; the card guard covers it. (B24)
+- Every `DateTime(Offset).UtcNow` in `src/` reads the injected `TimeProvider` (68 sites, no
+  exemptions), and the banned-API list now includes `UtcNow` and `DateTimeOffset.Now`. (X10)
+
+Client:
+- No page or component calls the API client; ~35 calls moved into hooks
+  (`useHistoricalOperations`, `useApiKeys`, `useJevConnection`, `useCategoryAssistance`).
+  Mutations that pages await opt out of offline pausing (`failFastOffline`) so they fail fast like
+  the direct calls did, a review finding. ESLint now rejects `client` imports in pages/components. (C8)
+- Every query key comes from the `queryKeys` factory (85 replaced, identity checked by script), and
+  ESLint rejects inline `queryKey` arrays. (C5)
+
+Verification beyond unit tests: the PostgreSQL lane (1,213 tests) passes.

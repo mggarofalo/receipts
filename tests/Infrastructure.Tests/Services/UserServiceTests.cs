@@ -16,7 +16,7 @@ public class UserServiceTests
 	public void HashRefreshToken_ProducesSha256Hex_ThatDiffersFromPlaintext()
 	{
 		using ApplicationDbContext context = CreateContext();
-		UserService service = new(context);
+		UserService service = new(context, TimeProvider.System);
 
 		const string token = "some-random-refresh-token";
 		string hash = service.HashRefreshToken(token);
@@ -31,7 +31,7 @@ public class UserServiceTests
 	public async Task FindUserIdByRefreshTokenAsync_MatchesOnHash_WhenStoredValueIsHashed()
 	{
 		using ApplicationDbContext context = CreateContext();
-		UserService service = new(context);
+		UserService service = new(context, TimeProvider.System);
 
 		const string plaintext = "the-plaintext-refresh-token";
 		context.Users.Add(new ApplicationUser
@@ -54,7 +54,7 @@ public class UserServiceTests
 	public async Task FindUserIdByRefreshTokenAsync_DoesNotMatchStoredPlaintext()
 	{
 		using ApplicationDbContext context = CreateContext();
-		UserService service = new(context);
+		UserService service = new(context, TimeProvider.System);
 
 		const string plaintext = "leaked-plaintext-token";
 		// A legacy/attacker row that stored the raw token must NOT be found via the hashed lookup.
@@ -76,7 +76,7 @@ public class UserServiceTests
 	public async Task FindUserIdByRefreshTokenAsync_ReturnsNull_ForEmptyToken()
 	{
 		using ApplicationDbContext context = CreateContext();
-		UserService service = new(context);
+		UserService service = new(context, TimeProvider.System);
 
 		string? foundId = await service.FindUserIdByRefreshTokenAsync("");
 		foundId.Should().BeNull();

@@ -19,7 +19,7 @@ public class YnabAccountMappingServiceTests
 		Guid id = Guid.NewGuid();
 		_repository.Setup(r => r.CreateAsync(It.IsAny<YnabAccountMappingEntity>(), It.IsAny<CancellationToken>()))
 			.ReturnsAsync((YnabAccountMappingEntity row, CancellationToken _) => { row.Id = id; return row; });
-		YnabAccountMappingService service = new(_repository.Object, _publisher.Object);
+		YnabAccountMappingService service = new(_repository.Object, _publisher.Object, TimeProvider.System);
 
 		await service.CreateAsync(Guid.NewGuid(), "account", "Checking", "budget", CancellationToken.None);
 
@@ -36,7 +36,7 @@ public class YnabAccountMappingServiceTests
 			.ReturnsAsync(new YnabAccountMappingEntity { Id = id, YnabBudgetId = "budget" });
 		_repository.Setup(r => r.UpdateAsync(It.IsAny<YnabAccountMappingEntity>(), It.IsAny<CancellationToken>()))
 			.ReturnsAsync(updated);
-		YnabAccountMappingService service = new(_repository.Object, _publisher.Object);
+		YnabAccountMappingService service = new(_repository.Object, _publisher.Object, TimeProvider.System);
 
 		await service.UpdateAsync(id, "account", "Checking", "budget", CancellationToken.None);
 
@@ -49,7 +49,7 @@ public class YnabAccountMappingServiceTests
 		Guid id = Guid.NewGuid();
 		_repository.Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
 			.ReturnsAsync(new YnabAccountMappingEntity { Id = id, YnabBudgetId = "budget-A" });
-		YnabAccountMappingService service = new(_repository.Object, _publisher.Object);
+		YnabAccountMappingService service = new(_repository.Object, _publisher.Object, TimeProvider.System);
 
 		Func<Task> act = () => service.UpdateAsync(id, "account-B", "Account B", "budget-B", CancellationToken.None);
 
@@ -65,7 +65,7 @@ public class YnabAccountMappingServiceTests
 	{
 		Guid id = Guid.NewGuid();
 		_repository.Setup(r => r.DeleteAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(deleted);
-		YnabAccountMappingService service = new(_repository.Object, _publisher.Object);
+		YnabAccountMappingService service = new(_repository.Object, _publisher.Object, TimeProvider.System);
 
 		await service.DeleteAsync(id, CancellationToken.None);
 
@@ -78,7 +78,7 @@ public class YnabAccountMappingServiceTests
 	public async Task DeleteStaleMappingsAsync_PublishesCollectionDeleteOnlyWhenRowsChanged(int count)
 	{
 		_repository.Setup(r => r.DeleteByBudgetIdNotAsync("current", It.IsAny<CancellationToken>())).ReturnsAsync(count);
-		YnabAccountMappingService service = new(_repository.Object, _publisher.Object);
+		YnabAccountMappingService service = new(_repository.Object, _publisher.Object, TimeProvider.System);
 
 		await service.DeleteStaleMappingsAsync("current", CancellationToken.None);
 

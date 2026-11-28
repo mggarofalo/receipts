@@ -18,10 +18,6 @@ public sealed class ResourceInUseException : RejectionException
 		$"Cannot delete — {cardCount} card(s) reference this account",
 		new Dictionary<string, object?> { ["cardCount"] = cardCount });
 
-	public static ResourceInUseException AccountHasTransactions(int transactionCount) => new(
-		$"Cannot delete — {transactionCount} transaction(s) reference this account",
-		new Dictionary<string, object?> { ["transactionCount"] = transactionCount });
-
 	public static ResourceInUseException CardHasTransactions(int transactionCount) => new(
 		$"Cannot delete — {transactionCount} transaction(s) reference this card",
 		new Dictionary<string, object?> { ["transactionCount"] = transactionCount });

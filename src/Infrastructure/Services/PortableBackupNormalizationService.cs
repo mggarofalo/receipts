@@ -9,7 +9,7 @@ using Microsoft.Data.Sqlite;
 namespace Infrastructure.Services;
 
 /// <summary>Transforms a closed portable artifact only. It never connects to an application database.</summary>
-public sealed class PortableBackupNormalizationService(IOfflinePortableBackupInspection? inspection = null) : IOfflinePortableBackupNormalization
+public sealed class PortableBackupNormalizationService(TimeProvider timeProvider, IOfflinePortableBackupInspection? inspection = null) : IOfflinePortableBackupNormalization
 {
 	private readonly IOfflinePortableBackupInspection inspection = inspection ?? new OfflinePortableBackupInspection();
 	private sealed record Lineage(string SourceSha256, string ManifestSha256, string ToolRevision, string OutputSha256);
@@ -21,9 +21,9 @@ public sealed class PortableBackupNormalizationService(IOfflinePortableBackupIns
 		await using FileStream sourceLease = new(source, FileMode.Open, FileAccess.Read, FileShare.Read);
 		byte[] bytes = await File.ReadAllBytesAsync(manifestFile, cancellationToken);
 		string digest = Convert.ToHexString(SHA256.HashData(bytes));
-		OfflineNormalizationManifest manifest = OfflineNormalizationManifestPolicy.Read(new UTF8Encoding(false, true).GetString(bytes), true, DateTimeOffset.UtcNow);
+		OfflineNormalizationManifest manifest = OfflineNormalizationManifestPolicy.Read(new UTF8Encoding(false, true).GetString(bytes), true, timeProvider.GetUtcNow());
 		OfflineBackupInspection baseline = await inspection.InspectAsync(source, cancellationToken);
-		inspection.ValidateManifest(manifest, baseline, true, DateTimeOffset.UtcNow);
+		inspection.ValidateManifest(manifest, baseline, true, timeProvider.GetUtcNow());
 		await ValidateFileAsync(source, baseline.FormatVersion, cancellationToken);
 		await ValidateSourceAsync(source, baseline.FormatVersion, cancellationToken);
 		if (File.Exists(output)) { return await VerifyCoreAsync(source, output, bytes, digest, manifest, baseline, cancellationToken); }
@@ -76,9 +76,9 @@ public sealed class PortableBackupNormalizationService(IOfflinePortableBackupIns
 		await using FileStream sourceLease = new(source, FileMode.Open, FileAccess.Read, FileShare.Read);
 		byte[] bytes = await File.ReadAllBytesAsync(manifestFile, cancellationToken);
 		string digest = Convert.ToHexString(SHA256.HashData(bytes));
-		OfflineNormalizationManifest manifest = OfflineNormalizationManifestPolicy.Read(new UTF8Encoding(false, true).GetString(bytes), true, DateTimeOffset.UtcNow);
+		OfflineNormalizationManifest manifest = OfflineNormalizationManifestPolicy.Read(new UTF8Encoding(false, true).GetString(bytes), true, timeProvider.GetUtcNow());
 		OfflineBackupInspection baseline = await inspection.InspectAsync(source, cancellationToken);
-		inspection.ValidateManifest(manifest, baseline, true, DateTimeOffset.UtcNow);
+		inspection.ValidateManifest(manifest, baseline, true, timeProvider.GetUtcNow());
 		await ValidateFileAsync(source, baseline.FormatVersion, cancellationToken);
 		await ValidateSourceAsync(source, baseline.FormatVersion, cancellationToken);
 		return await VerifyCoreAsync(source, output, bytes, digest, manifest, baseline, cancellationToken);
@@ -295,7 +295,7 @@ public sealed class PortableBackupNormalizationService(IOfflinePortableBackupIns
 
 	private static int OutputVersion(int sourceVersion) => sourceVersion >= 10 ? sourceVersion : 9;
 
-	private static async Task ValidateFileAsync(string path, int version, CancellationToken ct)
+	private async Task ValidateFileAsync(string path, int version, CancellationToken ct)
 	{
 		await using SqliteConnection sqlite = Open(path, true);
 		await sqlite.OpenAsync(ct);
@@ -348,7 +348,7 @@ public sealed class PortableBackupNormalizationService(IOfflinePortableBackupIns
 			command.CommandText = $"SELECT COUNT(*) FROM {table} WHERE {column} IS NOT NULL AND {column}!='USD'";
 			if (Convert.ToInt64(await command.ExecuteScalarAsync(ct)) != 0) { throw new InvalidDataException("Unsupported currency."); }
 		}
-		if (version >= 8) { await PortableCatalogArchive.ValidateArchiveAsync(sqlite, ct); }
+		if (version >= 8) { await PortableCatalogArchive.ValidateArchiveAsync(sqlite, timeProvider.GetUtcNow(), ct); }
 	}
 
 	private static SqliteConnection Open(string path, bool readOnly) => new(new SqliteConnectionStringBuilder { DataSource = path, Mode = readOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWrite, Pooling = false, ForeignKeys = true }.ToString());

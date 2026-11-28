@@ -25,7 +25,6 @@ public partial class ApiInfrastructureDependencyTests
 		["Controllers/ChatGptConnectionController.cs"] = "Reads IOptions<NormalizationAiOptions> and catches NormalizationAiException (Infrastructure.NormalizationAi).",
 		["Controllers/UserRolesController.cs"] = "Assigns roles through UserManager<ApplicationUser> (Infrastructure.Entities identity user).",
 		["Controllers/UsersController.cs"] = "Administers users through UserManager<ApplicationUser> (Infrastructure.Entities identity user).",
-		["Controllers/YnabController.cs"] = "Catches YnabAuthException (Infrastructure.Ynab); task pool B10.",
 		["Services/ChatGptCommand.cs"] = "Drives NormalizationAiService, NormalizationAiOptions and NormalizationAiException (Infrastructure.NormalizationAi).",
 	};
 

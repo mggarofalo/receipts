@@ -13,7 +13,7 @@ internal static partial class PortableCatalogArchive
 		string ReviewedBy, DateTimeOffset ReviewedAt, string Rationale,
 		string ManifestSha256, string SourceSha256, string ToolRevision);
 
-	internal static async Task<List<Consolidation>> ValidateConsolidationsAsync(SqliteConnection sqlite, CancellationToken ct)
+	internal static async Task<List<Consolidation>> ValidateConsolidationsAsync(SqliteConnection sqlite, DateTimeOffset now, CancellationToken ct)
 	{
 		List<Consolidation> records = [];
 		await using (SqliteCommand command = sqlite.CreateCommand())
@@ -53,7 +53,7 @@ internal static partial class PortableCatalogArchive
 			Require(Hash(record.ManifestSha256) && Hash(record.SourceSha256)
 				&& !string.IsNullOrWhiteSpace(record.ToolRevision) && record.ToolRevision.Length <= 200
 				&& !string.IsNullOrWhiteSpace(record.Rationale) && record.Rationale.Length <= 2000
-				&& record.ReviewedAt != default && record.ReviewedAt <= DateTimeOffset.UtcNow
+				&& record.ReviewedAt != default && record.ReviewedAt <= now
 				&& !string.IsNullOrWhiteSpace(record.ReviewedBy) && record.ReviewedBy.Length <= 450
 				&& record.ReviewedBy.Length > "offline-agent:;manifest-sha256:".Length + 64
 				&& record.ReviewedBy.StartsWith("offline-agent:", StringComparison.Ordinal)
@@ -79,11 +79,11 @@ internal static partial class PortableCatalogArchive
 		}
 	}
 
-	internal static async Task ConsumeConsolidationsAsync(ApplicationDbContext context, SqliteConnection sqlite, int version, CancellationToken ct)
+	internal static async Task ConsumeConsolidationsAsync(ApplicationDbContext context, SqliteConnection sqlite, int version, DateTimeOffset now, CancellationToken ct)
 	{
 		if (version < 9) { return; }
-		await ValidateArchiveAsync(sqlite, ct);
-		List<Consolidation> records = await ValidateConsolidationsAsync(sqlite, ct);
+		await ValidateArchiveAsync(sqlite, now, ct);
+		List<Consolidation> records = await ValidateConsolidationsAsync(sqlite, now, ct);
 		Dictionary<Guid, Guid> archiveAssignments = await LoadLegacyAssignmentIdsAsync(sqlite, version, ct);
 		foreach (Consolidation record in records)
 		{
@@ -142,7 +142,7 @@ internal static partial class PortableCatalogArchive
 						new FieldChange { FieldName = "retiredId", OldValue = record.RetiredId.ToString(), NewValue = null },
 						new FieldChange { FieldName = "survivorId", OldValue = null, NewValue = record.SurvivorId.ToString() },
 						new FieldChange { FieldName = "offlineAuthority", OldValue = null, NewValue = JsonSerializer.Serialize(record) }
-					], DateTimeOffset.UtcNow);
+					], now);
 			}
 			// Use the same entity removal and audited SaveChanges mechanism as the application merge.
 			context.NormalizedDescriptions.Remove(loser);

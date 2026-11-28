@@ -25,12 +25,12 @@ public sealed class BackupBootstrapRestoreTests : IClassFixture<PostgresFixture>
 			await db.Subcategories.ExecuteDeleteAsync();
 			await db.Categories.ExecuteDeleteAsync();
 		}
-		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		var target = new PostgresFixture();
 		await target.InitializeAsync();
 		try
 		{
-			var importer = new BackupImportService(new Factory(target), NullLogger<BackupImportService>.Instance);
+			var importer = new BackupImportService(new Factory(target), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 			async Task Restore() { await using var input = File.OpenRead(path); await importer.ImportFromSqliteAsync(input, default); }
 			await using (var db = target.CreateDbContext())
 			{

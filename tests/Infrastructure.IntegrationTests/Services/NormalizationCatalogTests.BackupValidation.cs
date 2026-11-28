@@ -26,7 +26,7 @@ public sealed partial class NormalizationCatalogTests
 		await service.ApproveAsync(Actor, preview.Id, preview.Revision, CancellationToken.None);
 		var before = await FactsAsync(ids);
 		var mapping = (await service.ListMappingsAsync(Actor, Source, CancellationToken.None)).Single();
-		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
 			await using (var archive = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
@@ -62,7 +62,7 @@ public sealed partial class NormalizationCatalogTests
 				(await command.ExecuteNonQueryAsync()).Should().Be(1);
 			}
 			await using var stream = File.OpenRead(path);
-			Func<Task> import = () => new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance)
+			Func<Task> import = () => new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance, TimeProvider.System)
 				.ImportFromSqliteAsync(stream, CancellationToken.None);
 			await import.Should().ThrowAsync<InvalidOperationException>();
 			(await FactsAsync(ids)).Should().BeEquivalentTo(before, "all imported changes must roll back with invalid provenance");

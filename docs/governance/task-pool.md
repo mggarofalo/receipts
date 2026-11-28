@@ -40,7 +40,7 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 | B4 | API paging | Offset/limit/sort validation copied 24 times in 13 controllers. | done (round 5); RestructurePlans, HistoricalReclassifications, CategoryAssistance and Reports keep combined/page-based checks |
 | B7 | API errors | Four status-carrying exception types mapped to ProblemDetails in ~18 controller switches plus the middleware, which disagree (403 labelled Conflict, extensions dropped, `NormalizationAiException` unmapped → 500). | batch 1 done (round 3, [ADR](../decisions/2026-11-27-rejection-exceptions.md)); collapses and 403 codes → P11 |
 | B9 | API | Delete-in-use checks done in 4 controllers, separate from the delete (race). | done (round 6) |
-| B10 | YNAB | `YnabController` mixes Mediator, services and the YNAB client; catches an Infrastructure exception. | open |
+| B10 | YNAB | `YnabController` mixes Mediator, services and the YNAB client; catches an Infrastructure exception. | done (round 7) |
 | B11 | Auth | Current-user id resolved ~30 ways; `Actor` property copied into 8 controllers. | done (round 4) |
 | B17 | Realtime | Controllers notify with 56 string entity names; Infrastructure uses `CommittedEntityType`. | done (round 5) |
 | B18 | Persistence | Soft-delete query filter repeated in 11 configurations. | done (round 5) |
@@ -48,16 +48,16 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 | X5 | Config | Options bound four different ways; `YnabClientOptions` never bound. | done (round 6) |
 | X7 | Workers | ~12 background services hand-roll the same delay loop, bypassing `TimeProvider`. | done (round 6) |
 | X9 | Time | `DateTime.Today` defaults in Dashboard/Reports controllers use server-local zone. | done (round 4) |
-| X10 | Time | `DateTimeOffset.UtcNow` direct use (~74) alongside injected `TimeProvider` (~75). | open: 65 `DateTimeOffset.UtcNow` + 3 `DateTime.UtcNow` in src; ban once migrated (round 4 banned `Now`/`Today`) |
+| X10 | Time | `DateTimeOffset.UtcNow` direct use (~74) alongside injected `TimeProvider` (~75). | done (round 7) |
 | X13 | Build | Each csproj repeats TFM/Nullable/ImplicitUsings; warnings-as-errors only on CLI. | done (round 5) |
 | X19 | Client format | `src/client/.prettierrc.json` sets `endOfLine: "crlf"` while committed client files are LF, and the tree is not Prettier-clean; `format:check` runs nowhere. Pick one formatter contract and enforce it. | open |
 | X18 | Scripts | `GetRepoRoot`/`LoadEnvFile` copied into 9/4 file-based scripts. | open |
 | C3 | Client format | Currency formatting reimplemented ~14 times. | done (round 4) |
 | C4 | Client format | Relative-time and date helpers duplicated; local `formatDate` shadows the shared one. | done (round 4) |
-| C5 | Client queries | ~86 raw query-key arrays; several duplicate factory entries. | partly done (round 3): factory duplicates replaced; ~80 raw keys open |
+| C5 | Client queries | ~86 raw query-key arrays; several duplicate factory entries. | done (round 7) |
 | C6 | Client taxonomy | Taxonomy change implemented twice; both skip the shared invalidation policy (stale category trends). | done (round 3) |
 | C7 | Client | Category-assistance status query copied 4 times. | done (round 3) |
-| C8 | Client | ~37 direct `client.*` calls in 9 pages/components. | open |
+| C8 | Client | ~37 direct `client.*` calls in 9 pages/components. | done (round 7) |
 | C10 | Client types | Hand-written API row types plus casts in Cards/Accounts/Receipts/ReceiptItemForm. | done (round 5) |
 | C11 | Client reports | CSV exports repeat report hooks' request mapping. | done (round 6) |
 | C12 | Client | Fetch-all-pages loop written six times. | done (round 5) |
@@ -67,8 +67,9 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 | C20 | Client UI | Unused `Chip`/`Tag` primitives; duplicate `Checkbox`. | done (round 5) |
 | C25 | Client UI | Bulk-delete confirm text is built from the live selection, so during the close animation it reads "delete 0 item(s)" (pre-existing). Capture the count when the dialog opens. | open |
 | C26 | Client dead code | The dead-code audit counts a file's own uses, so ~100 exports used only inside their file (mostly props types) pass. Decide whether same-file-only exports should be un-exported. | open |
+| C27 | Client tests | `NewReceiptPage.suggestion-errors.test.tsx` "preserves a manually entered complete-receipt draft…" runs an 11-step userEvent flow in 1.3–3 s alone but exceeded the 5 s default under the pre-commit hook's parallel .NET + client load (seen once in round 7; passed on retry). Make it cheaper (e.g. `userEvent.setup({ delay: null })`) rather than raising the timeout. | open |
 | B23 | Persistence | Receipt items reference categories by name and item writers never lock category rows, so a delete-in-use check cannot stop a concurrent item insert using that name (accounts/cards are fully closed by the round-6 row lock). Needs a writer-side lock or an id reference. | open |
-| B24 | Dead code | `ResourceInUseException.AccountHasTransactions` (the account delete's transaction guard) is unreachable since `DropTransactionAccountId`: a counted transaction always has a live card on the account, so the card guard fires first. The RECEIPTS-754 comment no longer matches. Remove after checking the spec documents no `transactionCount` 409 for account delete. | open |
+| B24 | Dead code | `ResourceInUseException.AccountHasTransactions` (the account delete's transaction guard) is unreachable since `DropTransactionAccountId`: a counted transaction always has a live card on the account, so the card guard fires first. The RECEIPTS-754 comment no longer matches. Remove after checking the spec documents no `transactionCount` 409 for account delete. | done (round 7) |
 | C21 | Client | Default exports on 29 pages and `api-client`. | done (round 6) |
 | C22 | Docs | `docs/react/*` contradict query-invalidation and request-errors docs. | done (round 2) |
 

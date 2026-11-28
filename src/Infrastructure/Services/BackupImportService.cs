@@ -15,7 +15,8 @@ namespace Infrastructure.Services;
 
 public partial class BackupImportService(
 	IDbContextFactory<ApplicationDbContext> contextFactory,
-	ILogger<BackupImportService> logger) : IBackupImportService
+	ILogger<BackupImportService> logger,
+	TimeProvider timeProvider) : IBackupImportService
 {
 	// Bounds the restored SQLite file, after decompression; uploads are capped separately at the HTTP edge.
 	// About 5x the owner's current backup; also bounds temporary disk use and decompression bombs.
@@ -144,8 +145,9 @@ public partial class BackupImportService(
 
 		// Restored business rows cannot be used by a pre-restore inference, even if
 		// the imported values happen to be identical and EF emits no row update.
-		await Infrastructure.NormalizationAi.NormalizationAiService.FenceForRestoreAsync(context, cancellationToken);
-		await CategoryAssistanceRestoreFence.FenceAsync(context, cancellationToken);
+		DateTimeOffset fencedAt = timeProvider.GetUtcNow();
+		await Infrastructure.NormalizationAi.NormalizationAiService.FenceForRestoreAsync(context, fencedAt, cancellationToken);
+		await CategoryAssistanceRestoreFence.FenceAsync(context, fencedAt, cancellationToken);
 		await SaveImportedChangesAsync(context, cancellationToken);
 
 		try
@@ -171,7 +173,7 @@ public partial class BackupImportService(
 
 			try
 			{
-				await PortableCatalogArchive.ConsumeConsolidationsAsync(context, sqlite, exportVersion, cancellationToken);
+				await PortableCatalogArchive.ConsumeConsolidationsAsync(context, sqlite, exportVersion, timeProvider.GetUtcNow(), cancellationToken);
 			}
 			catch (InvalidDataException exception)
 			{

@@ -74,14 +74,14 @@ public sealed class ClassificationApprovedMappingsTests(PostgresFixture server) 
 		var saved = await MappingWriter().CreateAsync(new Infrastructure.Mapping.ReceiptMapper().ToDomain(entry.Receipt), [],
 			[new Infrastructure.Mapping.ReceiptItemMapper().ToDomain(entry.Item)], [], Guid.NewGuid(), default);
 		var original = (await Service().HistoryAsync(saved.Items.Single().Id, null, 10)).Items.Single();
-		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		var target = new PostgresFixture();
 		try
 		{
 			(await new OfflinePortableBackupInspection().InspectAsync(path)).FormatVersion.Should().Be(15);
 			await target.InitializeAsync();
 			await using var input = File.OpenRead(path);
-			await new BackupImportService(new Factory(target), NullLogger<BackupImportService>.Instance).ImportFromSqliteAsync(input, default);
+			await new BackupImportService(new Factory(target), NullLogger<BackupImportService>.Instance, TimeProvider.System).ImportFromSqliteAsync(input, default);
 			var restored = new ClassificationService(new Factory(target), TimeProvider.System, Options.Create(new ClassificationOptions { WritesEnabled = true }), new NullCommittedChangePublisher());
 			(await restored.HistoryAsync(original.ReceiptItemId, null, 10)).Items.Should().ContainSingle().Which.Should().BeEquivalentTo(original);
 			await using var db = target.CreateDbContext();

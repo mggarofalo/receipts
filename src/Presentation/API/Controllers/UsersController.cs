@@ -22,7 +22,8 @@ public class UsersController(
 	IAuthAuditService authAuditService,
 	IApiKeyService apiKeyService,
 	ILogger<UsersController> logger,
-	IRoleManagementService roleManagementService) : ControllerBase
+	IRoleManagementService roleManagementService,
+	TimeProvider timeProvider) : ControllerBase
 {
 	[HttpGet]
 	[EndpointSummary("List all users with their roles")]
@@ -70,7 +71,7 @@ public class UsersController(
 			FirstName = user.FirstName,
 			LastName = user.LastName,
 			Roles = [.. roles],
-			IsDisabled = user.LockoutEnabled && user.LockoutEnd > DateTimeOffset.UtcNow,
+			IsDisabled = user.LockoutEnabled && user.LockoutEnd > timeProvider.GetUtcNow(),
 			CreatedAt = user.CreatedAt,
 			LastLoginAt = user.LastLoginAt,
 		});
@@ -87,7 +88,7 @@ public class UsersController(
 			FirstName = request.FirstName,
 			LastName = request.LastName,
 			MustResetPassword = true,
-			CreatedAt = DateTimeOffset.UtcNow,
+			CreatedAt = timeProvider.GetUtcNow(),
 		};
 
 		IdentityResult result = await userManager.CreateAsync(user, request.Password);
@@ -238,7 +239,7 @@ public class UsersController(
 				null,
 				HttpContext.Connection.RemoteIpAddress?.ToString(),
 				Request.Headers.UserAgent.ToString(),
-				DateTimeOffset.UtcNow,
+				timeProvider.GetUtcNow(),
 				null));
 		}
 		catch (Exception ex)

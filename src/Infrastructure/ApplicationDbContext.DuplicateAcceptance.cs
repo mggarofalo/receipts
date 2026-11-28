@@ -127,7 +127,7 @@ public partial class ApplicationDbContext
 			return;
 		}
 		List<DuplicateReceiptFacts> after = QueryDuplicateFacts([.. before.Select(facts => facts.ReceiptId)]).ToList();
-		DateTimeOffset now = DateTimeOffset.UtcNow;
+		DateTimeOffset now = _timeProvider.GetUtcNow();
 		ChangedDuplicateAcceptances(before, after).ExecuteUpdate(setters => setters
 			.SetProperty(pair => pair.DeletedAt, now)
 			.SetProperty(pair => pair.DeletedByUserId, _currentUserAccessor == null ? null : _currentUserAccessor.UserId)
@@ -142,7 +142,7 @@ public partial class ApplicationDbContext
 		}
 		List<DuplicateReceiptFacts> after = await QueryDuplicateFacts([.. before.Select(facts => facts.ReceiptId)])
 			.ToListAsync(cancellationToken).ConfigureAwait(false);
-		DateTimeOffset now = DateTimeOffset.UtcNow;
+		DateTimeOffset now = _timeProvider.GetUtcNow();
 		await ChangedDuplicateAcceptances(before, after).ExecuteUpdateAsync(setters => setters
 			.SetProperty(pair => pair.DeletedAt, now)
 			.SetProperty(pair => pair.DeletedByUserId, _currentUserAccessor == null ? null : _currentUserAccessor.UserId)

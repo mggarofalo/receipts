@@ -71,7 +71,8 @@ public static class SampleDataSeederService
 		logger.LogInformation("Generating sample dataset ({Years} years of history)...", YearsOfHistory);
 
 		Random rng = new(RandomSeed);
-		GeneratedData data = GenerateDataset(rng, scope.ServiceProvider.GetRequiredService<TimeProvider>().LocalToday());
+		TimeProvider timeProvider = scope.ServiceProvider.GetRequiredService<TimeProvider>();
+		GeneratedData data = GenerateDataset(rng, timeProvider.LocalToday());
 
 		// Bulk insert — AutoDetectChanges is needlessly expensive for a write-only seed, and
 		// auditing is disabled so this one-time import does not emit a per-row audit-log entry
@@ -88,7 +89,7 @@ public static class SampleDataSeederService
 		dbContext.SeedHistory.Add(new SeedHistoryEntry
 		{
 			SeedId = SampleDataSeedId,
-			AppliedAt = DateTimeOffset.UtcNow,
+			AppliedAt = timeProvider.GetUtcNow(),
 		});
 
 		await dbContext.SaveChangesAsync();

@@ -81,7 +81,7 @@ public class EnvelopeBackupRestoreTests(PostgresFixture server) : IClassFixture<
 			db.ReceiptItems.AddRange(chosen, historical);
 			await db.SaveChangesAsync();
 		}
-		string path = await new BackupService(new Factory(_source.CreateOptions()), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(_source.CreateOptions()), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 
 		try
 		{
@@ -135,7 +135,7 @@ public class EnvelopeBackupRestoreTests(PostgresFixture server) : IClassFixture<
 			});
 			await db.SaveChangesAsync();
 		}
-		string path = await new BackupService(new Factory(_source.CreateOptions()), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(_source.CreateOptions()), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		await DowngradeToV14Async(path);
 
 		try
@@ -181,7 +181,7 @@ public class EnvelopeBackupRestoreTests(PostgresFixture server) : IClassFixture<
 				Mapping(food, "budget-b", "cat-b"));
 			await db.SaveChangesAsync();
 		}
-		string path = await new BackupService(new Factory(_source.CreateOptions()), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(_source.CreateOptions()), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 
 		try
 		{
@@ -207,7 +207,7 @@ public class EnvelopeBackupRestoreTests(PostgresFixture server) : IClassFixture<
 	public async Task V14_RestoreIntoDestinationWithEnvelopes_IsRejected()
 	{
 		// Arrange
-		string path = await new BackupService(new Factory(_source.CreateOptions()), NullLogger<BackupService>.Instance).ExportToSqliteAsync();
+		string path = await new BackupService(new Factory(_source.CreateOptions()), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		await DowngradeToV14Async(path);
 		await using (ApplicationDbContext db = _target.CreateDbContext())
 		{
@@ -231,7 +231,7 @@ public class EnvelopeBackupRestoreTests(PostgresFixture server) : IClassFixture<
 
 	private async Task<BackupImportResult> ImportAsync(string path)
 	{
-		BackupImportService importer = new(new Factory(_target.CreateOptions()), NullLogger<BackupImportService>.Instance);
+		BackupImportService importer = new(new Factory(_target.CreateOptions()), NullLogger<BackupImportService>.Instance, TimeProvider.System);
 		await using FileStream input = File.OpenRead(path);
 		return await importer.ImportFromSqliteAsync(input, CancellationToken.None);
 	}

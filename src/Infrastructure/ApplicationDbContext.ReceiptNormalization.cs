@@ -24,7 +24,7 @@ public partial class ApplicationDbContext
 	// Called only by explicitly approved legacy review use cases after their source/target guards.
 	internal async Task RecordReviewedAssignmentsAsync(IReadOnlyCollection<ReceiptItemEntity> items, string actor, CancellationToken ct)
 	{
-		DateTimeOffset now = DateTimeOffset.UtcNow;
+		DateTimeOffset now = _timeProvider.GetUtcNow();
 		if (!await Users.AnyAsync(user => user.Id == actor && !(user.LockoutEnabled && user.LockoutEnd > now), ct))
 		{ throw new NormalizationCatalogException(403, "review_actor_required", "An enabled signed-in user is required to confirm a normalization choice."); }
 		Guid[] parentIds = items.Select(item => item.ReceiptId).Distinct().ToArray();
@@ -153,7 +153,7 @@ public partial class ApplicationDbContext
 					if (!actorChecked)
 					{
 						string? actor = _currentUserAccessor?.UserId;
-						DateTimeOffset now = DateTimeOffset.UtcNow;
+						DateTimeOffset now = _timeProvider.GetUtcNow();
 						if (actor is null || !await Users.AnyAsync(user => user.Id == actor && !(user.LockoutEnabled && user.LockoutEnd > now), ct).ConfigureAwait(false))
 						{ throw new NormalizationCatalogException(403, "review_actor_required", "An enabled signed-in user is required to confirm a normalization choice."); }
 						actorChecked = true;
@@ -226,7 +226,7 @@ public partial class ApplicationDbContext
 					throw new NormalizationCatalogException(409, "normalization_name_exists", "A catalog identity already uses that name. Review the existing identity instead of creating a duplicate.",
 						new Dictionary<string, object?> { ["normalizedDescriptionId"] = collision.Id, ["normalizedDescriptionStatus"] = collision.Status.ToString() });
 				}
-				NormalizedDescriptionEntity created = new() { Id = Guid.NewGuid(), CanonicalName = name, Status = NormalizedDescriptionStatus.Active, CreatedAt = DateTimeOffset.UtcNow };
+				NormalizedDescriptionEntity created = new() { Id = Guid.NewGuid(), CanonicalName = name, Status = NormalizedDescriptionStatus.Active, CreatedAt = _timeProvider.GetUtcNow() };
 				NormalizedDescriptions.Add(created);
 				targets.Add(created.Id, created);
 				createdTargets.Add(name, created.Id);
@@ -260,7 +260,7 @@ public partial class ApplicationDbContext
 						Exclude = exclude,
 						ExclusionReason = intent.Reason,
 						ApprovedBy = _currentUserAccessor!.UserId!,
-						ApprovedAt = DateTimeOffset.UtcNow
+						ApprovedAt = _timeProvider.GetUtcNow()
 					};
 					NormalizationSourceMappings.Add(mapping);
 					mappings.Add(hash, mapping);
@@ -287,7 +287,7 @@ public partial class ApplicationDbContext
 			item.ReviewedSourceHash = hash;
 			item.ReviewedTargetId = item.NormalizedDescriptionId;
 			item.ReviewedBy = explicitChoice ? _currentUserAccessor!.UserId : mapping!.ApprovedBy;
-			item.ReviewedAt = DateTimeOffset.UtcNow;
+			item.ReviewedAt = _timeProvider.GetUtcNow();
 			item.ReviewMappingRevision = explicitChoice ? null : mapping!.Revision;
 		}
 		if (Database.IsNpgsql())

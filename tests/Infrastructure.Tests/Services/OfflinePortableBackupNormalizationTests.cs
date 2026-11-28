@@ -13,7 +13,7 @@ namespace Infrastructure.Tests.Services;
 public sealed partial class OfflinePortableBackupNormalizationTests : IDisposable
 {
 	private readonly string directory = Path.Combine(Path.GetTempPath(), "offline-apply-tests-" + Guid.NewGuid().ToString("N"));
-	private readonly PortableBackupNormalizationService service = new();
+	private readonly PortableBackupNormalizationService service = new(TimeProvider.System);
 	private static Guid Id(int value) => Guid.Parse($"00000000-0000-0000-0000-{value:D12}");
 	private static readonly Guid Beef = Id(100), Fragment = Id(101), Turkey = Id(102), Receipt = Id(200), Template = Id(300);
 	private static readonly DateTimeOffset ReviewedAt = DateTimeOffset.UtcNow.AddMinutes(-2);

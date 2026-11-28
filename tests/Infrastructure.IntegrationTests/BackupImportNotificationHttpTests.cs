@@ -106,6 +106,7 @@ public class BackupImportNotificationHttpTests(PostgresFixture fixture) : IClass
 		builder.Services.AddScoped<IBackupImportService, BackupImportService>();
 		builder.Services.AddScoped<IBackupService, BackupService>();
 		builder.Services.AddSingleton(notifier);
+		builder.Services.AddSingleton(TimeProvider.System);
 		WebApplication app = builder.Build();
 		app.UseAuthorization();
 		app.MapControllers().AllowAnonymous();
