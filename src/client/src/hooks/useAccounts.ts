@@ -4,6 +4,7 @@ import { useStableQuery } from "@/hooks/useStableQuery";
 import { useQuery, useQueries, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import client from "@/lib/api-client";
+import { fetchAllOffsetPages } from "@/lib/fetch-all-offset-pages";
 import { localErrorPolicy, toastErrorPolicy } from "@/lib/request-error-policy";
 import { toast } from "sonner";
 
@@ -66,33 +67,27 @@ export function useAllAccounts(isActive?: boolean | null) {
     ...localErrorPolicy.query,
     queryKey: [...queryKeys.accounts, "all", isActive ?? undefined],
     queryFn: async ({ signal }) => {
-      const pageSize = 500;
-      const fetchPage = async (offset: number) => {
-        const { data, error } = await client.GET("/api/accounts", {
-          params: {
-            query: {
-              offset,
-              limit: pageSize,
-              sortBy: "name",
-              sortDirection: "asc",
-              isActive: isActive ?? undefined,
+      const { items } = await fetchAllOffsetPages(
+        async ({ offset, limit, signal }) => {
+          const { data, error } = await client.GET("/api/accounts", {
+            params: {
+              query: {
+                offset,
+                limit,
+                sortBy: "name",
+                sortDirection: "asc",
+                isActive: isActive ?? undefined,
+              },
             },
-          },
-          signal,
-          ...localErrorPolicy.request,
-        });
-        if (error) throw error;
-        return data;
-      };
-
-      const first = await fetchPage(0);
-      const all = [...(first?.data ?? [])];
-      const total = Number(first?.total ?? all.length);
-      for (let offset = pageSize; offset < total; offset += pageSize) {
-        const page = await fetchPage(offset);
-        all.push(...(page?.data ?? []));
-      }
-      return all;
+            signal,
+            ...localErrorPolicy.request,
+          });
+          if (error) throw error;
+          return data;
+        },
+        { signal },
+      );
+      return items;
     },
   });
 }

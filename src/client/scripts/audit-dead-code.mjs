@@ -19,6 +19,26 @@ export const retainedExports = [
   },
 ];
 
+/**
+ * `Chip.displayName = "Chip"` in the file that declares `Chip` only decorates the
+ * declaration; it is not a use, so it must not keep an otherwise unused export alive.
+ */
+function isOwnPropertyAssignment(node, symbol, file) {
+  const access = node.parent;
+  const assignment = access.parent;
+  return (
+    ts.isPropertyAccessExpression(access) &&
+    access.expression === node &&
+    ts.isBinaryExpression(assignment) &&
+    assignment.left === access &&
+    assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    ts.isExpressionStatement(assignment.parent) &&
+    (symbol.declarations ?? []).every(
+      (declaration) => declaration.getSourceFile() === file,
+    )
+  );
+}
+
 /** A conservative source graph, not proof about arbitrary runtime reflection. */
 export function auditProject({ root, entryPoints, retained = [] }) {
   root = normalize(root);
@@ -180,7 +200,8 @@ export function auditProject({ root, entryPoints, retained = [] }) {
             (declaration) => declaration.name === node,
           ) &&
           !ts.isImportSpecifier(node.parent) &&
-          !ts.isExportSpecifier(node.parent)
+          !ts.isExportSpecifier(node.parent) &&
+          !isOwnPropertyAssignment(node, symbol, file)
         ) {
           referenced.add(symbol);
           if (symbol.flags & ts.SymbolFlags.Module) preserveExports(symbol);

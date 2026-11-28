@@ -5,6 +5,7 @@ import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { localErrorPolicy, toastErrorPolicy } from "@/lib/request-error-policy";
 import { assertSessionCurrent, getSessionVersion } from "@/lib/auth";
 import client from "@/lib/api-client";
+import { fetchAllOffsetPages } from "@/lib/fetch-all-offset-pages";
 import type { components } from "@/generated/api";
 import { toast } from "sonner";
 import {
@@ -707,41 +708,30 @@ export function useBulkPushYnabTransactions() {
   });
 }
 
-const ALL_RECEIPTS_PAGE_SIZE = 500;
-
 export async function fetchAllReceiptIds(signal?: AbortSignal): Promise<{
   ids: string[];
   total: number;
 }> {
-  const ids = new Set<string>();
-  let offset = 0;
-  let rowsRead = 0;
-  let expectedTotal: number | undefined;
-
-  while (true) {
-    const { data, error } = await client.GET("/api/receipts", {
-      ...localErrorPolicy.request,
+  const { items, total } = await fetchAllOffsetPages(
+    async ({ offset, limit, signal }) => {
+      const { data, error } = await client.GET("/api/receipts", {
+        ...localErrorPolicy.request,
+        signal,
+        params: { query: { offset, limit } },
+      });
+      if (error) throw error;
+      return data;
+    },
+    {
       signal,
-      params: { query: { offset, limit: ALL_RECEIPTS_PAGE_SIZE } },
-    });
-    if (error) throw error;
-    const pageTotal = Number(data?.total ?? 0);
-    if (expectedTotal !== undefined && pageTotal !== expectedTotal) {
-      throw new Error("The receipt list changed while it was being loaded");
-    }
-    expectedTotal = pageTotal;
-    const page = data?.data ?? [];
-    for (const r of page) {
-      if (r.id) ids.add(r.id);
-    }
-    rowsRead += page.length;
-    if (page.length < ALL_RECEIPTS_PAGE_SIZE || rowsRead >= expectedTotal) {
-      break;
-    }
-    offset = rowsRead;
+      totalChangedMessage: "The receipt list changed while it was being loaded",
+    },
+  );
+  const ids = new Set<string>();
+  for (const r of items) {
+    if (r.id) ids.add(r.id);
   }
-
-  return { ids: Array.from(ids), total: expectedTotal ?? 0 };
+  return { ids: Array.from(ids), total };
 }
 
 export function useAllReceiptIds(enabled = true) {

@@ -89,6 +89,26 @@ test("identifies test-only exports while preserving referenced and type-used exp
   );
 });
 
+test("a declaring file's own property assignments do not keep an export alive", () => {
+  fixture(
+    {
+      "src/main.ts": 'import { Used } from "./barrel"; Used();',
+      "src/barrel.ts":
+        'export { Used } from "./used"; export { Unused } from "./unused";',
+      "src/used.ts":
+        'export function Used() {} Used.displayName = "Used";',
+      "src/unused.ts":
+        'export function Unused() {} Unused.displayName = "Unused";',
+    },
+    (result) => {
+      assert.deepEqual(result.unusedExports, [
+        { file: "src/barrel.ts", name: "Unused" },
+        { file: "src/unused.ts", name: "Unused" },
+      ]);
+    },
+  );
+});
+
 test("reports unresolved imports and unknown loaders instead of claiming a closed graph", () => {
   fixture(
     {

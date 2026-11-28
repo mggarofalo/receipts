@@ -1,14 +1,10 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
-import { Chip } from "./Chip";
-import { Checkbox } from "./Checkbox";
 import { EmptyState } from "./EmptyState";
 import { Icon } from "./icons";
 import { Kbd } from "./Kbd";
 import { PageHead } from "./PageHead";
-import { Tag } from "./Tag";
 import { YnabChip } from "./YnabChip";
 
 describe("Kbd", () => {
@@ -31,25 +27,6 @@ describe("Kbd", () => {
   });
 });
 
-describe("Chip", () => {
-  it("renders children and defaults to the default variant", () => {
-    render(<Chip>Reconciled</Chip>);
-    expect(screen.getByText("Reconciled")).toBeInTheDocument();
-  });
-
-  it("applies variant styling without throwing", () => {
-    render(<Chip variant="pos">Synced</Chip>);
-    expect(screen.getByText("Synced")).toBeInTheDocument();
-  });
-});
-
-describe("Tag", () => {
-  it("renders children", () => {
-    render(<Tag>Groceries</Tag>);
-    expect(screen.getByText("Groceries")).toBeInTheDocument();
-  });
-});
-
 describe("YnabChip", () => {
   it("renders the label for each status", () => {
     const { rerender } = render(<YnabChip status="synced" />);
@@ -60,29 +37,6 @@ describe("YnabChip", () => {
     expect(screen.getByText("Error")).toBeInTheDocument();
     const { container } = render(<YnabChip status="none" />);
     expect(container.firstChild).toBeNull();
-  });
-});
-
-describe("Checkbox", () => {
-  it("exposes its checked state via aria-checked", () => {
-    const { rerender } = render(<Checkbox on={false} />);
-    expect(screen.getByRole("checkbox")).toHaveAttribute(
-      "aria-checked",
-      "false",
-    );
-    rerender(<Checkbox on={true} />);
-    expect(screen.getByRole("checkbox")).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-  });
-
-  it("fires onClick when activated", async () => {
-    const onClick = vi.fn();
-    const user = userEvent.setup();
-    render(<Checkbox on={false} onClick={onClick} />);
-    await user.click(screen.getByRole("checkbox"));
-    expect(onClick).toHaveBeenCalledTimes(1);
   });
 });
 

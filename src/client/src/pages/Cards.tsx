@@ -9,6 +9,7 @@ import {
 } from "@/hooks/useCards";
 import { useAllAccounts } from "@/hooks/useAccounts";
 import { usePermission } from "@/hooks/usePermission";
+import { usePersistedChoice } from "@/hooks/usePersistedChoice";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useEntityLinkParams } from "@/hooks/useEntityLinkParams";
 import { useOpenNewItem } from "@/hooks/useOpenNewItem";
@@ -52,14 +53,9 @@ import {
 } from "@/components/ui/tooltip";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Info, Pencil } from "lucide-react";
+import type { components } from "@/generated/api";
 
-interface CardResponse {
-  id: string;
-  cardCode: string;
-  name: string;
-  isActive: boolean;
-  accountId: string;
-}
+type CardResponse = components["schemas"]["CardResponse"];
 
 const SEARCH_CONFIG: FuseSearchConfig<CardResponse> = {
   keys: [
@@ -69,7 +65,8 @@ const SEARCH_CONFIG: FuseSearchConfig<CardResponse> = {
 };
 
 const STATUS_STORAGE_KEY = "cards-status-filter";
-type StatusFilter = "all" | "true" | "false";
+const STATUS_FILTERS = ["all", "true", "false"] as const;
+type StatusFilter = (typeof STATUS_FILTERS)[number];
 
 const HIGHLIGHT_PARAMS = ["highlight"] as const;
 
@@ -78,17 +75,14 @@ function Cards() {
   const { params: linkParams } = useEntityLinkParams(HIGHLIGHT_PARAMS);
   const { sortBy, sortDirection, toggleSort } = useServerSort({ defaultSortBy: "name", defaultSortDirection: "asc" });
   const { offset, limit, currentPage, pageSize, totalPages, setPage, setPageSize, resetPage } = useServerPagination({ tableId: "cards", sortBy, sortDirection });
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>(() => {
-    const saved = localStorage.getItem(STATUS_STORAGE_KEY);
-    return saved === "all" || saved === "true" || saved === "false" ? saved : "true";
-  });
+  const [statusFilter, setStatusFilter] = usePersistedChoice<StatusFilter>(STATUS_STORAGE_KEY, STATUS_FILTERS, "true");
   const isActiveParam = statusFilter === "all" ? undefined : statusFilter === "true";
   const { data: cardsData, total: serverTotal, isLoading } = useCards(offset, limit, sortBy, sortDirection, isActiveParam);
   const accountsQuery = useAllAccounts();
   const { data: accountsData } = accountsQuery;
   const accountsById = useMemo(() => {
     const map = new Map<string, string>();
-    for (const a of (accountsData as { id: string; name: string }[] | undefined) ?? []) {
+    for (const a of accountsData ?? []) {
       map.set(a.id, a.name);
     }
     return map;
@@ -160,15 +154,13 @@ function Cards() {
     });
   }, [updateCard]);
 
-  const data = useMemo(() => (cardsData as CardResponse[] | undefined) ?? [], [cardsData]);
+  const data = useMemo(() => cardsData ?? [], [cardsData]);
 
   const { search, setSearch, results, totalCount, clearSearch } =
     useFuzzySearch({ data, config: SEARCH_CONFIG });
 
   function handleStatusChange(value: string) {
-    const v = value as StatusFilter;
-    setStatusFilter(v);
-    localStorage.setItem(STATUS_STORAGE_KEY, v);
+    setStatusFilter(value as StatusFilter);
     resetPage();
   }
 

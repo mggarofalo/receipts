@@ -1146,13 +1146,9 @@ describe("Receipts", () => {
       screen.getByRole("heading", { name: /delete receipts/i }),
     ).toBeInTheDocument();
 
-    const dialogDeleteBtn = screen
-      .getAllByRole("button", { name: /delete/i })
-      .find((btn) => btn.closest("[role='dialog']") !== null);
-    if (dialogDeleteBtn) {
-      await user.click(dialogDeleteBtn);
-      expect(mockMutate).toHaveBeenCalledWith(["1"]);
-    }
+    const dialog = screen.getByRole("alertdialog", { name: /delete receipts/i });
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(mockMutate).toHaveBeenCalledWith(["1"]);
   });
 
   it("toggles select all checkbox", async () => {

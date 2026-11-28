@@ -24,11 +24,10 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Spinner } from "@/components/ui/spinner";
+import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import {
   Table,
   TableBody,
@@ -272,36 +271,19 @@ export function AdjustmentsCard({
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete Adjustments</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete {selectedAdjs.size}{" "}
-              adjustment(s)? This action can be undone by restoring.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-2 pt-4">
-            <Button variant="outline" onClick={() => setDeleteOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={deleteAdjustments.isPending}
-              onClick={() => {
-                const ids = [...selectedAdjs];
-                setSelectedAdjs(new Set());
-                setDeleteOpen(false);
-                deleteAdjustments.mutate(ids);
-              }}
-            >
-              {deleteAdjustments.isPending && <Spinner size="sm" />}
-              {deleteAdjustments.isPending ? "Deleting..." : "Delete"}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDeleteDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title="Delete Adjustments"
+        description={`Are you sure you want to delete ${selectedAdjs.size} adjustment(s)? This action can be undone by restoring.`}
+        isPending={deleteAdjustments.isPending}
+        onConfirm={() => {
+          const ids = [...selectedAdjs];
+          setSelectedAdjs(new Set());
+          setDeleteOpen(false);
+          deleteAdjustments.mutate(ids);
+        }}
+      />
     </>
   );
 }

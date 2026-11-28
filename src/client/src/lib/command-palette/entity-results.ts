@@ -10,14 +10,12 @@ import {
 import { useAccounts } from "@/hooks/useAccounts";
 import { useCards } from "@/hooks/useCards";
 import { useCategoryTaxonomy } from "@/hooks/useCategoryTaxonomy";
-import {
-  categoryPaths,
-  type CurrentClassification,
-} from "@/lib/category-paths";
+import { categoryPaths } from "@/lib/category-paths";
 import { useReceipts } from "@/hooks/useReceipts";
 import { useReceiptItems } from "@/hooks/useReceiptItems";
 import { useUsers } from "@/hooks/useUsers";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import type { components } from "@/generated/api";
 
 /** API list endpoints reject any page larger than 500. */
 const SMALL_LIMIT = 500;
@@ -44,33 +42,10 @@ export interface EntityResultGroup {
   scopeNotice?: string;
 }
 
-interface AccountLike {
-  id: string;
-  name: string;
-}
-interface CardLike {
-  id: string;
-  name: string;
-  cardCode?: string | null;
-}
-interface ReceiptLike {
-  id: string;
-  location: string;
-  date?: string | null;
-}
-interface ReceiptItemLike {
-  id: string;
-  receiptId: string;
-  description: string;
-  receiptItemCode?: string | null;
-  currentClassification?: CurrentClassification | null;
-}
-interface UserLike {
-  userId: string;
-  email: string;
-  firstName?: string | null;
-  lastName?: string | null;
-}
+type ReceiptItemLike = Pick<
+  components["schemas"]["ReceiptItemResponse"],
+  "currentClassification"
+>;
 
 function tokens(...parts: Array<string | null | undefined>): string {
   return parts
@@ -155,7 +130,7 @@ export function useEntityResults({
   {
     const groups: EntityResultGroup[] = [];
 
-    const accountData = (accounts.data as AccountLike[] | undefined) ?? [];
+    const accountData = accounts.data ?? [];
     if (accountData.length) {
       groups.push({
         id: "accounts",
@@ -170,7 +145,7 @@ export function useEntityResults({
       });
     }
 
-    const cardData = (cards.data as CardLike[] | undefined) ?? [];
+    const cardData = cards.data ?? [];
     if (cardData.length) {
       groups.push({
         id: "cards",
@@ -212,7 +187,7 @@ export function useEntityResults({
         : {}),
     });
 
-    const receiptData = (receipts.data as ReceiptLike[] | undefined) ?? [];
+    const receiptData = receipts.data ?? [];
     if (receiptData.length) {
       groups.push({
         id: "receipts",
@@ -228,8 +203,7 @@ export function useEntityResults({
       });
     }
 
-    const receiptItemData =
-      (receiptItems.data as ReceiptItemLike[] | undefined) ?? [];
+    const receiptItemData = receiptItems.data ?? [];
     if (receiptItemData.length) {
       groups.push({
         id: "receipt-items",
@@ -256,7 +230,7 @@ export function useEntityResults({
     }
 
     if (isAdmin) {
-      const userData = (users.data as UserLike[] | undefined) ?? [];
+      const userData = users.data ?? [];
       if (userData.length) {
         groups.push({
           id: "users",
@@ -267,7 +241,7 @@ export function useEntityResults({
               .filter(Boolean)
               .join(" ");
             return {
-              id: u.userId,
+              id: u.id,
               label: fullName || u.email,
               meta: fullName ? u.email : undefined,
               searchValue: tokens("user", fullName, u.email),

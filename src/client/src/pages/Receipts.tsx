@@ -37,12 +37,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { TableSkeleton } from "@/components/ui/table-skeleton";
-import { Spinner } from "@/components/ui/spinner";
+import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Info } from "lucide-react";
 import { toast } from "sonner";
+import type { components } from "@/generated/api";
 import { extractErrorMessage } from "@/lib/problem-details";
 import {
   useReceiptYnabSyncStatuses,
@@ -52,30 +53,14 @@ import {
 import { BulkActionsBar } from "@/components/BulkActionsBar";
 import { useTripByReceiptId } from "@/hooks/useTrips";
 import {
-  Checkbox,
   Icon,
   PageHead,
   YnabChip,
   type YnabStatus,
 } from "@/components/primitives";
+import { Checkbox } from "@/components/ui/checkbox";
 
-interface ReceiptListItem {
-  id: string;
-  location: string;
-  date: string;
-  taxAmount: number;
-  itemSubtotal: number;
-  adjustmentTotal: number;
-  expectedTotal: number;
-  transactionTotal: number;
-  balanceState: "noTransactions" | "balanced" | "outOfBalance";
-  itemCount: number;
-  verifiedItemCount?: number;
-  needsReviewItemCount?: number;
-  excludedItemCount?: number;
-  categorySummary: string;
-  paymentSummary: string;
-}
+type ReceiptListItem = components["schemas"]["ReceiptListItemResponse"];
 
 const SEARCH_CONFIG: FuseSearchConfig<ReceiptListItem> = {
   keys: [{ name: "location", weight: 1.5 }],
@@ -394,7 +379,7 @@ function Receipts() {
   );
 
   const data = useMemo(
-    () => (receiptsData as ReceiptListItem[] | undefined) ?? [],
+    () => receiptsData ?? [],
     [receiptsData],
   );
 
@@ -689,11 +674,11 @@ function Receipts() {
                   <th className="receipt-select">
                     <Checkbox
                       aria-label="Select all rows"
-                      on={
+                      checked={
                         selected.size === filteredResults.length &&
                         filteredResults.length > 0
                       }
-                      onClick={toggleAll}
+                      onCheckedChange={toggleAll}
                     />
                   </th>
                   <SortableTableHead
@@ -778,8 +763,8 @@ function Receipts() {
                         >
                           <Checkbox
                             aria-label={`Select ${receipt.location}`}
-                            on={isSelected}
-                            onClick={() => toggleSelect(receipt.id)}
+                            checked={isSelected}
+                            onCheckedChange={() => toggleSelect(receipt.id)}
                           />
                         </td>
                         <td
@@ -985,47 +970,19 @@ function Receipts() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete receipts</DialogTitle>
-          </DialogHeader>
-          <p style={{ fontSize: 13, color: "var(--mute)" }}>
-            Are you sure you want to delete {selected.size} receipt(s)? This
-            action can be undone by restoring from the trash.
-          </p>
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "flex-end",
-              gap: 8,
-              paddingTop: 12,
-            }}
-          >
-            <button
-              type="button"
-              className="btn"
-              onClick={() => setDeleteOpen(false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="btn danger"
-              disabled={deleteReceipts.isPending}
-              onClick={() => {
-                const ids = [...selected];
-                setSelected(new Set());
-                setDeleteOpen(false);
-                deleteReceipts.mutate(ids);
-              }}
-            >
-              {deleteReceipts.isPending && <Spinner size="sm" />}
-              {deleteReceipts.isPending ? "Deleting…" : "Delete"}
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDeleteDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title="Delete receipts"
+        description={`Are you sure you want to delete ${selected.size} receipt(s)? This action can be undone by restoring from the trash.`}
+        isPending={deleteReceipts.isPending}
+        onConfirm={() => {
+          const ids = [...selected];
+          setSelected(new Set());
+          setDeleteOpen(false);
+          deleteReceipts.mutate(ids);
+        }}
+      />
     </>
   );
 }

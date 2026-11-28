@@ -27,7 +27,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Spinner } from "@/components/ui/spinner";
+import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import {
   Table,
   TableBody,
@@ -522,36 +522,19 @@ export function ReceiptItemsCard({
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete Items</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            Are you sure you want to delete {selectedItems.size} item(s)? This
-            action can be undone by restoring.
-          </p>
-          <div className="flex justify-end gap-2 pt-4">
-            <Button variant="outline" onClick={() => setDeleteOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={deleteReceiptItems.isPending}
-              onClick={() => {
-                const ids = [...selectedItems];
-                setSelectedItems(new Set());
-                setDeleteOpen(false);
-                deleteReceiptItems.mutate(ids);
-              }}
-            >
-              {deleteReceiptItems.isPending && <Spinner size="sm" />}
-              {deleteReceiptItems.isPending ? "Deleting..." : "Delete"}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDeleteDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title="Delete Items"
+        description={`Are you sure you want to delete ${selectedItems.size} item(s)? This action can be undone by restoring.`}
+        isPending={deleteReceiptItems.isPending}
+        onConfirm={() => {
+          const ids = [...selectedItems];
+          setSelectedItems(new Set());
+          setDeleteOpen(false);
+          deleteReceiptItems.mutate(ids);
+        }}
+      />
     </>
   );
 }

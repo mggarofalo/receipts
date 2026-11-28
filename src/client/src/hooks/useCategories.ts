@@ -4,30 +4,25 @@ import { useStableQuery } from "@/hooks/useStableQuery";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import client from "@/lib/api-client";
+import { fetchAllOffsetPages } from "@/lib/fetch-all-offset-pages";
 import { toast } from "sonner";
 
 export function useDeletedCategories() {
   const query = useQuery({
     queryKey: [...queryKeys.categories, "deleted", "all"],
     queryFn: async ({ signal }) => {
-      const pageSize = 500;
-      const fetchPage = async (offset: number) => {
-        const { data, error } = await client.GET("/api/categories/deleted", {
-          params: { query: { offset, limit: pageSize } },
-          signal,
-        });
-        if (error) throw error;
-        return data;
-      };
-
-      const first = await fetchPage(0);
-      const all = [...(first?.data ?? [])];
-      const total = Number(first?.total ?? all.length);
-      for (let offset = pageSize; offset < total; offset += pageSize) {
-        const page = await fetchPage(offset);
-        all.push(...(page?.data ?? []));
-      }
-      return all;
+      const { items } = await fetchAllOffsetPages(
+        async ({ offset, limit, signal }) => {
+          const { data, error } = await client.GET("/api/categories/deleted", {
+            params: { query: { offset, limit } },
+            signal,
+          });
+          if (error) throw error;
+          return data;
+        },
+        { signal },
+      );
+      return items;
     },
   });
   const base = useStableQuery(query);
