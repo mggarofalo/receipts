@@ -29,7 +29,7 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 | C1 | Client dead code | 2 unreachable files and 13 unused exports; `audit:dead-code` exits non-zero on main. | done (round 2) |
 | C2 | Client lint | No lint rule bans bare `fetch`, direct `useMutation`, or `axios`; all are clean today. | done (round 2) |
 | C9 | Client errors | 38 redundant `throw toApiError(...)`; stale comment in `problem-details.ts`. | done (round 6) |
-| C13 | Client queries | 35 query functions drop the abort signal. | open |
+| C13 | Client queries | 35 query functions drop the abort signal. | done (round 8) |
 | C14 | Client toast | `showApiError` duplicates the 401 teardown owned by `api-client`. | dropped: not a duplicate. `/api/auth/*` 401s bypass the refresh middleware, so `showApiError` is their only teardown |
 | C24 | Client misc | `attemptTokenRefresh` re-export; empty `src/types/`; `useFuzzySearch` hand-rolled debounce. | partly done (round 2): empty `src/types/` removed; `useFuzzySearch` kept (its clear resets the debounced value immediately); re-export kept (low value) |
 
@@ -50,8 +50,8 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 | X9 | Time | `DateTime.Today` defaults in Dashboard/Reports controllers use server-local zone. | done (round 4) |
 | X10 | Time | `DateTimeOffset.UtcNow` direct use (~74) alongside injected `TimeProvider` (~75). | done (round 7) |
 | X13 | Build | Each csproj repeats TFM/Nullable/ImplicitUsings; warnings-as-errors only on CLI. | done (round 5) |
-| X19 | Client format | `src/client/.prettierrc.json` sets `endOfLine: "crlf"` while committed client files are LF, and the tree is not Prettier-clean; `format:check` runs nowhere. Pick one formatter contract and enforce it. | open |
-| X18 | Scripts | `GetRepoRoot`/`LoadEnvFile` copied into 9/4 file-based scripts. | open |
+| X19 | Client format | `src/client/.prettierrc.json` sets `endOfLine: "crlf"` while committed client files are LF, and the tree is not Prettier-clean; `format:check` runs nowhere. Pick one formatter contract and enforce it. | config fixed (round 8): `endOfLine: lf`; tree-wide reformat and enforcement → P13 |
+| X18 | Scripts | `GetRepoRoot`/`LoadEnvFile` copied into 9/4 file-based scripts. | done (round 8): `scripts/Shared/ScriptSupport.cs` via `#:include` for the six development scripts; update/rollback/backup keep their copies because the deployment host's SDK is unpinned |
 | C3 | Client format | Currency formatting reimplemented ~14 times. | done (round 4) |
 | C4 | Client format | Relative-time and date helpers duplicated; local `formatDate` shadows the shared one. | done (round 4) |
 | C5 | Client queries | ~86 raw query-key arrays; several duplicate factory entries. | done (round 7) |
@@ -65,10 +65,10 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 | C17 | Client | Status-filter `localStorage` access unguarded, copied twice. | done (round 5) |
 | C19 | Client UI | Raw `className="empty"` markup instead of `EmptyState`/`ErrorState`. | done (round 6) |
 | C20 | Client UI | Unused `Chip`/`Tag` primitives; duplicate `Checkbox`. | done (round 5) |
-| C25 | Client UI | Bulk-delete confirm text is built from the live selection, so during the close animation it reads "delete 0 item(s)" (pre-existing). Capture the count when the dialog opens. | open |
+| C25 | Client UI | Bulk-delete confirm text is built from the live selection, so during the close animation it reads "delete 0 item(s)" (pre-existing). Capture the count when the dialog opens. | done (round 8) |
 | C26 | Client dead code | The dead-code audit counts a file's own uses, so ~100 exports used only inside their file (mostly props types) pass. Decide whether same-file-only exports should be un-exported. | open |
-| C27 | Client tests | `NewReceiptPage.suggestion-errors.test.tsx` "preserves a manually entered complete-receipt draft…" runs an 11-step userEvent flow in 1.3–3 s alone but exceeded the 5 s default under the pre-commit hook's parallel .NET + client load (seen once in round 7; passed on retry). Make it cheaper (e.g. `userEvent.setup({ delay: null })`) rather than raising the timeout. | open |
-| B23 | Persistence | Receipt items reference categories by name and item writers never lock category rows, so a delete-in-use check cannot stop a concurrent item insert using that name (accounts/cards are fully closed by the round-6 row lock). Needs a writer-side lock or an id reference. | open |
+| C27 | Client tests | `NewReceiptPage.suggestion-errors.test.tsx` "preserves a manually entered complete-receipt draft…" runs an 11-step userEvent flow in 1.3–3 s alone but exceeded the 5 s default under the pre-commit hook's parallel .NET + client load (seen once in round 7; passed on retry). Make it cheaper (e.g. `userEvent.setup({ delay: null })`) rather than raising the timeout. | done (round 8): delay-free userEvent, paste where typing is not under test; fixed two hidden races the timers masked |
+| B23 | Persistence | Receipt items reference categories by name and item writers never lock category rows, so a delete-in-use check cannot stop a concurrent item insert using that name (accounts/cards are fully closed by the round-6 row lock). Needs a writer-side lock or an id reference. | dropped (round 8): not a bug under the current contract. Item labels are free-text snapshots and writers accept any name, so an item saved just after a category delete is a legal state either way; a writer-side lock was built, shown to block correctly, and reverted because it enforced no invariant → P12 |
 | B24 | Dead code | `ResourceInUseException.AccountHasTransactions` (the account delete's transaction guard) is unreachable since `DropTransactionAccountId`: a counted transaction always has a live card on the account, so the card guard fires first. The RECEIPTS-754 comment no longer matches. Remove after checking the spec documents no `transactionCount` 409 for account delete. | done (round 7) |
 | C21 | Client | Default exports on 29 pages and `api-client`. | done (round 6) |
 | C22 | Docs | `docs/react/*` contradict query-invalidation and request-errors docs. | done (round 2) |
@@ -98,4 +98,6 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 | P8 | **YNAB resilience (X6).** The YNAB client stacks its own retry/circuit breaker on the inherited standard handler (30 s attempt, 90 s total, second breaker). Removing the inherited one also removes YNAB's only timeouts; the pipeline needs a deliberate design. | Changes timeout behaviour against an external API. |
 | P9 | **Unsorted YNAB sync events.** `sortBy` for the YNAB sync-event log is never checked against an allowlist; an unknown key silently sorts by `occurredAt`. Rejecting it with 400 is a contract change. | API behaviour change. |
 | P11 | **Rejection status collapses (B7).** Several controllers answer undeclared rejection statuses with 400 (`_ => BadRequest`; e.g. `HistoricalReclassificationsController` sends 403 as 400), 502 `invalid_output` falls to 409, and administrator 403s use both `admin_required` and `enabled_admin_required`. | Changes statuses and codes clients see. |
+| P12 | **Deleted category names on new items (B23).** Receipt item writers accept any category/subcategory name, including one just deleted, because labels are free-text snapshots. Should writers reject a name with no active category? | API behaviour change (new 4xx on item writes). |
+| P13 | **Client formatter contract (X19).** 280 client files are not Prettier-clean and 36 are committed as CRLF; `.gitattributes` has no `*.ts`/`*.tsx` rule and `format:check` runs nowhere. A one-time reformat plus a CI check would settle it but touches most client files, conflicting with in-flight branches. | Repository-wide churn; timing is the owner's call. |
 | P10 | **Unmapped-envelopes endpoint.** The client no longer calls the YNAB unmapped-envelopes endpoint (round 2 removed the dead hook). The endpoint is part of the public API. | External contract. |

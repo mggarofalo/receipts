@@ -1,4 +1,5 @@
 #!/usr/bin/env dotnet
+#:include Shared/ScriptSupport.cs
 
 using System.ComponentModel;
 using System.Diagnostics;
@@ -11,7 +12,7 @@ if (args.Length != 1)
 	return 2;
 }
 
-string repoRoot = GetRepoRoot();
+string repoRoot = ScriptSupport.GetRepoRoot();
 string lane = args[0].ToLowerInvariant();
 string project;
 string prerequisite;
@@ -212,21 +213,6 @@ static async Task<int> RunAsync(string fileName, IReadOnlyList<string> arguments
 		?? throw new InvalidOperationException($"Failed to start {fileName}.");
 	await process.WaitForExitAsync();
 	return process.ExitCode;
-}
-
-static string GetRepoRoot()
-{
-	ProcessStartInfo startInfo = new("git", ["rev-parse", "--show-toplevel"])
-	{
-		RedirectStandardOutput = true,
-		UseShellExecute = false,
-	};
-
-	using Process process = Process.Start(startInfo)
-		?? throw new InvalidOperationException("Failed to locate the repository root.");
-	string output = process.StandardOutput.ReadToEnd().Trim();
-	process.WaitForExit();
-	return output;
 }
 
 static void PrintUsage()

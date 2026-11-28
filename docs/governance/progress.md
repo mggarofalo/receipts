@@ -199,3 +199,27 @@ Client:
   ESLint rejects inline `queryKey` arrays. (C5)
 
 Verification beyond unit tests: the PostgreSQL lane (1,213 tests) passes.
+
+### Round 8 — cancellation, stable dialog text, robust hook tests, shared script helpers
+
+Client:
+- Every TanStack query function forwards the abort signal (33 fixed); ESLint rejects a `queryFn`
+  that takes no context. (C13)
+- `ConfirmDeleteDialog` keeps the text the person confirmed through its close animation, fixing
+  "delete 0 item(s)" for all four bulk-delete callers. (C25)
+- The slowest pre-commit tests use delay-free `userEvent` and paste where typing is not under test.
+  That exposed two races the per-keystroke timers had masked: a category picker still loading, and
+  a request recorder shared across tests. Both are fixed. (C27)
+- Prettier's `endOfLine` matches the LF tree; the reformat decision is P13. (X19)
+
+Backend and scripts:
+- Six development scripts share `scripts/Shared/ScriptSupport.cs` through `#:include`. The three
+  scripts run on the deployment host keep their own copies, because that host's SDK is not pinned
+  and may predate `#:include`. (X18)
+- B23 was investigated and dropped: item labels are free-text snapshots, so a writer-side lock was
+  built, shown to work, and reverted because it enforced no invariant. Whether writers should reject
+  deleted names is P12.
+
+Process note: the pre-commit hook failed four times in round 7 under heavy machine load (load
+average 25–90 from other sessions). Every failure was a 5 s test timeout or its fallout, and timing
+showed no regression from the change. C27 makes those tests cheaper.

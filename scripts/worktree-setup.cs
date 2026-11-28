@@ -1,8 +1,9 @@
 #!/usr/bin/env dotnet
+#:include Shared/ScriptSupport.cs
 
 using System.Diagnostics;
 
-string repoRoot = GetRepoRoot();
+string repoRoot = ScriptSupport.GetRepoRoot();
 bool checkOnly = args.Length > 0 && args[0] == "--check";
 // Same major line, at or above the floor. CI and Docker pin the exact versions.
 Version minimumNodeVersion = new(26, 13, 0);
@@ -178,20 +179,6 @@ static async Task<string?> GetCommandOutputAsync(string command, string[] argume
     {
         return null;
     }
-}
-
-static string GetRepoRoot()
-{
-    ProcessStartInfo psi = new("git", ["rev-parse", "--show-toplevel"])
-    {
-        RedirectStandardOutput = true,
-        UseShellExecute = false,
-    };
-
-    using Process? proc = Process.Start(psi);
-    string output = proc!.StandardOutput.ReadToEnd().Trim();
-    proc.WaitForExit();
-    return output;
 }
 
 // Mirrors EmbeddingModelOptions.ResolveModelDirectory and download-onnx-model.cs.
