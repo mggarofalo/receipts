@@ -341,3 +341,7 @@ src/client/playwright/.cache/
 
 # Stray test artifacts (Infrastructure embedding calibration)
 calibration-results.md
+
+# A Windows-style path written as a file name on macOS or Linux (e.g. "bin\Debug/...").
+# MSBuild cannot glob past such entries on Linux, which breaks every build there.
+*\\*

@@ -88,6 +88,7 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 
 | ID | Question | Why it waits |
 |----|----------|--------------|
+<!-- Plane: C26 = RECEIPTS-1142; P1–P13 = RECEIPTS-1143–1155 in order. -->
 | P1 | **Balance tolerance (B8).** Writes accept ±$0.01, the receipt list flags anything ≥ $0.005, and the out-of-balance report flags any non-zero difference. Which rule is "balanced"? | Changes what users see in the list and the report. |
 | P2 | **Repository layer (B15).** For the 9 core entities, handler → service → repository is a 3-hop forward; the service layer is the shallow one. Retire `I*Repository` for new work, or collapse services? | Architectural direction; large test churn. |
 | P3 | **Controller styles (B16).** 18 controllers use Mediator, 20 call Application ports directly. Codify "CRUD via Mediator, feature ports direct", or converge? | Architectural direction. |
