@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import client from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { useCategoryTaxonomy } from "@/hooks/useCategoryTaxonomy";
+import { useCategoryAssistanceStatus } from "@/hooks/useCategoryAssistance";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePermission } from "@/hooks/usePermission";
 import { useAuth } from "@/hooks/useAuth";
@@ -117,22 +118,7 @@ export default function ClassificationWorkspace() {
         : { review: next, offset: String(nextOffset) },
     );
   }
-  const status = useQuery({
-    ...localErrorPolicy.query,
-    queryKey: ["category-assistance", "status"],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await client.GET(
-        "/api/category-assistance/status",
-        {
-          ...localErrorPolicy.request,
-          signal,
-        },
-      );
-      if (error || !data)
-        throw error ?? new Error("Assistance status unavailable");
-      return data;
-    },
-  });
+  const status = useCategoryAssistanceStatus();
   const available =
     status.data?.capability === "ready" &&
     status.data.suggestionsAvailable === true &&

@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { assistanceFailureMessage } from "@/lib/assistance-failure";
 import { useAuth } from "@/hooks/useAuth";
+import { useCategoryAssistanceStatus } from "@/hooks/useCategoryAssistance";
 
 type Group = components["schemas"]["HistoricalGroupSummary"];
 type Key = components["schemas"]["HistoricalGroupKey"];
@@ -156,20 +157,7 @@ function HistoricalAssistanceForActor({
   const [error, setError] = useState("");
   const [errorOperationId, setErrorOperationId] = useState<string>();
   const submitting = useRef(false);
-  const status = useQuery({
-    ...localErrorPolicy.query,
-    queryKey: ["category-assistance", "status", actor],
-    refetchInterval: 15_000,
-    queryFn: async ({ signal }) => {
-      const result = await client.GET("/api/category-assistance/status", {
-        ...localErrorPolicy.request,
-        signal,
-      });
-      if (result.error || !result.data)
-        throw result.error ?? new Error("Response unavailable");
-      return result.data;
-    },
-  });
+  const status = useCategoryAssistanceStatus({ refetchInterval: 15_000 });
   // The passive capability source reads Jev's enabled flag and API key locally:
   // "unavailable" means no configured provider, not a failed network check.
   // Wait for that read before restoring Jev-only request controls.

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import client from "@/lib/api-client";
+import { queryKeys } from "@/lib/query-invalidation";
 
 /**
  * Headline counts for the data-quality reports, used by the reports hub to badge
@@ -8,7 +9,7 @@ import client from "@/lib/api-client";
  */
 export function useReportsHealthSummary() {
   return useQuery({
-    queryKey: ["reports", "health-summary"],
+    queryKey: queryKeys.reportsHealthSummary,
     // The counts move only when receipts/items change, and the hub is a
     // navigation surface rather than a live monitor — a short freshness window
     // keeps repeat visits from refetching on every mount.

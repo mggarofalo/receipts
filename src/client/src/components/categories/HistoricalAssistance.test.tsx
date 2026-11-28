@@ -899,7 +899,7 @@ it.each(unavailableStatuses)(
     unavailable = true;
     await act(async () => {
       await queryClient.invalidateQueries({
-        queryKey: ["category-assistance", "status", "anonymous"],
+        queryKey: ["category-assistance", "status"],
       });
     });
     expect(

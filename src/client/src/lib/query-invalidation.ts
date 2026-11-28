@@ -8,6 +8,11 @@ import {
 // Preserve cache identities while sharing their prefixes between reads and writes.
 export const queryKeys = {
   taxonomyCurrent: ["taxonomy", "current"],
+  // Recorded revisions are immutable, so no domain change invalidates them.
+  // The id is undefined only while a dependent read is still disabled.
+  taxonomyRevision: (id: string | undefined) =>
+    ["taxonomy", "revision", id] as const,
+  categoryAssistanceStatus: ["category-assistance", "status"],
   categoryTrendsCurrentHierarchy: [
     "reports",
     "category-trends",

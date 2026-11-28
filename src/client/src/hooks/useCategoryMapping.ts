@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import client from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { localErrorPolicy } from "@/lib/request-error-policy";
+import { queryKeys } from "@/lib/query-invalidation";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 
 export type MappingSource = components["schemas"]["NormalizationSourceKey"];
@@ -31,7 +32,7 @@ export function useCategoryMapping(source: MappingSource) {
   const revisionId = inspection.data?.mapping?.taxonomyRevisionId;
   const approvedTaxonomy = useQuery({
     ...localErrorPolicy.query,
-    queryKey: ["taxonomy", "revision", revisionId],
+    queryKey: queryKeys.taxonomyRevision(revisionId),
     enabled: !!revisionId,
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET("/api/taxonomy/revisions/{id}", {

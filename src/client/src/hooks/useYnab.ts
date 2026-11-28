@@ -8,6 +8,7 @@ import client from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { toast } from "sonner";
 import {
+  queryKeys,
   repairDomainChanges,
   type DomainChange,
 } from "@/lib/query-invalidation";
@@ -55,7 +56,7 @@ export function useYnabConnectionStatus() {
   const repairAfterValidation = useYnabSettlementRepair(ynabSyncEventChanges);
   const query = useQuery({
     ...localErrorPolicy.query,
-    queryKey: ["ynab", "connection-status"],
+    queryKey: queryKeys.ynabConnectionStatus,
     staleTime: 5 * 60 * 1000, // 5 min — matches backend budget cache TTL
     queryFn: async ({ signal }) => {
       try {
@@ -774,7 +775,7 @@ export function useReceiptYnabSyncStatuses(
 ) {
   const query = useQuery({
     ...localErrorPolicy.query,
-    queryKey: ["ynab", "receipt-sync-statuses", receiptIds],
+    queryKey: [...queryKeys.ynabReceiptSyncStatuses, receiptIds],
     queryFn: async (): Promise<ReceiptYnabSyncStatusListResponse> => {
       if (receiptIds.length === 0) return { data: [] };
       const res = await client.GET("/api/ynab/receipt-sync-statuses", {

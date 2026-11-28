@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import client from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { useCategoryAssistanceStatus } from "@/hooks/useCategoryAssistance";
+import { queryKeys } from "@/lib/query-invalidation";
 import { localErrorPolicy } from "@/lib/request-error-policy";
 import { extractErrorMessage } from "@/lib/problem-details";
 import { PageHead } from "@/components/primitives";
@@ -33,19 +35,7 @@ export default function CategoryAssistanceSettings() {
   const [conflict, setConflict] = useState(false);
   const [message, setMessage] = useState<string>();
   const [activityOpen, setActivityOpen] = useState(false);
-  const status = useQuery({
-    ...localErrorPolicy.query,
-    queryKey: ["category-assistance", "status"],
-    queryFn: async ({ signal }) => {
-      const result = await client.GET("/api/category-assistance/status", {
-        ...localErrorPolicy.request,
-        signal,
-      });
-      if (result.error || !result.data)
-        throw result.error ?? new Error("Status unavailable");
-      return result.data;
-    },
-  });
+  const status = useCategoryAssistanceStatus();
   const settings = useQuery({
     ...localErrorPolicy.query,
     queryKey: ["category-assistance", "settings"],
@@ -140,7 +130,7 @@ export default function CategoryAssistanceSettings() {
       setMessage("Assistance settings saved.");
       await Promise.all([
         cache.invalidateQueries({
-          queryKey: ["category-assistance", "status"],
+          queryKey: queryKeys.categoryAssistanceStatus,
         }),
         cache.invalidateQueries({
           queryKey: ["category-assistance", "suggestions"],

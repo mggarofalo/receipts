@@ -6,7 +6,12 @@ import client from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { localErrorPolicy } from "@/lib/request-error-policy";
 import { extractErrorMessage } from "@/lib/problem-details";
-import { useSessionMutation } from "@/hooks/useSessionMutation";
+import { queryKeys } from "@/lib/query-invalidation";
+import {
+  useTaxonomyChange,
+  type TaxonomyChangeRequest,
+} from "@/hooks/useTaxonomyChange";
+import { useCategoryAssistanceStatus } from "@/hooks/useCategoryAssistance";
 import { usePermission } from "@/hooks/usePermission";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { CategoryTree } from "@/components/categories/CategoryTree";
@@ -31,7 +36,6 @@ import {
 type Revision = components["schemas"]["TaxonomyRevisionResponse"];
 type Node = components["schemas"]["TaxonomyNodeResponse"];
 type Change = components["schemas"]["TaxonomyChange"];
-type Request = components["schemas"]["TaxonomyChangeRequest"];
 type Action = Exclude<Change["kind"], "define">;
 const titles: Record<Action, string> = {
   create: "New category",
@@ -95,7 +99,7 @@ function TaxonomyEditor({
     action === "move" ? (node?.parentId ?? "") : (editor.parentId ?? ""),
   );
   const [reason, setReason] = useState("");
-  const [request, setRequest] = useState<Request>();
+  const [request, setRequest] = useState<TaxonomyChangeRequest>();
   const [refreshError, setRefreshError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const rows = useMemo(() => project(revision.nodes), [revision.nodes]);
@@ -108,43 +112,15 @@ function TaxonomyEditor({
         : action === "move" || action === "rename"
           ? subtree.length
           : 1;
-  const mutation = useSessionMutation({
-    ...localErrorPolicy.mutation,
-    mutationFn: async (body: Request) => {
-      const { data, error, response } = await client.POST(
-        "/api/taxonomy/changes",
-        { ...localErrorPolicy.request, body },
-      );
-      if (error || !response.ok)
-        throw {
-          status: response.status,
-          detail:
-            extractErrorMessage(error) ??
-            "The change could not be saved. Try again.",
-        };
-      return data!;
-    },
+  const mutation = useTaxonomyChange({
     onError: (error) => {
       const status = (error as { status?: number }).status;
       if (status && status >= 400 && status < 500 && status !== 409)
         setRequest(undefined);
     },
-    onSuccess: async (data, body) => {
-      // A background read may predate this change, including one started while
-      // the change was saving. Cancel it before publishing the saved revision.
-      await cache.cancelQueries({
-        queryKey: ["taxonomy", "current"],
-        exact: true,
-      });
-      cache.setQueryData(["taxonomy", "current"], data);
-      await cache.cancelQueries({
-        queryKey: ["dashboard", "spending-by-category", "currentHierarchy"],
-      });
-      await cache.invalidateQueries({
-        queryKey: ["dashboard", "spending-by-category", "currentHierarchy"],
-      });
+    onSuccess: (saved, body) => {
       const change = body.changes[0];
-      if (change.kind === "create") onCreated(change.categoryId, data);
+      if (change.kind === "create") onCreated(change.categoryId, saved);
       onClose();
     },
   });
@@ -174,7 +150,7 @@ function TaxonomyEditor({
     setRefreshError(false);
     try {
       const latest = await cache.fetchQuery({
-        queryKey: ["taxonomy", "current"],
+        queryKey: queryKeys.taxonomyCurrent,
         staleTime: 0,
         queryFn: async ({ signal }) => {
           const { data, error } = await client.GET("/api/taxonomy", {
@@ -291,7 +267,7 @@ function TaxonomyEditor({
             <div role="alert" className="space-y-2 text-sm">
               <p>
                 {extractErrorMessage(mutation.error) ??
-                  "The change could not be saved. Retry the same change."}
+                  "The change could not be saved. Try again."}
               </p>
               {conflict && (
                 <>
@@ -359,7 +335,9 @@ export default function Taxonomy() {
   const newCategoryButton = useRef<HTMLButtonElement>(null);
   const query = useQuery({
     ...localErrorPolicy.query,
-    queryKey: ["taxonomy", historicalId ?? "current"],
+    queryKey: historicalId
+      ? queryKeys.taxonomyRevision(historicalId)
+      : queryKeys.taxonomyCurrent,
     queryFn: async ({ signal }) => {
       const result = historicalId
         ? await client.GET("/api/taxonomy/revisions/{id}", {
@@ -376,22 +354,7 @@ export default function Taxonomy() {
       return result.data;
     },
   });
-  const assistanceStatus = useQuery({
-    ...localErrorPolicy.query,
-    queryKey: ["category-assistance", "status"],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await client.GET(
-        "/api/category-assistance/status",
-        {
-          ...localErrorPolicy.request,
-          signal,
-        },
-      );
-      if (error || !data)
-        throw error ?? new Error("Assistance status unavailable");
-      return data;
-    },
-  });
+  const assistanceStatus = useCategoryAssistanceStatus();
   const suggestionsAvailable =
     !assistanceStatus.isError &&
     assistanceStatus.data?.capability === "ready" &&
