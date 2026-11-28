@@ -77,7 +77,7 @@ public class OccasionsController(IMediator mediator, EnvelopeMapper mapper) : Co
 		}
 		catch (EnvelopeException ex) when (ex.Status == StatusCodes.Status409Conflict)
 		{
-			return ApiProblem.Conflict(ex.Message, ex.Extensions);
+			return ApiProblem.Conflict(ex);
 		}
 	}
 }

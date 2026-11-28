@@ -71,3 +71,29 @@ Guards added:
 
 Dropped after the deletion test: C14 (`showApiError` is the only 401 teardown for `/api/auth/*`),
 X11 (CLI tools need Infrastructure's `TimeProvider` registration), the `useFuzzySearch` debounce.
+
+### Round 3 — one rejection contract; taxonomy writes and shared client queries
+
+Backend ([ADR](../decisions/2026-11-27-rejection-exceptions.md), designed from two independent
+proposals and a synthesis):
+- `RejectionException` is the base of the four status-carrying exceptions. `ApiProblem` holds the
+  only status → title/type table; `ForbiddenProblem` and `ServiceUnavailableProblem` use it.
+- The middleware translates every rejection the same way. Fixes: an uncaught Taxonomy 403 is
+  titled "Forbidden" (was "Conflict"), Taxonomy problems keep their extensions, an uncaught
+  `NormalizationAiException` keeps its status instead of becoming a 500, and 5xx rejections are
+  logged.
+- 36 controller catch arms delegate to typed `ApiProblem` overloads; ten 409 responses that
+  dropped extensions now carry them. Deliberate overrides (ChatGPT text, fixed 404, catalog → 400,
+  restructure `errors` join) are unchanged.
+- Guards: reflection test (a status-carrying exception must derive from `RejectionException`),
+  status-table theory, wire characterisation tests across 13 controllers.
+
+Client:
+- `useTaxonomyChange` is the one writer of `/api/taxonomy/changes` (was two inline copies). It
+  settles through the shared taxonomy policy with stale-read cancellation, so local edits now also
+  refresh the category-trends report. A non-409 failure no longer refetches anything. (C6)
+- `useCategoryAssistanceStatus` replaces four copied queries. (C7)
+- Raw query keys identical to `queryKeys` entries now use the factory; a historical taxonomy
+  revision shares its cache entry with category mapping (same endpoint and type). (C5, partly)
+- A React render-cycle review found that the first version of the hook dropped the old
+  cancel-before-invalidate step; fixed, with tests that fail without it.

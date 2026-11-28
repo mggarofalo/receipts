@@ -66,13 +66,13 @@ public class NormalizationAiController(INormalizationAiService service) : Contro
 		try { return TypedResults.Ok(await action()); }
 		catch (NormalizationAiException exception)
 		{
-			return exception.StatusCode switch
+			return exception.Status switch
 			{
-				400 => ApiProblem.BadRequest(exception.Message),
-				403 => new ForbiddenProblem(exception.Message, exception.Code),
-				404 => ApiProblem.NotFound(exception.Message),
-				503 => new ServiceUnavailableProblem(exception.Message, exception.Code),
-				_ => ApiProblem.Conflict(exception.Message, new Dictionary<string, object?>(exception.Extensions) { ["code"] = exception.Code }),
+				400 => ApiProblem.BadRequest(exception),
+				403 => ApiProblem.Forbidden(exception),
+				404 => ApiProblem.NotFound(exception),
+				503 => ApiProblem.ServiceUnavailable(exception),
+				_ => ApiProblem.Conflict(exception),
 			};
 		}
 		catch (ChatGptRunnerException exception)

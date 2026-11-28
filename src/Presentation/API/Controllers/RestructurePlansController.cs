@@ -65,7 +65,7 @@ public sealed class RestructurePlansController(IRestructurePlanService service) 
 		if (!Enum.IsDefined(filter) || offset < 0 || limit is < 1 or > MaximumChunk)
 		{ return ApiProblem.BadRequest("Use a known filter, a nonnegative offset and a limit of 1 to 100."); }
 		try { return TypedResults.Ok(await service.ReadItemsAsync(id, filter, offset, limit, ct)); }
-		catch (TaxonomyException error) when (error.Status == 404) { return ApiProblem.NotFound(error.Message); }
+		catch (TaxonomyException error) when (error.Status == 404) { return ApiProblem.NotFound(error); }
 	}
 
 	[HttpPost("{id:guid}/apply")]
@@ -99,12 +99,12 @@ public sealed class RestructurePlansController(IRestructurePlanService service) 
 		{
 			return error.Status switch
 			{
-				403 => new ForbiddenProblem(error.Message, "enabled_admin_required"),
-				404 => ApiProblem.NotFound(error.Message),
-				409 => ApiProblem.Conflict(error.Message, error.Extensions),
+				403 => ApiProblem.Forbidden(error, "enabled_admin_required"),
+				404 => ApiProblem.NotFound(error),
+				409 => ApiProblem.Conflict(error),
 				_ when error.Extensions.TryGetValue("errors", out object? errors) && errors is IEnumerable<string> details
 					=> ApiProblem.BadRequest(details),
-				_ => ApiProblem.BadRequest(error.Message)
+				_ => ApiProblem.BadRequest(error)
 			};
 		}
 		catch (ArgumentException error) { return ApiProblem.BadRequest(error.Message); }

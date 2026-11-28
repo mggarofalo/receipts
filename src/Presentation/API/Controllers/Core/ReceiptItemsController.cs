@@ -372,7 +372,7 @@ public class ReceiptItemsController(IMediator mediator, ReceiptItemMapper mapper
 		}
 		catch (EnvelopeException ex) when (ex.Status == StatusCodes.Status400BadRequest)
 		{
-			return ApiProblem.BadRequest(ex.Message);
+			return ApiProblem.BadRequest(ex);
 		}
 
 		await notifier.NotifyUpdated("receipt-item", id);

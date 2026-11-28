@@ -38,7 +38,7 @@ public sealed class ReceiptNormalizationCandidatesServiceTests
 		else
 		{
 			var rejection = (await act.Should().ThrowAsync<NormalizationCatalogException>()).Which;
-			rejection.StatusCode.Should().Be(403);
+			rejection.Status.Should().Be(403);
 			rejection.Code.Should().Be("receipt_entry_actor_required");
 		}
 	}

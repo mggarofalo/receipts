@@ -44,7 +44,7 @@ public sealed partial class NormalizationAiWorkflowTests(PostgresFixture server)
 		var saved = (await service.GetRunAsync(Owner, ready, CancellationToken.None))!;
 		saved.Proposals.Should().ContainSingle().Which.CanonicalName.Should().Be("Reviewed Milk");
 		Func<Task> apply = () => service.ApplyAsync(Owner, ready, [saved.Proposals[0].Id], saved.Revision, CancellationToken.None);
-		(await apply.Should().ThrowAsync<NormalizationAiException>()).Which.Should().Match<NormalizationAiException>(x => x.StatusCode == 409 && x.Code == "workflow_retired");
+		(await apply.Should().ThrowAsync<NormalizationAiException>()).Which.Should().Match<NormalizationAiException>(x => x.Status == 409 && x.Code == "workflow_retired");
 		Func<Task> retry = () => service.RetryAsync(Owner, failed, Guid.NewGuid(), CancellationToken.None);
 		(await retry.Should().ThrowAsync<NormalizationAiException>()).Which.Code.Should().Be("workflow_retired");
 
@@ -111,7 +111,7 @@ public sealed partial class NormalizationAiWorkflowTests(PostgresFixture server)
 		var first = await StartSourcesAsync(service, key);
 		(await StartSourcesAsync(service, key)).Id.Should().Be(first.Id);
 		Func<Task> changed = () => service.StartSourcesAsync(Owner, key, [new(Milk, false)], "test-model", CancellationToken.None);
-		(await changed.Should().ThrowAsync<NormalizationAiException>()).Which.StatusCode.Should().Be(409);
+		(await changed.Should().ThrowAsync<NormalizationAiException>()).Which.Status.Should().Be(409);
 		Func<Task> wrongOwner = () => service.StartSourcesAsync("other-local-user", Guid.NewGuid(), [new(Milk, false)], "test-model", CancellationToken.None);
 		(await wrongOwner.Should().ThrowAsync<NormalizationAiException>()).Which.Code.Should().Be("owner_required");
 	}

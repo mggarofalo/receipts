@@ -74,7 +74,7 @@ public sealed class HistoricalReclassificationsController(IHistoricalOperationSe
 		try { return TypedResults.Ok(await service.SetDispositionAsync(Actor(), body, ct)); }
 		catch (TaxonomyException error)
 		{
-			return error.Status == 409 ? ApiProblem.Conflict(error.Message) : ApiProblem.BadRequest(error.Message);
+			return error.Status == 409 ? ApiProblem.Conflict(error) : ApiProblem.BadRequest(error);
 		}
 	}
 
@@ -118,7 +118,7 @@ public sealed class HistoricalReclassificationsController(IHistoricalOperationSe
 		if (id == Guid.Empty) { return ApiProblem.BadRequest("Operation ID is required."); }
 		try { return TypedResults.Ok(await service.ReadSummaryAsync(Actor(), id, ct)); }
 		catch (TaxonomyException error) when (error.Status == 404)
-		{ return ApiProblem.NotFound(error.Message); }
+		{ return ApiProblem.NotFound(error); }
 	}
 
 	[HttpGet("{id:guid}/items")]
@@ -170,10 +170,10 @@ public sealed class HistoricalReclassificationsController(IHistoricalOperationSe
 		{
 			return error.Status switch
 			{
-				403 => new ForbiddenProblem(error.Message, "admin_required"),
-				404 => ApiProblem.NotFound(error.Message),
-				409 => ApiProblem.Conflict(error.Message, error.Extensions),
-				_ => ApiProblem.BadRequest(error.Message)
+				403 => ApiProblem.Forbidden(error, "admin_required"),
+				404 => ApiProblem.NotFound(error),
+				409 => ApiProblem.Conflict(error),
+				_ => ApiProblem.BadRequest(error)
 			};
 		}
 		catch (ArgumentException error) { return ApiProblem.BadRequest(error.Message); }
@@ -190,9 +190,9 @@ public sealed class HistoricalReclassificationsController(IHistoricalOperationSe
 		{
 			return error.Status switch
 			{
-				404 => ApiProblem.NotFound(error.Message),
-				409 => ApiProblem.Conflict(error.Message, error.Extensions),
-				_ => ApiProblem.BadRequest(error.Message)
+				404 => ApiProblem.NotFound(error),
+				409 => ApiProblem.Conflict(error),
+				_ => ApiProblem.BadRequest(error)
 			};
 		}
 		catch (ArgumentException error) { return ApiProblem.BadRequest(error.Message); }
@@ -207,9 +207,9 @@ public sealed class HistoricalReclassificationsController(IHistoricalOperationSe
 		{
 			return error.Status switch
 			{
-				404 => ApiProblem.NotFound(error.Message),
-				409 => ApiProblem.Conflict(error.Message, error.Extensions),
-				_ => ApiProblem.BadRequest(error.Message)
+				404 => ApiProblem.NotFound(error),
+				409 => ApiProblem.Conflict(error),
+				_ => ApiProblem.BadRequest(error)
 			};
 		}
 		catch (ArgumentException error) { return ApiProblem.BadRequest(error.Message); }

@@ -52,9 +52,9 @@ public sealed class TaxonomyController(ITaxonomyService service) : ControllerBas
 		{
 			return error.Status switch
 			{
-				403 => new ForbiddenProblem(error.Message, "admin_required"),
-				409 => ApiProblem.Conflict(error.Message),
-				_ => ApiProblem.BadRequest(error.Message)
+				403 => ApiProblem.Forbidden(error, "admin_required"),
+				409 => ApiProblem.Conflict(error),
+				_ => ApiProblem.BadRequest(error)
 			};
 		}
 	}

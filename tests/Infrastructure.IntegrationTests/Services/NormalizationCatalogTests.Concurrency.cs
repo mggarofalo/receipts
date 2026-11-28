@@ -25,7 +25,7 @@ public sealed partial class NormalizationCatalogTests
 		var results = await Task.WhenAll(
 			AttemptAsync(firstService, first), AttemptAsync(otherService, other));
 		var winner = results.Should().ContainSingle(x => x.Operation != null).Subject.Operation!;
-		results.Should().ContainSingle(x => x.Error != null).Which.Error!.StatusCode.Should().Be(409);
+		results.Should().ContainSingle(x => x.Error != null).Which.Error!.Status.Should().Be(409);
 		var mapping = (await firstService.ListMappingsAsync(Actor, Source, CancellationToken.None))
 			.Should().ContainSingle().Subject;
 		mapping.TargetId.Should().Be(winner.TargetId);

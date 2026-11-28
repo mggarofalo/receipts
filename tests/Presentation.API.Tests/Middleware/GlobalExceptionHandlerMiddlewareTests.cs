@@ -151,6 +151,77 @@ public class GlobalExceptionHandlerMiddlewareTests
 		problemDetails.Extensions["itemCount"]!.ToString().Should().Be("3");
 	}
 
+	/// <summary>
+	/// Every rejection type at every status its throw sites use (ADR 2026-11-27). Before the ADR
+	/// three rows of this table were bugs, now fixed: a Taxonomy 403 was titled "Conflict",
+	/// Taxonomy problems dropped their extensions, and an uncaught NormalizationAiException
+	/// became a 500.
+	/// </summary>
+	[Theory]
+	[InlineData("taxonomy", 400)]
+	[InlineData("taxonomy", 403)]
+	[InlineData("taxonomy", 404)]
+	[InlineData("taxonomy", 409)]
+	[InlineData("envelope", 400)]
+	[InlineData("envelope", 409)]
+	[InlineData("catalog", 400)]
+	[InlineData("catalog", 403)]
+	[InlineData("catalog", 404)]
+	[InlineData("catalog", 409)]
+	[InlineData("ai", 400)]
+	[InlineData("ai", 403)]
+	[InlineData("ai", 404)]
+	[InlineData("ai", 409)]
+	[InlineData("ai", 502)]
+	[InlineData("ai", 503)]
+	public async Task InvokeAsync_RejectionException_ReturnsTheFullProblemDocument(string kind, int status)
+	{
+		// Arrange
+		Dictionary<string, object?> extensions = new() { ["itemCount"] = 3 };
+		Exception rejection = kind switch
+		{
+			"taxonomy" => new Application.Taxonomy.TaxonomyException(status, "Specific reason.", extensions),
+			"envelope" => new Application.Envelopes.EnvelopeException(status, "Specific reason.", extensions),
+			"catalog" => new Application.Normalization.NormalizationCatalogException(status, "the_code", "Specific reason.", extensions),
+			_ => new Application.NormalizationAi.NormalizationAiException(status, "the_code", "Specific reason.", extensions),
+		};
+		(string title, string type) = status switch
+		{
+			400 => ("Bad Request", "https://tools.ietf.org/html/rfc9110#section-15.5.1"),
+			403 => ("Forbidden", "https://tools.ietf.org/html/rfc9110#section-15.5.4"),
+			404 => ("Not Found", "https://tools.ietf.org/html/rfc9110#section-15.5.5"),
+			409 => ("Conflict", "https://tools.ietf.org/html/rfc9110#section-15.5.10"),
+			502 => ("Bad Gateway", "https://tools.ietf.org/html/rfc9110#section-15.6.3"),
+			_ => ("Service Unavailable", "https://tools.ietf.org/html/rfc9110#section-15.6.4"),
+		};
+		DefaultHttpContext context = new();
+		context.Response.Body = new MemoryStream();
+		GlobalExceptionHandlerMiddleware middleware = new(_ => throw rejection, _loggerMock.Object, ProblemDetailsService);
+
+		// Act
+		await middleware.InvokeAsync(context);
+
+		// Assert
+		context.Response.StatusCode.Should().Be(status);
+		context.Response.ContentType.Should().Be("application/problem+json");
+		context.Response.Body.Position = 0;
+		using JsonDocument document = await JsonDocument.ParseAsync(context.Response.Body);
+		JsonElement body = document.RootElement;
+		body.GetProperty("status").GetInt32().Should().Be(status);
+		body.GetProperty("title").GetString().Should().Be(title);
+		body.GetProperty("type").GetString().Should().Be(type);
+		body.GetProperty("detail").GetString().Should().Be("Specific reason.");
+		body.GetProperty("itemCount").GetInt32().Should().Be(3);
+		if (kind is "catalog" or "ai")
+		{
+			body.GetProperty("code").GetString().Should().Be("the_code");
+		}
+		else
+		{
+			body.TryGetProperty("code", out _).Should().BeFalse();
+		}
+	}
+
 	[Fact]
 	public async Task InvokeAsync_ConcurrencyConflictException_Returns409ProblemDetails()
 	{

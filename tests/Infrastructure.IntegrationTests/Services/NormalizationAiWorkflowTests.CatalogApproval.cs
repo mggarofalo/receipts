@@ -44,7 +44,7 @@ public sealed partial class NormalizationAiWorkflowTests
 		finished.Revision.Should().NotBe(run.Revision);
 		finished.Proposals.Should().OnlyContain(x => x.State == (overrideIdentity ? "overridden" : "applied"));
 		Func<Task> replay = () => catalog.PreviewAsync(Owner, new(Guid.NewGuid(), run.Proposals[0].Source!, null, null, "Another name", false, false, run.Id, run.Proposals[0].Id, run.Revision), CancellationToken.None);
-		(await replay.Should().ThrowAsync<NormalizationCatalogException>()).Which.StatusCode.Should().Be(409);
+		(await replay.Should().ThrowAsync<NormalizationCatalogException>()).Which.Status.Should().Be(409);
 	}
 
 	[Fact]
@@ -62,7 +62,7 @@ public sealed partial class NormalizationAiWorkflowTests
 		var run = (await ai.GetRunAsync(Owner, queued.Id, CancellationToken.None))!;
 		var catalog = new NormalizationCatalogService(new Factory(fixture), TimeProvider.System, publisher.Object);
 		Func<Task> substitute = () => catalog.PreviewAsync(Owner, new(Guid.NewGuid(), new("Synthetic store", "Bread", null), null, null, "Reviewed milk", false, false, run.Id, run.Proposals.Single().Id, run.Revision), CancellationToken.None);
-		(await substitute.Should().ThrowAsync<NormalizationCatalogException>()).Which.StatusCode.Should().Be(409);
+		(await substitute.Should().ThrowAsync<NormalizationCatalogException>()).Which.Status.Should().Be(409);
 		(await catalog.ListOperationsAsync(Owner, CancellationToken.None)).Should().BeEmpty();
 	}
 }

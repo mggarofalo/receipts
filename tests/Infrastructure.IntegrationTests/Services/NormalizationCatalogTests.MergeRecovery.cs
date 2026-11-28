@@ -36,7 +36,7 @@ public sealed partial class NormalizationCatalogTests
 		afterMerge.Count(x => x.NormalizedDescriptionId == null).Should().Be(5);
 		afterMerge.Should().NotContain(x => x.NormalizedDescriptionId == original.Id);
 		Func<Task> staleResume = () => service.ResumeAsync(Actor, first.Id, CancellationToken.None);
-		(await staleResume.Should().ThrowAsync<NormalizationCatalogException>()).Which.StatusCode.Should().Be(409);
+		(await staleResume.Should().ThrowAsync<NormalizationCatalogException>()).Which.Status.Should().Be(409);
 		var mapping = (await service.ListMappingsAsync(Actor, Source, CancellationToken.None)).Single();
 		mapping.State.Should().Be("active");
 		mapping.TargetId.Should().Be(survivor.Id);
@@ -45,7 +45,7 @@ public sealed partial class NormalizationCatalogTests
 		var fresh = await service.PreviewAsync(Actor, Request(current), CancellationToken.None);
 		fresh.Eligible.Should().Be(5);
 		Func<Task> implicitReuse = () => service.ApproveAsync(Actor, fresh.Id, fresh.Revision, CancellationToken.None);
-		(await implicitReuse.Should().ThrowAsync<NormalizationCatalogException>()).Which.StatusCode.Should().Be(409);
+		(await implicitReuse.Should().ThrowAsync<NormalizationCatalogException>()).Which.Status.Should().Be(409);
 		await service.RevokeAsync(Actor, mapping.Id, mapping.Revision, CancellationToken.None);
 		var revokedRows = await ReadAsync(ids);
 		revokedRows.Should().OnlyContain(x => x.NormalizationReviewState == NormalizationReviewState.NeedsReview);

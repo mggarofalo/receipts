@@ -29,7 +29,7 @@ public sealed partial class NormalizationAiWorkflowTests
 		var competing = await service.StartSourcesAsync(Owner, Guid.NewGuid(), [selection], "test-model", CancellationToken.None);
 		competing.Proposals.Single().ReceiptItemId.Should().Be(earlier, "the reservation counterexample must use different physical representatives of the same scope");
 		Func<Task> retry = () => service.RetryAsync(Owner, original.Id, Guid.NewGuid(), CancellationToken.None);
-		(await retry.Should().ThrowAsync<NormalizationAiException>()).Which.StatusCode.Should().Be(409);
+		(await retry.Should().ThrowAsync<NormalizationAiException>()).Which.Status.Should().Be(409);
 		(await service.ListRunsAsync(Owner, CancellationToken.None)).Should().HaveCount(2);
 		(await service.GetRunAsync(Owner, competing.Id, CancellationToken.None))!.State.Should().Be("queued");
 	}

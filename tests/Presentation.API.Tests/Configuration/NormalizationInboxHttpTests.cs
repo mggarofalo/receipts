@@ -19,15 +19,18 @@ namespace Presentation.API.Tests.Configuration;
 
 public sealed class NormalizationInboxHttpTests
 {
+	// ADR 2026-11-27: the 409 arm used to drop the exception's extensions; it now carries them.
 	[Theory]
-	[InlineData(403, "owner_required")]
-	[InlineData(409, "preferences_changed")]
-	public async Task SettingsRejectWithRfc9457ReasonAndAuthenticatedActor(int status, string code)
+	[InlineData(400, "invalid_preferences", false, false)]
+	[InlineData(403, "owner_required", true, false)]
+	[InlineData(404, "not_found", false, false)]
+	[InlineData(409, "preferences_changed", true, true)]
+	public async Task SettingsRejectWithRfc9457ReasonAndAuthenticatedActor(int status, string code, bool codeOnWire, bool extensionsOnWire)
 	{
 		var service = new Mock<INormalizationReviewInboxService>(MockBehavior.Strict);
 		var revision = Guid.NewGuid();
 		service.Setup(x => x.UpdatePreferencesAsync("owner", new(true, "test-model", 10, revision), It.IsAny<CancellationToken>()))
-			.ThrowsAsync(new NormalizationCatalogException(status, code, "Reload the saved settings."));
+			.ThrowsAsync(new NormalizationCatalogException(status, code, "Reload the saved settings.", new Dictionary<string, object?> { ["itemCount"] = 3 }));
 		await using var app = await Start(service);
 		using var client = app.GetTestClient(); client.DefaultRequestHeaders.Add("Test-Role", "Admin");
 		using var response = await client.PutAsJsonAsync("/api/normalization-inbox/preferences", new { enabled = true, model = "test-model", dailyLimit = 10, expectedRevision = revision, actor = "attacker" });
@@ -35,7 +38,13 @@ public sealed class NormalizationInboxHttpTests
 		response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
 		using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 		json.RootElement.GetProperty("detail").GetString().Should().Be("Reload the saved settings.");
-		json.RootElement.GetProperty("code").GetString().Should().Be(code);
+		json.RootElement.TryGetProperty("code", out var wireCode).Should().Be(codeOnWire);
+		if (codeOnWire)
+		{
+			wireCode.GetString().Should().Be(code);
+		}
+
+		json.RootElement.TryGetProperty("itemCount", out _).Should().Be(extensionsOnWire);
 		service.VerifyAll(); service.VerifyNoOtherCalls();
 	}
 

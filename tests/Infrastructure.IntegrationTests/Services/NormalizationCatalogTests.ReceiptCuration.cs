@@ -53,7 +53,7 @@ public sealed partial class NormalizationCatalogTests
 		finally { release.TrySetResult(); }
 
 		Func<Task> finish = async () => await split;
-		(await finish.Should().ThrowAsync<Application.Normalization.NormalizationCatalogException>()).Which.StatusCode.Should().Be(409);
+		(await finish.Should().ThrowAsync<Application.Normalization.NormalizationCatalogException>()).Which.Status.Should().Be(409);
 
 		var retained = await ReadAsync(ids);
 		retained.Should().OnlyContain(x => x.NormalizedDescriptionId == original.Id && x.NormalizationReviewState == NormalizationReviewState.NeedsReview);

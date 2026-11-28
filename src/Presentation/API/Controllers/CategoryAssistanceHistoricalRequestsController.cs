@@ -29,9 +29,9 @@ public sealed class CategoryAssistanceHistoricalRequestsController(
 		{
 			return error.Status switch
 			{
-				403 => new ForbiddenProblem(error.Message, "writer_required"),
-				409 => ApiProblem.Conflict(error.Message, error.Extensions),
-				_ => ApiProblem.BadRequest(error.Message)
+				403 => ApiProblem.Forbidden(error, "writer_required"),
+				409 => ApiProblem.Conflict(error),
+				_ => ApiProblem.BadRequest(error)
 			};
 		}
 	}

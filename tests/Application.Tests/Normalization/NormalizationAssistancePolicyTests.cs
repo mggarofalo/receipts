@@ -23,7 +23,7 @@ public sealed class NormalizationAssistancePolicyTests
 	{
 		Action act = () => NormalizationAssistancePolicy.ValidatePreferences(new(enabled, model, dailyLimit, Guid.NewGuid()));
 		var error = act.Should().Throw<NormalizationCatalogException>().Which;
-		error.StatusCode.Should().Be(400);
+		error.Status.Should().Be(400);
 		error.Code.Should().Be("invalid_assistance_preferences");
 	}
 
@@ -41,6 +41,6 @@ public sealed class NormalizationAssistancePolicyTests
 	public void Preferences_RejectOversizedProviderModelIdentifiers()
 	{
 		Action act = () => NormalizationAssistancePolicy.ValidatePreferences(new(true, new string('x', 201), 1, Guid.NewGuid()));
-		act.Should().Throw<NormalizationCatalogException>().Which.StatusCode.Should().Be(400);
+		act.Should().Throw<NormalizationCatalogException>().Which.Status.Should().Be(400);
 	}
 }

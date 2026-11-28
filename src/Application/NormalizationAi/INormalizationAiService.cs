@@ -1,3 +1,5 @@
+using Application.Exceptions;
+
 namespace Application.NormalizationAi;
 
 public interface INormalizationAiService
@@ -25,9 +27,9 @@ public sealed record NormalizationAiProposal(Guid Id, Guid ReceiptItemId, string
 
 public sealed record NormalizationAiSourceSelection(Application.Normalization.NormalizationSourceKey Source, bool IncludeLegacyUnknown, bool LabelOnly = false);
 
-public sealed class NormalizationAiException(int statusCode, string code, string detail, IReadOnlyDictionary<string, object?>? extensions = null) : Exception(detail)
+public sealed class NormalizationAiException(int status, string code, string detail, IReadOnlyDictionary<string, object?>? extensions = null)
+	: RejectionException(status, detail, code, extensions)
 {
-	public int StatusCode { get; } = statusCode;
-	public string Code { get; } = code;
-	public IReadOnlyDictionary<string, object?> Extensions { get; } = extensions ?? new Dictionary<string, object?>();
+	/// <summary>Always present for normalization AI rejections; runs persist it as the failure code.</summary>
+	public new string Code => base.Code!;
 }

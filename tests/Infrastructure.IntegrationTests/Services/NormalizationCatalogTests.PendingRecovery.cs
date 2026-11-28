@@ -76,7 +76,7 @@ public sealed partial class NormalizationCatalogTests
 		Func<Task> preview = () => Service().PreviewAsync(Actor,
 			new(Guid.NewGuid(), Source, null, null, "proposed READABLE name", false), CancellationToken.None);
 		var error = (await preview.Should().ThrowAsync<NormalizationCatalogException>()).Which;
-		error.StatusCode.Should().Be(409);
+		error.Status.Should().Be(409);
 		error.Code.Should().Be(code);
 		error.Extensions.Should().Contain("normalizedDescriptionId", collision.Id)
 			.And.Contain("normalizedDescriptionStatus", wireStatus);

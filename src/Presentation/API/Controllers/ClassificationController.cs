@@ -29,7 +29,7 @@ public sealed class ClassificationController(IClassificationService service) : C
 		}
 		catch (TaxonomyException error)
 		{
-			return error.Status switch { 404 => ApiProblem.NotFound(error.Message), 409 => ApiProblem.Conflict(error.Message), _ => ApiProblem.BadRequest(error.Message) };
+			return error.Status switch { 404 => ApiProblem.NotFound(error), 409 => ApiProblem.Conflict(error), _ => ApiProblem.BadRequest(error) };
 		}
 	}
 
@@ -44,7 +44,7 @@ public sealed class ClassificationController(IClassificationService service) : C
 			return TypedResults.Ok(new ClassificationHistoryResponse { Items = result.Items.Select(Map).ToList(), NextBeforeSequence = result.NextBeforeSequence });
 		}
 		catch (TaxonomyException error)
-		{ return error.Status == 404 ? ApiProblem.NotFound(error.Message) : ApiProblem.BadRequest(error.Message); }
+		{ return error.Status == 404 ? ApiProblem.NotFound(error) : ApiProblem.BadRequest(error); }
 	}
 
 	private static ClassificationResponse Map(PurchaseClassification row) => new()

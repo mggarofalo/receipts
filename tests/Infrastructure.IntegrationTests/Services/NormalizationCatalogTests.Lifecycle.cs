@@ -90,7 +90,7 @@ public sealed partial class NormalizationCatalogTests
 		var mappings = await service.ListMappingsAsync(Actor, Source, CancellationToken.None);
 		mappings.Should().ContainSingle().Which.State.Should().Be("revoked");
 		Func<Task> resume = () => service.ResumeAsync(Actor, second.Id, CancellationToken.None);
-		(await resume.Should().ThrowAsync<NormalizationCatalogException>()).Which.StatusCode.Should().Be(409);
+		(await resume.Should().ThrowAsync<NormalizationCatalogException>()).Which.Status.Should().Be(409);
 		(await AuditCountAsync(ids)).Should().Be(audits + 400, "each of 200 dependent assignments has a separate audited verification revocation");
 		await using var verifyCancellation = fixture.CreateDbContext();
 		var revocations = await verifyCancellation.AuditLogs.Where(x => !beforeCancelAuditIds.Contains(x.Id) && x.EntityType == "ReceiptItem").ToListAsync();

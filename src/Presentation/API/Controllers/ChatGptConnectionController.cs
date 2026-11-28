@@ -73,11 +73,11 @@ public sealed class ChatGptConnectionController(IChatGptDeviceSignIn signIn, IOp
 		}
 
 		try { return TypedResults.Ok(await action()); }
-		catch (NormalizationAiException error) when (error.StatusCode == 400)
+		catch (NormalizationAiException error) when (error.Status == 400)
 		{ return ApiProblem.BadRequest("Confirm that you own and authorize use of the ChatGPT plan for this deployment."); }
-		catch (NormalizationAiException error) when (error.StatusCode == 403)
+		catch (NormalizationAiException error) when (error.Status == 403)
 		{ return new ForbiddenProblem("Only the designated ChatGPT connection owner can manage sign-in.", "owner_required"); }
-		catch (NormalizationAiException error) when (error.StatusCode == 409)
+		catch (NormalizationAiException error) when (error.Status == 409)
 		{ return ApiProblem.Conflict("Another connection operation is in progress."); }
 		catch (ChatGptRunnerException error) when (error.Code is "busy" or "operator_busy")
 		{ return ApiProblem.Conflict("Another connection operation is in progress."); }

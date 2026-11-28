@@ -121,11 +121,11 @@ public sealed partial class NormalizationCatalogTests
 		int audits = await before.AuditLogs.CountAsync();
 		Func<Task> approve = () => Service().ApproveLabelAsync(Actor, target.Id,
 			new(label.ProposedDisplayLabel, label.TargetRevision, label.AffectedItemCount), CancellationToken.None);
-		(await approve.Should().ThrowAsync<NormalizationCatalogException>()).Which.StatusCode.Should().Be(409);
+		(await approve.Should().ThrowAsync<NormalizationCatalogException>()).Which.Status.Should().Be(409);
 		Func<Task> save = () => EntryWriter().CreateAsync(EntryReceipt(), [], [EntryItem(new(
 			ReceiptNormalizationIntentKind.ConfirmExisting, Guid.NewGuid(), NormalizationCatalogPolicy.Hash(Source),
 			target.Id, target.NormalizationRevision, RememberSource: true))], [], CancellationToken.None);
-		(await save.Should().ThrowAsync<NormalizationCatalogException>()).Which.StatusCode.Should().Be(409);
+		(await save.Should().ThrowAsync<NormalizationCatalogException>()).Which.Status.Should().Be(409);
 		await using var verify = fixture.CreateDbContext();
 		(await verify.Receipts.CountAsync()).Should().Be(0);
 		(await verify.ReceiptItems.CountAsync()).Should().Be(0);
@@ -158,7 +158,7 @@ public sealed partial class NormalizationCatalogTests
 		};
 		var service = new ReceiptItemService(new ReceiptItemRepository(new EntryActorFactory(fixture.CreateOptions(), Actor)), new ReceiptItemMapper());
 		Func<Task> save = () => service.UpdateAsync([stale], saved.Receipt.Id, CancellationToken.None);
-		(await save.Should().ThrowAsync<NormalizationCatalogException>()).Which.StatusCode.Should().Be(409);
+		(await save.Should().ThrowAsync<NormalizationCatalogException>()).Which.Status.Should().Be(409);
 		(await ReadAsync([original.Id])).Single().Should().BeEquivalentTo(before);
 		(await AuditCountAsync([original.Id])).Should().Be(audits);
 		await using var verify = fixture.CreateDbContext();

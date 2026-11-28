@@ -39,7 +39,7 @@ public sealed partial class NormalizationCatalogTests
 		}
 		finally { await transaction.CommitAsync(); }
 		Func<Task> completion = async () => await approval;
-		(await completion.Should().ThrowAsync<NormalizationCatalogException>()).Which.StatusCode.Should().Be(409);
+		(await completion.Should().ThrowAsync<NormalizationCatalogException>()).Which.Status.Should().Be(409);
 		(await ReadAsync(ids)).Single().NormalizedDescriptionId.Should().BeNull();
 		(await service.ListMappingsAsync(Actor, Source, CancellationToken.None)).Should().BeEmpty();
 		(await AuditCountAsync(ids)).Should().Be(audits);

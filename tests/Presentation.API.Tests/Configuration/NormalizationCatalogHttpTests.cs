@@ -47,15 +47,15 @@ public sealed class NormalizationCatalogHttpTests
 	}
 
 	[Theory]
-	[InlineData(400, "invalid_source")]
-	[InlineData(403, "owner_required")]
-	[InlineData(404, "not_found")]
-	[InlineData(409, "source_changed")]
-	public async Task ReasonedRejectionsUseProblemDetails(int status, string code)
+	[InlineData(400, "invalid_source", false, false)]
+	[InlineData(403, "owner_required", true, false)]
+	[InlineData(404, "not_found", false, false)]
+	[InlineData(409, "source_changed", true, true)]
+	public async Task ReasonedRejectionsUseProblemDetails(int status, string code, bool codeOnWire, bool extensionsOnWire)
 	{
 		var service = new Mock<INormalizationCatalogService>(MockBehavior.Strict);
 		service.Setup(x => x.GetCoverageAsync("owner", It.IsAny<CancellationToken>()))
-			.ThrowsAsync(new NormalizationCatalogException(status, code, "Create a new preview."));
+			.ThrowsAsync(new NormalizationCatalogException(status, code, "Create a new preview.", new Dictionary<string, object?> { ["itemCount"] = 3 }));
 		await using var app = await Start(service);
 		using var client = Admin(app);
 		using var response = await client.GetAsync("/api/normalization-catalog/coverage");
@@ -64,11 +64,13 @@ public sealed class NormalizationCatalogHttpTests
 		using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 		json.RootElement.GetProperty("status").GetInt32().Should().Be(status);
 		json.RootElement.GetProperty("detail").GetString().Should().Be("Create a new preview.");
-		if (status is 403 or 409)
+		json.RootElement.TryGetProperty("code", out var wireCode).Should().Be(codeOnWire);
+		if (codeOnWire)
 		{
-			json.RootElement.GetProperty("code").GetString().Should().Be(code);
+			wireCode.GetString().Should().Be(code);
 		}
 
+		json.RootElement.TryGetProperty("itemCount", out _).Should().Be(extensionsOnWire);
 		service.VerifyAll();
 	}
 

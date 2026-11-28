@@ -72,12 +72,12 @@ public class NormalizationInboxController(INormalizationReviewInboxService servi
 		try { return TypedResults.Ok(await action()); }
 		catch (NormalizationCatalogException exception)
 		{
-			return exception.StatusCode switch
+			return exception.Status switch
 			{
-				400 => ApiProblem.BadRequest(exception.Message),
-				403 => new ForbiddenProblem(exception.Message, exception.Code),
-				404 => ApiProblem.NotFound(exception.Message),
-				_ => ApiProblem.Conflict(exception.Message, new Dictionary<string, object?> { ["code"] = exception.Code }),
+				400 => ApiProblem.BadRequest(exception),
+				403 => ApiProblem.Forbidden(exception),
+				404 => ApiProblem.NotFound(exception),
+				_ => ApiProblem.Conflict(exception),
 			};
 		}
 	}

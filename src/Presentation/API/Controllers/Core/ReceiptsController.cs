@@ -358,7 +358,7 @@ public class ReceiptsController(
 		}
 		catch (EnvelopeException ex) when (ex.Status == StatusCodes.Status400BadRequest)
 		{
-			return ApiProblem.BadRequest(ex.Message);
+			return ApiProblem.BadRequest(ex);
 		}
 
 		await notifier.NotifyUpdated("receipt", id);

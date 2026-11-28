@@ -41,7 +41,7 @@ public sealed class CategoryMappingsController(ICategoryMappingService service) 
 				Mapping = history.Items.Count == 0 ? null! : Map(history.Items[0])
 			});
 		}
-		catch (NormalizationCatalogException error) { return ApiProblem.BadRequest(error.Message); }
+		catch (NormalizationCatalogException error) { return ApiProblem.BadRequest(error); }
 	}
 
 	[HttpPost("history")]
@@ -54,8 +54,8 @@ public sealed class CategoryMappingsController(ICategoryMappingService service) 
 			CategoryMappingHistory history = await service.ReadHistoryAsync(Normalize(request.Source), request.BeforeRevisionId, request.Limit, ct);
 			return TypedResults.Ok(new CategoryMappingHistoryResponse { Items = history.Items.Select(Map).ToList(), NextBeforeRevisionId = history.NextBeforeRevisionId });
 		}
-		catch (NormalizationCatalogException error) { return ApiProblem.BadRequest(error.Message); }
-		catch (TaxonomyException error) { return ApiProblem.BadRequest(error.Message); }
+		catch (NormalizationCatalogException error) { return ApiProblem.BadRequest(error); }
+		catch (TaxonomyException error) { return ApiProblem.BadRequest(error); }
 	}
 
 	[HttpPost("changes")]
@@ -71,14 +71,14 @@ public sealed class CategoryMappingsController(ICategoryMappingService service) 
 					request.ExpectedTaxonomyRevisionId, request.Category?.Id, request.OperationId, request.Reason), ct);
 			return TypedResults.Ok(Map(revision));
 		}
-		catch (NormalizationCatalogException error) { return ApiProblem.BadRequest(error.Message); }
+		catch (NormalizationCatalogException error) { return ApiProblem.BadRequest(error); }
 		catch (TaxonomyException error)
 		{
 			return error.Status switch
 			{
-				403 => new ForbiddenProblem(error.Message, "enabled_actor_required"),
-				409 => ApiProblem.Conflict(error.Message, error.Extensions),
-				_ => ApiProblem.BadRequest(error.Message)
+				403 => ApiProblem.Forbidden(error, "enabled_actor_required"),
+				409 => ApiProblem.Conflict(error),
+				_ => ApiProblem.BadRequest(error)
 			};
 		}
 	}

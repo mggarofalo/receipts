@@ -38,7 +38,7 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 | ID | Area | Finding | Status |
 |----|------|---------|--------|
 | B4 | API paging | Offset/limit/sort validation copied 24 times in 13 controllers. | open |
-| B7 | API errors | Four status-carrying exception types mapped to ProblemDetails in ~18 controller switches plus the middleware, which disagree (403 labelled Conflict, extensions dropped, `NormalizationAiException` unmapped → 500). | open |
+| B7 | API errors | Four status-carrying exception types mapped to ProblemDetails in ~18 controller switches plus the middleware, which disagree (403 labelled Conflict, extensions dropped, `NormalizationAiException` unmapped → 500). | batch 1 done (round 3, [ADR](../decisions/2026-11-27-rejection-exceptions.md)); collapses and 403 codes → P11 |
 | B9 | API | Delete-in-use checks done in 4 controllers, separate from the delete (race). | open |
 | B10 | YNAB | `YnabController` mixes Mediator, services and the YNAB client; catches an Infrastructure exception. | open |
 | B11 | Auth | Current-user id resolved ~30 ways; `Actor` property copied into 8 controllers. | open |
@@ -53,9 +53,9 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 | X18 | Scripts | `GetRepoRoot`/`LoadEnvFile` copied into 9/4 file-based scripts. | open |
 | C3 | Client format | Currency formatting reimplemented ~14 times. | open |
 | C4 | Client format | Relative-time and date helpers duplicated; local `formatDate` shadows the shared one. | open |
-| C5 | Client queries | ~86 raw query-key arrays; several duplicate factory entries. | open |
-| C6 | Client taxonomy | Taxonomy change implemented twice; both skip the shared invalidation policy (stale category trends). | open |
-| C7 | Client | Category-assistance status query copied 4 times. | open |
+| C5 | Client queries | ~86 raw query-key arrays; several duplicate factory entries. | partly done (round 3): factory duplicates replaced; ~80 raw keys open |
+| C6 | Client taxonomy | Taxonomy change implemented twice; both skip the shared invalidation policy (stale category trends). | done (round 3) |
+| C7 | Client | Category-assistance status query copied 4 times. | done (round 3) |
 | C8 | Client | ~37 direct `client.*` calls in 9 pages/components. | open |
 | C10 | Client types | Hand-written API row types plus casts in Cards/Accounts/Receipts/ReceiptItemForm. | open |
 | C11 | Client reports | CSV exports repeat report hooks' request mapping. | open |
@@ -74,7 +74,7 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 | E1 | Architecture tests: API uses Infrastructure only from composition roots (allowlist current exceptions). | open |
 | E2 | BannedSymbols: `DateTime.Now/Today/UtcNow`, raw `TypedResults.BadRequest(string)`/`Conflict(object)`/`StatusCode(int)` in controllers. | open |
 | E3 | Sort-allowlist parity test (B1). | done (round 2) |
-| E4 | Every problem-exception type has a central mapping (B7). | open |
+| E4 | Every problem-exception type has a central mapping (B7). | done (round 3): reflection test |
 | E5 | Client ESLint restricted imports/globals (C2), named exports (C21). | partly done (round 2): restricted fetch/useMutation/axios; named exports open |
 | E6 | Run `audit:dead-code`, `check:drift`, `lint:spec` and script tests in CI. | partly done (round 2): `audit:dead-code` passes and fails on unused exports; CI wiring open |
 
@@ -91,4 +91,5 @@ Status: `open`, `done (round N)`, `pending` (needs a decision), `dropped` (with 
 | P7 | **Native vs Radix select (C24).** | Design-system decision. |
 | P8 | **YNAB resilience (X6).** The YNAB client stacks its own retry/circuit breaker on the inherited standard handler (30 s attempt, 90 s total, second breaker). Removing the inherited one also removes YNAB's only timeouts; the pipeline needs a deliberate design. | Changes timeout behaviour against an external API. |
 | P9 | **Unsorted YNAB sync events.** `sortBy` for the YNAB sync-event log is never checked against an allowlist; an unknown key silently sorts by `occurredAt`. Rejecting it with 400 is a contract change. | API behaviour change. |
+| P11 | **Rejection status collapses (B7).** Several controllers answer undeclared rejection statuses with 400 (`_ => BadRequest`; e.g. `HistoricalReclassificationsController` sends 403 as 400), 502 `invalid_output` falls to 409, and administrator 403s use both `admin_required` and `enabled_admin_required`. | Changes statuses and codes clients see. |
 | P10 | **Unmapped-envelopes endpoint.** The client no longer calls the YNAB unmapped-envelopes endpoint (round 2 removed the dead hook). The endpoint is part of the public API. | External contract. |

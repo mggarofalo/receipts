@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Application.Exceptions;
 
 namespace Application.Normalization;
 
@@ -57,9 +58,9 @@ public static class NormalizationCatalogPolicy
 	}
 }
 
-public sealed class NormalizationCatalogException(int statusCode, string code, string detail, IReadOnlyDictionary<string, object?>? extensions = null) : Exception(detail)
+public sealed class NormalizationCatalogException(int status, string code, string detail, IReadOnlyDictionary<string, object?>? extensions = null)
+	: RejectionException(status, detail, code, extensions)
 {
-	public int StatusCode { get; } = statusCode;
-	public string Code { get; } = code;
-	public IReadOnlyDictionary<string, object?> Extensions { get; } = extensions ?? new Dictionary<string, object?>();
+	/// <summary>Always present for catalog rejections; workers persist it as the failure code.</summary>
+	public new string Code => base.Code!;
 }

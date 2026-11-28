@@ -67,9 +67,9 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 		{
 			return error.Status switch
 			{
-				403 => new ForbiddenProblem(error.Message, "admin_required"),
-				409 => ApiProblem.Conflict(error.Message),
-				_ => ApiProblem.BadRequest(error.Message)
+				403 => ApiProblem.Forbidden(error, "admin_required"),
+				409 => ApiProblem.Conflict(error),
+				_ => ApiProblem.BadRequest(error)
 			};
 		}
 	}
@@ -133,7 +133,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 			return TypedResults.Ok(await decisionStore.ListEligibleItemsAsync(
 			User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "", attemptId, offset, limit, ct));
 		}
-		catch (TaxonomyException error) { return error.Status == 404 ? ApiProblem.NotFound(error.Message) : ApiProblem.BadRequest(error.Message); }
+		catch (TaxonomyException error) { return error.Status == 404 ? ApiProblem.NotFound(error) : ApiProblem.BadRequest(error); }
 	}
 
 	[HttpGet("review-preferences")]
@@ -148,7 +148,7 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 		}
 		catch (TaxonomyException error)
 		{
-			return error.Status == 403 ? new ForbiddenProblem(error.Message, "writer_required") : ApiProblem.BadRequest(error.Message);
+			return error.Status == 403 ? ApiProblem.Forbidden(error, "writer_required") : ApiProblem.BadRequest(error);
 		}
 	}
 
@@ -196,10 +196,10 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 	private static Results<Ok<CategoryAssistanceReviewPreference>, BadRequestProblem, ForbiddenProblem,
 		NotFoundProblem, ConflictProblem> ReviewError(TaxonomyException error) => error.Status switch
 		{
-			403 => new ForbiddenProblem(error.Message, "writer_required"),
-			404 => ApiProblem.NotFound(error.Message),
-			409 => ApiProblem.Conflict(error.Message),
-			_ => ApiProblem.BadRequest(error.Message)
+			403 => ApiProblem.Forbidden(error, "writer_required"),
+			404 => ApiProblem.NotFound(error),
+			409 => ApiProblem.Conflict(error),
+			_ => ApiProblem.BadRequest(error)
 		};
 
 	[HttpPost("suggestions/{attemptId:guid}/accept")]
@@ -233,9 +233,9 @@ public sealed class CategoryAssistanceController(ICategoryAssistanceSettingsStor
 	private static Results<Ok<CategoryAssistanceDecisionResult>, BadRequestProblem, ForbiddenProblem,
 		NotFoundProblem, ConflictProblem> DecisionError(TaxonomyException error) => error.Status switch
 		{
-			403 => new ForbiddenProblem(error.Message, "writer_required"),
-			404 => ApiProblem.NotFound(error.Message),
-			409 => ApiProblem.Conflict(error.Message),
-			_ => ApiProblem.BadRequest(error.Message)
+			403 => ApiProblem.Forbidden(error, "writer_required"),
+			404 => ApiProblem.NotFound(error),
+			409 => ApiProblem.Conflict(error),
+			_ => ApiProblem.BadRequest(error)
 		};
 }

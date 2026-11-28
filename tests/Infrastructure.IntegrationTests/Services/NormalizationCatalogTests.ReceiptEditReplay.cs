@@ -46,7 +46,7 @@ public sealed partial class NormalizationCatalogTests
 		await using var db = fixture.CreateDbContext();
 		(await db.NormalizationReviewWork.CountAsync()).Should().Be(0);
 		Func<Task> changed = () => service.UpdateAsync([Edit(10)], saved.Receipt.Id, requestId, CancellationToken.None);
-		(await changed.Should().ThrowAsync<NormalizationCatalogException>()).Which.StatusCode.Should().Be(409);
+		(await changed.Should().ThrowAsync<NormalizationCatalogException>()).Which.Status.Should().Be(409);
 		(await ReadAsync([original.Id])).Single().TotalAmount.Should().Be(6.25m);
 		(await AuditCountAsync([original.Id])).Should().Be(auditCount);
 	}

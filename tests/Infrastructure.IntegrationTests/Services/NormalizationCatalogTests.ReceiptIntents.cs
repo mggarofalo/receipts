@@ -108,7 +108,7 @@ public sealed partial class NormalizationCatalogTests
 		}
 		var row = EntryItem(new(ReceiptNormalizationIntentKind.ConfirmExisting, Guid.NewGuid(), NormalizationCatalogPolicy.Hash(Source), target.Id, target.NormalizationRevision));
 		Func<Task> unauthorized = () => (disabledActor ? EntryWriter(new EntryActorFactory(fixture.CreateOptions(), disabledActorId)) : LegacyReceiptWriter()).CreateAsync(EntryReceipt(), [], [row], [], CancellationToken.None);
-		(await unauthorized.Should().ThrowAsync<NormalizationCatalogException>()).Which.StatusCode.Should().Be(403);
+		(await unauthorized.Should().ThrowAsync<NormalizationCatalogException>()).Which.Status.Should().Be(403);
 
 		var saved = await LegacyReceiptWriter().CreateAsync(EntryReceipt(), [], [EntryItem(null)], [], CancellationToken.None);
 		await using var db = fixture.CreateDbContext();
