@@ -917,3 +917,208 @@ it("retries uncertain preference writes with the same operation and blocks a rev
   ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Leave as is" })).toBeDisabled();
 });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+/** Holds the next suggestion-list read until the returned resolver runs. */
+function holdNextSuggestionsRead() {
+  const held = deferred<void>();
+  const get = mockClient.GET.getMockImplementation()!;
+  let holding = true;
+  mockClient.GET.mockImplementation(async (path: string, options: unknown) => {
+    if (holding && path.endsWith("/suggestions")) {
+      holding = false;
+      await held.promise;
+    }
+    return get(path, options);
+  });
+  return held.resolve;
+}
+
+async function openCard() {
+  renderWithQueryClient(<ClassificationWorkspace />);
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Review details" }),
+  );
+  await screen.findByText("Low Fat Milk");
+  await screen.findByText(/Current choice: active/);
+}
+
+async function makeReviewStale() {
+  mockClient.PUT.mockResolvedValueOnce(fail(409, "Revision changed"));
+  await userEvent.click(screen.getByRole("button", { name: "Leave as is" }));
+  await screen.findByText(/Review preference changed/);
+}
+
+it("does not let a refresh start while a decision is in flight", async () => {
+  await openCard();
+  await makeReviewStale();
+  // A stale review blocks accepting, so dismissal is the decision that can
+  // overlap a refresh.
+  expect(
+    screen.getByRole("button", { name: "Apply to selected" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Refresh suggestions" }),
+  ).toBeEnabled();
+  const post = deferred<ReturnType<typeof ok>>();
+  mockClient.POST.mockReturnValueOnce(post.promise);
+
+  await userEvent.click(
+    screen.getByRole("button", { name: "Dismiss suggestion" }),
+  );
+
+  await waitFor(() => expect(mockClient.POST).toHaveBeenCalledTimes(1));
+  expect(
+    screen.getByRole("button", { name: "Refresh suggestions" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Dismiss suggestion" }),
+  ).toBeDisabled();
+  post.resolve(ok({ attemptId, decision: "dismissed", affectedItemIds: [] }));
+  expect(await screen.findByText("Suggestion dismissed.")).toHaveAttribute(
+    "role",
+    "status",
+  );
+  expect(
+    screen.getByRole("button", { name: "Refresh suggestions" }),
+  ).toBeEnabled();
+});
+
+it("disables both decisions while a refresh runs", async () => {
+  await openCard();
+  await makeReviewStale();
+  expect(
+    screen.getByRole("button", { name: "Dismiss suggestion" }),
+  ).toBeEnabled();
+  const release = holdNextSuggestionsRead();
+
+  await userEvent.click(
+    screen.getByRole("button", { name: "Refresh suggestions" }),
+  );
+
+  expect(
+    screen.getByRole("button", { name: "Dismiss suggestion" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Apply to selected" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Refresh suggestions" }),
+  ).toBeDisabled();
+  release();
+  await waitFor(() =>
+    expect(
+      screen.queryByText(/Review preference changed/),
+    ).not.toBeInTheDocument(),
+  );
+  expect(
+    screen.getByRole("button", { name: "Dismiss suggestion" }),
+  ).toBeEnabled();
+  expect(mockClient.POST).not.toHaveBeenCalled();
+});
+
+it("keeps decisions blocked during a refresh after a stale decision", async () => {
+  mockClient.POST.mockResolvedValueOnce(fail(409, "Suggestion changed"));
+  await openCard();
+  await userEvent.click(
+    screen.getByRole("checkbox", { name: /Select Whole Milk/i }),
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Apply to selected" }),
+  );
+  await screen.findByText(/The suggestion or selected items changed/);
+  const release = holdNextSuggestionsRead();
+
+  await userEvent.click(
+    screen.getByRole("button", { name: "Refresh suggestions" }),
+  );
+
+  expect(
+    screen.getByRole("button", { name: "Apply to selected" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Dismiss suggestion" }),
+  ).toBeDisabled();
+  release();
+  await waitFor(() =>
+    expect(
+      screen.queryByText(/The suggestion or selected items changed/),
+    ).not.toBeInTheDocument(),
+  );
+  expect(
+    screen.getByRole("button", { name: "Dismiss suggestion" }),
+  ).toBeEnabled();
+  expect(mockClient.POST).toHaveBeenCalledTimes(1);
+});
+
+it("keeps an unconfirmed accept's retry until a refresh succeeds", async () => {
+  mockClient.POST.mockResolvedValueOnce(fail(503, "Temporary failure"));
+  await openCard();
+  await userEvent.click(
+    screen.getByRole("checkbox", { name: /Select Whole Milk/i }),
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Apply to selected" }),
+  );
+  expect(await screen.findByText("Temporary failure")).toHaveAttribute(
+    "role",
+    "alert",
+  );
+  // Dismissing now would orphan the unconfirmed accept.
+  expect(
+    screen.getByRole("button", { name: "Dismiss suggestion" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Apply to selected" }),
+  ).toBeEnabled();
+  const release = holdNextSuggestionsRead();
+
+  await userEvent.click(
+    screen.getByRole("button", { name: "Refresh suggestions" }),
+  );
+
+  expect(
+    screen.getByRole("button", { name: "Apply to selected" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Dismiss suggestion" }),
+  ).toBeDisabled();
+  release();
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Dismiss suggestion" }),
+    ).toBeEnabled(),
+  );
+  expect(screen.queryByText("Temporary failure")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Refresh suggestions" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("checkbox", { name: /Select Whole Milk/i }),
+  ).not.toBeChecked();
+  expect(mockClient.POST).toHaveBeenCalledTimes(1);
+});
+
+it("announces a successful accept as a status", async () => {
+  await openCard();
+  await userEvent.click(
+    screen.getByRole("checkbox", { name: /Select Whole Milk/i }),
+  );
+  await userEvent.click(
+    screen.getByRole("checkbox", { name: /Select Low Fat Milk/i }),
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Apply to selected" }),
+  );
+  expect(await screen.findByText("2 item(s) classified.")).toHaveAttribute(
+    "role",
+    "status",
+  );
+});

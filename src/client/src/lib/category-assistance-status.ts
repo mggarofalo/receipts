@@ -1,6 +1,7 @@
 import type { components } from "@/generated/api";
 
-type AssistanceStatus = components["schemas"]["CategoryAssistanceStatusResponse"];
+type AssistanceStatus =
+  components["schemas"]["CategoryAssistanceStatusResponse"];
 
 /**
  * Whether category suggestions can be offered right now: the provider is

@@ -1,7 +1,8 @@
 import type { components } from "@/generated/api";
 import { suggestionsAvailable } from "./category-assistance-status";
 
-type AssistanceStatus = components["schemas"]["CategoryAssistanceStatusResponse"];
+type AssistanceStatus =
+  components["schemas"]["CategoryAssistanceStatusResponse"];
 
 const ready = {
   capability: "ready",
