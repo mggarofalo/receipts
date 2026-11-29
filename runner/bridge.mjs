@@ -9,7 +9,7 @@ const emit = message => process.stdout.write(JSON.stringify(message) + '\n');
 let release;
 try {
   if (!process.env.RECEIPTS_CHATGPT_HOME) throw new Error('auth_required');
-  release = acquireLifetimeLock(process.env.RECEIPTS_CHATGPT_HOME, process.env.RECEIPTS_RUNNER_PERMIT);
+  release = acquireLifetimeLock(process.env.RECEIPTS_CHATGPT_HOME, process.env.RECEIPTS_RUNNER_PERMIT, process.env.RECEIPTS_RUNNER_ALIVE_FD);
   const { ModelRuntime } = await import('@earendil-works/pi-coding-agent');
   const runtime = await ModelRuntime.create({
     authPath: join(process.env.RECEIPTS_CHATGPT_HOME, 'auth.json'),

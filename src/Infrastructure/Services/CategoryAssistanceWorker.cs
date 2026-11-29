@@ -37,20 +37,29 @@ public sealed class CategoryAssistanceWorker(
 	}
 
 	/// <summary>One bounded pass. No history scan or provider call follows absent consent/configuration.</summary>
+	/// <remarks>
+	/// The connection binding is reconciled whenever the transport is configured, consent or not.
+	/// Reconciliation is database-local, and it is the only thing that clears a parked
+	/// <c>Changing</c> fence such as the one a backup restore leaves while it disables consent.
+	/// </remarks>
 	public async Task<bool> RunOnceAsync(CancellationToken ct = default)
 	{
-		await using AsyncServiceScope scope = scopes.CreateAsyncScope();
-		var settings = await scope.ServiceProvider.GetRequiredService<ICategoryAssistanceSettingsStore>()
-				.GetAsync(ct);
 		JevOptions current = options.CurrentValue;
-		if (!settings.Enabled || !current.Enabled || string.IsNullOrWhiteSpace(current.ApiKey)
-				|| settings.Provider != "jev" || settings.Model != CategorySuggestionPolicy.Model)
+		if (!current.Enabled || string.IsNullOrWhiteSpace(current.ApiKey))
 		{
 			return false;
 		}
 
+		await using AsyncServiceScope scope = scopes.CreateAsyncScope();
 		await scope.ServiceProvider.GetRequiredService<ICategoryAssistanceConnectionReconciler>()
 				.ReconcileAsync(JevCategoryAssistanceSelectedProvider.ConfigurationFor(current.ApiKey), ct);
+		var settings = await scope.ServiceProvider.GetRequiredService<ICategoryAssistanceSettingsStore>()
+				.GetAsync(ct);
+		if (!settings.Enabled || settings.Provider != "jev" || settings.Model != CategorySuggestionPolicy.Model)
+		{
+			return false;
+		}
+
 		bool dispatched = await scope.ServiceProvider.GetRequiredService<CategoryAssistanceDispatcher>()
 				.DispatchOneAsync(ct);
 		bool applied = await scope.ServiceProvider.GetRequiredService<CategoryAssistanceAutoWriter>()

@@ -302,6 +302,16 @@ and stop old runner processes before restarting; recovery never steals a lock
 from an active or unverifiable process. A busy state can require stopping an old
 process before retrying. Ordinary status/model discovery does not grant consent.
 
+Each provider child holds a kernel file lock (`.node.alive` in the credential
+volume) for its whole life, inherited from the API that started it. When the API
+or its container crashes, the kernel releases that lock as soon as the last
+process holding it exits, so the next request clears the leftover `.node.lock`
+even if the container came back with a new hostname. A lock still held by a live
+process anywhere on the same Docker host, such as a running one-off login
+container, keeps the runner busy. A `.node.lock` written by a runner from before
+this change has no such proof: it still requires stopping the old process, or
+removing the file by hand once you have confirmed no runner is running.
+
 ## Sign in on the Docker host
 
 With the deployment database running, start the one-off setup command:

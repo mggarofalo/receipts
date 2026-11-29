@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Application.NormalizationAi;
@@ -123,6 +124,8 @@ public sealed class PiNormalizationRunner(IOptions<PiNormalizationRunnerOptions>
 		{
 			foreach (string stalePermit in Directory.EnumerateFiles(home, ".permit-*")) { File.Delete(stalePermit); }
 		}
+		// Held until the child has exited; the child holds an inherited share of it for its own life.
+		using FileStream alive = ChatGptRunnerIdleLease.AcquireAlive(home);
 		string permit = Guid.NewGuid().ToString("N");
 		string permitPath = Path.Combine(home, ".permit-" + permit);
 		File.WriteAllText(permitPath, "");
@@ -139,6 +142,11 @@ public sealed class PiNormalizationRunner(IOptions<PiNormalizationRunnerOptions>
 			{
 				process.StartInfo = CreateStartInfo(settings, command, home, work);
 				process.StartInfo.Environment["RECEIPTS_RUNNER_PERMIT"] = permit;
+				using InheritableDescriptor? inherited = OperatingSystem.IsWindows() ? null : InheritableDescriptor.Duplicate(alive.SafeFileHandle);
+				if (inherited is not null)
+				{
+					process.StartInfo.Environment["RECEIPTS_RUNNER_ALIVE_FD"] = inherited.Number.ToString(CultureInfo.InvariantCulture);
+				}
 				if (!process.Start())
 				{
 					throw new ChatGptRunnerException("unavailable", requestMayHaveStarted: false);
