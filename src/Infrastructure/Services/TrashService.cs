@@ -103,22 +103,20 @@ public class TrashService(ApplicationDbContext context) : ITrashService
 				&& !context.Receipts.IgnoreQueryFilters().Any(receipt => receipt.OccasionId == e.Id))
 			.ExecuteDeleteAsync(cancellationToken);
 
-		// Delete both soft-deleted subcategories AND active subcategories
-		// whose parent Category is about to be purged. The Subcategory → Category
-		// FK is configured OnDelete(Cascade), so without this explicit step the
-		// Category delete below would silently cascade-destroy any active
-		// Subcategory rows pointing at a soft-deleted parent.
+		// Purge never deletes a live row. Restore refuses a subcategory whose category is
+		// trashed, but rows restored before that guard can still sit active under a trashed
+		// parent. The Subcategory → Category FK is OnDelete(Cascade), so purging such a
+		// category would destroy them; it stays in the trash instead, where restoring it
+		// makes the pair whole again.
 		await context.Subcategories
 			.IgnoreQueryFilters()
-			.Where(s => s.DeletedAt != null
-				|| context.Categories
-					.IgnoreQueryFilters()
-					.Any(c => c.Id == s.CategoryId && c.DeletedAt != null))
+			.Where(s => s.DeletedAt != null)
 			.ExecuteDeleteAsync(cancellationToken);
 
 		await context.Categories
 			.IgnoreQueryFilters()
-			.Where(e => e.DeletedAt != null)
+			.Where(e => e.DeletedAt != null
+				&& !context.Subcategories.IgnoreQueryFilters().Any(s => s.CategoryId == e.Id && s.DeletedAt == null))
 			.ExecuteDeleteAsync(cancellationToken);
 
 		await transaction.CommitAsync(cancellationToken);

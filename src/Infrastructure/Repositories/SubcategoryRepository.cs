@@ -196,6 +196,22 @@ public class SubcategoryRepository(IDbContextFactory<ApplicationDbContext> conte
 	public async Task<bool> RestoreAsync(Guid id, CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
+		await using IDbContextTransaction? transaction = context.Database.IsRelational()
+			? await context.Database.BeginTransactionAsync(cancellationToken) : null;
+		// Lock the parent, then the subcategory (the order a delete takes them), so a concurrent
+		// category delete waits and the parent state read below is the state we restore under.
+		Guid? parentId = await context.Subcategories
+			.IncludeDeleted()
+			.Where(e => e.Id == id)
+			.Select(e => (Guid?)e.CategoryId)
+			.FirstOrDefaultAsync(cancellationToken);
+		if (parentId is null)
+		{
+			return false;
+		}
+		await RowLock.ForUpdateAsync<CategoryEntity>(context, [parentId.Value], cancellationToken);
+		await RowLock.ForUpdateAsync<SubcategoryEntity>(context, [id], cancellationToken);
+
 		SubcategoryEntity? entity = await context.Subcategories
 			.IncludeDeleted()
 			.FirstOrDefaultAsync(e => e.Id == id && e.DeletedAt != null, cancellationToken);
@@ -205,11 +221,22 @@ public class SubcategoryRepository(IDbContextFactory<ApplicationDbContext> conte
 			return false;
 		}
 
+		// A subcategory is live only under a live category. Restoring one beneath a trashed
+		// parent would leave a row that Empty Trash must either destroy or strand.
+		CategoryEntity parent = await context.Categories
+			.IncludeDeleted()
+			.SingleAsync(c => c.Id == entity.CategoryId, cancellationToken);
+		if (parent.DeletedAt is not null)
+		{
+			throw RestoreBlockedException.SubcategoryParentDeleted(parent.Id, parent.Name);
+		}
+
 		entity.DeletedAt = null;
 		entity.DeletedByUserId = null;
 		entity.DeletedByApiKeyId = null;
 		entity.CascadeDeletedByParentId = null;
 		await context.SaveChangesAsync(cancellationToken);
+		if (transaction != null) { await transaction.CommitAsync(cancellationToken); }
 		return true;
 	}
 

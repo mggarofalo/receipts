@@ -41,20 +41,22 @@ public class PurgeTrashServiceTests(PostgresFixture fixture) : IClassFixture<Pos
 		CategoryEntity activeCategory = CategoryEntityGenerator.Generate();
 		CategoryEntity deletedCategory = CategoryEntityGenerator.Generate();
 		deletedCategory.DeletedAt = deletedAt;
+		// A trashed category that still has a live subcategory (a row restored before restore
+		// refused trashed parents). Purging it would let the Subcategory → Category
+		// OnDelete(Cascade) FK destroy that live row, so the purge must keep it in the trash.
+		CategoryEntity deletedCategoryWithLiveChild = CategoryEntityGenerator.Generate();
+		deletedCategoryWithLiveChild.DeletedAt = deletedAt;
 
 		// Children — most reference the active parents so FKs are satisfied.
-		// `orphanedActiveSubcategory` specifically references the soft-deleted
-		// Category to exercise the cascade-destruction guard: without the
-		// defensive delete in TrashService, Postgres' OnDelete(Cascade) FK
-		// would silently destroy this active row when its parent Category is
-		// purged.
+		// `orphanedActiveSubcategory` is the live child under `deletedCategoryWithLiveChild`;
+		// purge never deletes a live row, directly or through the cascade.
 		SubcategoryEntity activeSubcategory = SubcategoryEntityGenerator.Generate();
 		activeSubcategory.CategoryId = activeCategory.Id;
 		SubcategoryEntity deletedSubcategory = SubcategoryEntityGenerator.Generate();
 		deletedSubcategory.CategoryId = activeCategory.Id;
 		deletedSubcategory.DeletedAt = deletedAt;
 		SubcategoryEntity orphanedActiveSubcategory = SubcategoryEntityGenerator.Generate();
-		orphanedActiveSubcategory.CategoryId = deletedCategory.Id;
+		orphanedActiveSubcategory.CategoryId = deletedCategoryWithLiveChild.Id;
 
 		ReceiptItemEntity activeReceiptItem = ReceiptItemEntityGenerator.Generate(activeReceipt.Id);
 		ReceiptItemEntity deletedReceiptItem = ReceiptItemEntityGenerator.Generate(activeReceipt.Id);
@@ -113,7 +115,7 @@ public class PurgeTrashServiceTests(PostgresFixture fixture) : IClassFixture<Pos
 			setup.Accounts.Add(account);
 			setup.Cards.Add(card);
 			setup.Receipts.AddRange(activeReceipt, deletedReceipt, pairReceiptA, pairReceiptB);
-			setup.Categories.AddRange(activeCategory, deletedCategory);
+			setup.Categories.AddRange(activeCategory, deletedCategory, deletedCategoryWithLiveChild);
 			await setup.SaveChangesAsync();
 
 			setup.Subcategories.AddRange(activeSubcategory, deletedSubcategory, orphanedActiveSubcategory);
@@ -142,12 +144,15 @@ public class PurgeTrashServiceTests(PostgresFixture fixture) : IClassFixture<Pos
 
 		(await verify.Categories.IgnoreQueryFilters().AnyAsync(e => e.Id == deletedCategory.Id)).Should().BeFalse();
 		(await verify.Categories.IgnoreQueryFilters().AnyAsync(e => e.Id == activeCategory.Id)).Should().BeTrue();
+		(await verify.Categories.IgnoreQueryFilters().AnyAsync(e => e.Id == deletedCategoryWithLiveChild.Id))
+			.Should().BeTrue("a trashed category with a live subcategory stays in the trash so the cascade cannot destroy it");
 
 		(await verify.Subcategories.IgnoreQueryFilters().AnyAsync(e => e.Id == deletedSubcategory.Id)).Should().BeFalse();
 		(await verify.Subcategories.IgnoreQueryFilters().AnyAsync(e => e.Id == activeSubcategory.Id)).Should().BeTrue();
-		// Active subcategory whose parent Category was soft-deleted must also
-		// be purged — the explicit delete prevents silent cascade destruction.
-		(await verify.Subcategories.IgnoreQueryFilters().AnyAsync(e => e.Id == orphanedActiveSubcategory.Id)).Should().BeFalse();
+		// An active subcategory under a trashed category is live and must survive the purge.
+		SubcategoryEntity? survivor = await verify.Subcategories.IgnoreQueryFilters().SingleOrDefaultAsync(e => e.Id == orphanedActiveSubcategory.Id);
+		survivor.Should().NotBeNull("purge never deletes a live row");
+		survivor!.DeletedAt.Should().BeNull();
 
 		(await verify.Receipts.IgnoreQueryFilters().AnyAsync(e => e.Id == deletedReceipt.Id)).Should().BeFalse();
 		(await verify.Receipts.IgnoreQueryFilters().AnyAsync(e => e.Id == activeReceipt.Id)).Should().BeTrue();

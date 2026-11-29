@@ -200,11 +200,21 @@ public class SubcategoriesController(IMediator mediator, SubcategoryMapper mappe
 
 	[HttpPost(RouteRestore)]
 	[EndpointSummary("Restore a soft-deleted subcategory")]
-	[EndpointDescription("Restores a previously soft-deleted subcategory by clearing its DeletedAt timestamp.")]
-	public async Task<Results<NoContent, NotFound>> RestoreSubcategory([FromRoute] Guid id, CancellationToken cancellationToken = default)
+	[EndpointDescription("Restores a previously soft-deleted subcategory by clearing its DeletedAt timestamp. Returns 409 Conflict while its parent category is in the trash (restore the category first), or when an active subcategory in the same category already has its name.")]
+	public async Task<Results<NoContent, NotFound, ConflictProblem>> RestoreSubcategory([FromRoute] Guid id, CancellationToken cancellationToken = default)
 	{
 		RestoreSubcategoryCommand command = new(id);
-		bool result = await mediator.Send(command, cancellationToken);
+		bool result;
+		try
+		{
+			result = await mediator.Send(command, cancellationToken);
+		}
+		catch (RestoreBlockedException ex)
+		{
+			// The parent's id rides as a ProblemDetails extension so a client can offer to restore it.
+			logger.LogWarning("Subcategory {Id} cannot be restored — {Detail}", id, ex.Message);
+			return ApiProblem.Conflict(ex);
+		}
 
 		if (!result)
 		{

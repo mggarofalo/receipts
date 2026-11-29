@@ -1,3 +1,4 @@
+using Application.Exceptions;
 using FluentAssertions;
 using Infrastructure.Entities.Core;
 using Infrastructure.Interfaces.Repositories;
@@ -257,6 +258,75 @@ public class RestoreTests
 			List<AdjustmentEntity> adjustments = await context.Adjustments.IgnoreQueryFilters().Where(a => a.ReceiptId == receipt.Id).ToListAsync();
 			adjustments.Should().HaveCount(2);
 			adjustments.Should().AllSatisfy(a => a.DeletedAt.Should().BeNull());
+		}
+
+		contextFactory.ResetDatabase();
+	}
+
+	[Fact]
+	public async Task RestoreAsync_SubcategoryUnderDeletedCategory_ThrowsRestoreBlocked_AndStaysDeleted()
+	{
+		// Arrange — the subcategory and its parent category are both in the trash.
+		IDbContextFactory<ApplicationDbContext> contextFactory = DbContextHelpers.CreateInMemoryContextFactory();
+		DateTimeOffset deletedAt = DateTimeOffset.UtcNow;
+		CategoryEntity category = new() { Id = Guid.NewGuid(), Name = "Groceries", IsActive = true, DeletedAt = deletedAt };
+		SubcategoryEntity subcategory = new() { Id = Guid.NewGuid(), Name = "Produce", CategoryId = category.Id, IsActive = true, DeletedAt = deletedAt };
+
+		using (ApplicationDbContext context = contextFactory.CreateDbContext())
+		{
+			context.Categories.Add(category);
+			context.Subcategories.Add(subcategory);
+			await context.SaveChangesAsync();
+		}
+
+		SubcategoryRepository repository = new(contextFactory);
+
+		// Act
+		Func<Task> act = () => repository.RestoreAsync(subcategory.Id, CancellationToken.None);
+
+		// Assert
+		RestoreBlockedException exception = (await act.Should().ThrowAsync<RestoreBlockedException>()).Which;
+		exception.Status.Should().Be(409);
+		exception.Message.Should().Be("Cannot restore — its category 'Groceries' is in the trash. Restore the category first.");
+		exception.Extensions.Should().ContainKey("categoryId").WhoseValue.Should().Be(category.Id);
+
+		using (ApplicationDbContext context = contextFactory.CreateDbContext())
+		{
+			SubcategoryEntity stillDeleted = await context.Subcategories.IgnoreQueryFilters().SingleAsync(s => s.Id == subcategory.Id);
+			stillDeleted.DeletedAt.Should().NotBeNull("a rejected restore must leave the subcategory in the trash");
+		}
+
+		contextFactory.ResetDatabase();
+	}
+
+	[Fact]
+	public async Task RestoreAsync_SubcategoryUnderLiveCategory_ClearsDeletedAt()
+	{
+		// Arrange — only the subcategory is in the trash.
+		IDbContextFactory<ApplicationDbContext> contextFactory = DbContextHelpers.CreateInMemoryContextFactory();
+		CategoryEntity category = new() { Id = Guid.NewGuid(), Name = "Groceries", IsActive = true };
+		SubcategoryEntity subcategory = new() { Id = Guid.NewGuid(), Name = "Produce", CategoryId = category.Id, IsActive = true, DeletedAt = DateTimeOffset.UtcNow };
+
+		using (ApplicationDbContext context = contextFactory.CreateDbContext())
+		{
+			context.Categories.Add(category);
+			context.Subcategories.Add(subcategory);
+			await context.SaveChangesAsync();
+		}
+
+		SubcategoryRepository repository = new(contextFactory);
+
+		// Act
+		bool result = await repository.RestoreAsync(subcategory.Id, CancellationToken.None);
+
+		// Assert
+		result.Should().BeTrue();
+
+		using (ApplicationDbContext context = contextFactory.CreateDbContext())
+		{
+			SubcategoryEntity? restored = await context.Subcategories.SingleOrDefaultAsync(s => s.Id == subcategory.Id);
+			restored.Should().NotBeNull("a restored subcategory under a live category is visible again");
+			restored!.DeletedAt.Should().BeNull();
 		}
 
 		contextFactory.ResetDatabase();
