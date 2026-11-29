@@ -183,15 +183,23 @@ internal static partial class PortableCatalogArchive
 		bool activeTarget = item.NormalizedDescriptionId is Guid targetId && state.ActiveTargets.Contains(targetId);
 		ValidateReview(evidence, new Assignment(id, item.NormalizationOrigin, item.NormalizationMappingId, item.NormalizationAssignmentId),
 			NormalizationCatalogPolicy.Hash(new(location, item.Description, item.ReceiptItemCode)), item.NormalizedDescriptionId, activeTarget, mapping);
-		item.NormalizationReviewState = evidence.State;
-		item.NormalizationReviewReason = evidence.Reason;
-		item.NormalizationExclusionReason = evidence.ExclusionReason;
-		item.NormalizationReviewDecisionId = evidence.State == NormalizationReviewState.NeedsReview ? null : evidence.DecisionId;
-		item.ReviewedTargetId = evidence.TargetId;
-		item.ReviewedSourceHash = evidence.State == NormalizationReviewState.NeedsReview ? null : evidence.SourceHash;
-		item.ReviewedBy = evidence.ReviewedBy;
-		item.ReviewedAt = evidence.ReviewedAt;
-		item.ReviewMappingRevision = evidence.State == NormalizationReviewState.NeedsReview ? null : evidence.MappingRevision;
+		if (evidence.State == NormalizationReviewState.NeedsReview)
+		{
+			// Archives written before every NeedsReview write cleared its evidence can still carry leftovers.
+			item.RequireReview(evidence.Reason);
+		}
+		else
+		{
+			item.NormalizationReviewState = evidence.State;
+			item.NormalizationReviewReason = evidence.Reason;
+			item.NormalizationExclusionReason = evidence.ExclusionReason;
+			item.NormalizationReviewDecisionId = evidence.DecisionId;
+			item.ReviewedTargetId = evidence.TargetId;
+			item.ReviewedSourceHash = evidence.SourceHash;
+			item.ReviewedBy = evidence.ReviewedBy;
+			item.ReviewedAt = evidence.ReviewedAt;
+			item.ReviewMappingRevision = evidence.MappingRevision;
+		}
 		context.RestoredReviewEvidence.Add(id);
 	}
 

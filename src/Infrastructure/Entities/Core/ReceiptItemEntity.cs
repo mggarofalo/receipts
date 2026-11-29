@@ -57,7 +57,7 @@ public class ReceiptItemEntity : ISoftDeletable, IOwnedBy<ReceiptEntity>
 	/// a later Verified or Excluded write records a complete new set. The assignment (target, origin,
 	/// mapping, assignment id) is not review evidence and stays as the caller left it.
 	/// </summary>
-	internal void RequireReview(string reason)
+	internal void RequireReview(string? reason)
 	{
 		NormalizationReviewState = NormalizationReviewState.NeedsReview;
 		NormalizationReviewReason = reason;
