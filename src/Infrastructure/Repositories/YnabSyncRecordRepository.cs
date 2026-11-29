@@ -7,14 +7,6 @@ namespace Infrastructure.Repositories;
 
 public class YnabSyncRecordRepository(IDbContextFactory<ApplicationDbContext> contextFactory) : IYnabSyncRecordRepository
 {
-	public async Task<YnabSyncRecordEntity> CreateAsync(YnabSyncRecordEntity entity, CancellationToken cancellationToken)
-	{
-		using ApplicationDbContext context = contextFactory.CreateDbContext();
-		context.YnabSyncRecords.Add(entity);
-		await context.SaveChangesAsync(cancellationToken);
-		return entity;
-	}
-
 	public async Task<YnabSyncRecordEntity?> GetByIdAsync(Guid id, CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
@@ -36,7 +28,7 @@ public class YnabSyncRecordRepository(IDbContextFactory<ApplicationDbContext> co
 				cancellationToken);
 	}
 
-	public async Task<PreparedYnabPushOperation> GetOrCreatePushOperationAsync(
+	public async Task<PreparedYnabPushOperation> GetOrCreateAsync(
 		YnabSyncRecordEntity proposed,
 		CancellationToken cancellationToken)
 	{
@@ -45,7 +37,7 @@ public class YnabSyncRecordRepository(IDbContextFactory<ApplicationDbContext> co
 			.AsNoTracking()
 			.FirstOrDefaultAsync(
 				e => e.LocalTransactionId == proposed.LocalTransactionId &&
-					e.SyncType == YnabSyncType.TransactionPush &&
+					e.SyncType == proposed.SyncType &&
 					e.YnabBudgetId == proposed.YnabBudgetId,
 				cancellationToken);
 		if (existing is not null)
@@ -68,7 +60,7 @@ public class YnabSyncRecordRepository(IDbContextFactory<ApplicationDbContext> co
 				.AsNoTracking()
 				.FirstOrDefaultAsync(
 					e => e.LocalTransactionId == proposed.LocalTransactionId &&
-						e.SyncType == YnabSyncType.TransactionPush &&
+						e.SyncType == proposed.SyncType &&
 						e.YnabBudgetId == proposed.YnabBudgetId,
 					cancellationToken);
 			if (existing is null)
@@ -194,17 +186,18 @@ public class YnabSyncRecordRepository(IDbContextFactory<ApplicationDbContext> co
 		CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
+		// A failed attempt never demotes a confirmed link: the attempt may have read the
+		// destination before a concurrent attempt added the link. The claim is released
+		// either way, so a refused demotion does not block the next attempt.
+		bool keepOutcome = status == YnabSyncStatus.Failed;
 		return await context.YnabSyncRecords
 			.Where(e => e.Id == id &&
 				e.SyncType == YnabSyncType.MemoUpdate &&
-				e.ClaimToken == claimToken &&
-				// A failed attempt never demotes a confirmed link. The attempt may have read
-				// the destination before a concurrent attempt added the link.
-				(status != YnabSyncStatus.Failed || e.SyncStatus != YnabSyncStatus.Synced))
+				e.ClaimToken == claimToken)
 			.ExecuteUpdateAsync(setters => setters
-				.SetProperty(e => e.SyncStatus, status)
+				.SetProperty(e => e.SyncStatus, e => keepOutcome && e.SyncStatus == YnabSyncStatus.Synced ? e.SyncStatus : status)
 				.SetProperty(e => e.YnabTransactionId, e => ynabTransactionId ?? e.YnabTransactionId)
-				.SetProperty(e => e.LastError, lastError)
+				.SetProperty(e => e.LastError, e => keepOutcome && e.SyncStatus == YnabSyncStatus.Synced ? e.LastError : lastError)
 				.SetProperty(e => e.SyncedAtUtc, e => status == YnabSyncStatus.Synced ? now : e.SyncedAtUtc)
 				.SetProperty(e => e.ClaimToken, (Guid?)null)
 				.SetProperty(e => e.ClaimedAtUtc, (DateTimeOffset?)null)

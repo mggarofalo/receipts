@@ -30,12 +30,47 @@ public class YnabSyncRecordServiceTests
 	public async Task CreateAsync_PublishesCreatedRecord()
 	{
 		Guid id = Guid.NewGuid();
-		_repositoryMock.Setup(r => r.CreateAsync(It.IsAny<YnabSyncRecordEntity>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync((YnabSyncRecordEntity row, CancellationToken _) => { row.Id = id; return row; });
+		_repositoryMock.Setup(r => r.GetOrCreateAsync(It.IsAny<YnabSyncRecordEntity>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync((YnabSyncRecordEntity row, CancellationToken _) =>
+			{
+				row.Id = id;
+				return new PreparedYnabPushOperation(row, true);
+			});
 
-		_ = await _service.CreateAsync(Guid.NewGuid(), "budget", YnabSyncType.TransactionPush, CancellationToken.None);
+		YnabSyncRecordDto created = await _service.CreateAsync(Guid.NewGuid(), "budget", YnabSyncType.MemoUpdate, CancellationToken.None);
 
+		created.Id.Should().Be(id);
+		_repositoryMock.Verify(r => r.GetOrCreateAsync(
+			It.Is<YnabSyncRecordEntity>(row => row.SyncType == YnabSyncType.MemoUpdate && row.YnabBudgetId == "budget"),
+			It.IsAny<CancellationToken>()), Times.Once);
 		VerifyPublished(CommittedChangeType.Created, id, Times.Once());
+	}
+
+	[Fact]
+	public async Task CreateAsync_ExistingWinner_ReturnsWinnerWithoutPublishing()
+	{
+		// Arrange
+		Guid transactionId = Guid.NewGuid();
+		YnabSyncRecordEntity winner = new()
+		{
+			Id = Guid.NewGuid(),
+			LocalTransactionId = transactionId,
+			YnabBudgetId = "budget",
+			YnabTransactionId = "remote-winner",
+			SyncType = YnabSyncType.MemoUpdate,
+			SyncStatus = YnabSyncStatus.Synced,
+		};
+		_repositoryMock.Setup(r => r.GetOrCreateAsync(It.IsAny<YnabSyncRecordEntity>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new PreparedYnabPushOperation(winner, false));
+
+		// Act
+		YnabSyncRecordDto result = await _service.CreateAsync(transactionId, "budget", YnabSyncType.MemoUpdate, CancellationToken.None);
+
+		// Assert
+		result.Id.Should().Be(winner.Id);
+		result.SyncStatus.Should().Be(YnabSyncStatus.Synced);
+		result.YnabTransactionId.Should().Be("remote-winner");
+		_publisherMock.Verify(p => p.PublishAsync(It.IsAny<CommittedEntityChange>()), Times.Never);
 	}
 
 	[Theory]
@@ -157,7 +192,7 @@ public class YnabSyncRecordServiceTests
 			SyncStatus = YnabSyncStatus.Failed,
 			AttemptCount = 3,
 		};
-		_repositoryMock.Setup(r => r.GetOrCreatePushOperationAsync(
+		_repositoryMock.Setup(r => r.GetOrCreateAsync(
 				It.IsAny<YnabSyncRecordEntity>(), It.IsAny<CancellationToken>()))
 			.ReturnsAsync(new PreparedYnabPushOperation(legacy, false));
 		_repositoryMock.Setup(r => r.MarkLegacyPushOperationUnknownAsync(
@@ -192,7 +227,7 @@ public class YnabSyncRecordServiceTests
 			SyncStatus = YnabSyncStatus.Unknown,
 			LastError = "This YNAB attempt predates immutable operation tracking and cannot be retried automatically. Review the destination transaction before resolving it.",
 		};
-		_repositoryMock.Setup(r => r.GetOrCreatePushOperationAsync(
+		_repositoryMock.Setup(r => r.GetOrCreateAsync(
 				It.IsAny<YnabSyncRecordEntity>(), It.IsAny<CancellationToken>()))
 			.ReturnsAsync(new PreparedYnabPushOperation(legacy, false));
 		YnabCreateTransactionRequest request = new(
@@ -292,7 +327,7 @@ public class YnabSyncRecordServiceTests
 			[new YnabSubTransaction(-12345, "category-a", "split memo")],
 			"YNAB:original:1");
 		YnabSyncRecordEntity? proposed = null;
-		_repositoryMock.Setup(r => r.GetOrCreatePushOperationAsync(
+		_repositoryMock.Setup(r => r.GetOrCreateAsync(
 				It.IsAny<YnabSyncRecordEntity>(), It.IsAny<CancellationToken>()))
 			.ReturnsAsync((YnabSyncRecordEntity row, CancellationToken _) =>
 			{
@@ -333,7 +368,7 @@ public class YnabSyncRecordServiceTests
 			ImportId = "YNAB:edited:1",
 		};
 		YnabSyncRecordEntity? persisted = null;
-		_repositoryMock.Setup(r => r.GetOrCreatePushOperationAsync(
+		_repositoryMock.Setup(r => r.GetOrCreateAsync(
 				It.IsAny<YnabSyncRecordEntity>(), It.IsAny<CancellationToken>()))
 			.ReturnsAsync((YnabSyncRecordEntity proposed, CancellationToken _) =>
 			{
@@ -368,7 +403,7 @@ public class YnabSyncRecordServiceTests
 				"saved-account", new DateOnly(2026, 9, 1), -1000, "saved memo", "Saved store",
 				"saved-category", false, ImportId: "YNAB:saved:1");
 		YnabSyncRecordEntity? saved = null;
-		_repositoryMock.Setup(r => r.GetOrCreatePushOperationAsync(
+		_repositoryMock.Setup(r => r.GetOrCreateAsync(
 						It.IsAny<YnabSyncRecordEntity>(), It.IsAny<CancellationToken>()))
 				.ReturnsAsync((YnabSyncRecordEntity proposed, CancellationToken _) =>
 				{

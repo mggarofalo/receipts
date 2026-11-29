@@ -22,8 +22,8 @@ public class YnabPushOperationConcurrencyTests(PostgresFixture fixture) : IClass
 		YnabSyncRecordEntity second = Operation(secondTransactionId, "shared-import", "payload-second", "hash-second");
 
 		Exception?[] errors = await Task.WhenAll(
-			Record.ExceptionAsync(() => Repository().GetOrCreatePushOperationAsync(first, CancellationToken.None)),
-			Record.ExceptionAsync(() => Repository().GetOrCreatePushOperationAsync(second, CancellationToken.None)));
+			Record.ExceptionAsync(() => Repository().GetOrCreateAsync(first, CancellationToken.None)),
+			Record.ExceptionAsync(() => Repository().GetOrCreateAsync(second, CancellationToken.None)));
 
 		errors.Count(error => error is null).Should().Be(1);
 		errors.OfType<DbUpdateException>().Should().ContainSingle();
@@ -39,7 +39,7 @@ public class YnabPushOperationConcurrencyTests(PostgresFixture fixture) : IClass
 	{
 		(Guid receiptId, Guid transactionId, Guid _) = await SeedReceiptWithTwoTransactionsAsync();
 		YnabSyncRecordRepository repository = Repository();
-		PreparedYnabPushOperation prepared = await repository.GetOrCreatePushOperationAsync(
+		PreparedYnabPushOperation prepared = await repository.GetOrCreateAsync(
 			Operation(transactionId, "reserved-after-delete", "payload", "hash"), CancellationToken.None);
 		await using (ApplicationDbContext delete = fixture.CreateDbContext())
 		{
@@ -64,8 +64,8 @@ public class YnabPushOperationConcurrencyTests(PostgresFixture fixture) : IClass
 		YnabSyncRecordEntity second = Operation(transactionId, "import-edited", "payload-edited", "hash-edited");
 
 		PreparedYnabPushOperation[] results = await Task.WhenAll(
-			firstRepository.GetOrCreatePushOperationAsync(first, CancellationToken.None),
-			secondRepository.GetOrCreatePushOperationAsync(second, CancellationToken.None));
+			firstRepository.GetOrCreateAsync(first, CancellationToken.None),
+			secondRepository.GetOrCreateAsync(second, CancellationToken.None));
 
 		results.Should().ContainSingle(result => result.Created);
 		results.Select(result => result.Record.Id).Distinct().Should().ContainSingle();
@@ -85,7 +85,7 @@ public class YnabPushOperationConcurrencyTests(PostgresFixture fixture) : IClass
 	{
 		Guid transactionId = await SeedTransactionAsync();
 		YnabSyncRecordRepository repository = Repository();
-		PreparedYnabPushOperation prepared = await repository.GetOrCreatePushOperationAsync(
+		PreparedYnabPushOperation prepared = await repository.GetOrCreateAsync(
 			Operation(transactionId, "import-1", "payload-1", "hash-1"), CancellationToken.None);
 		Guid firstToken = Guid.NewGuid();
 		Guid secondToken = Guid.NewGuid();
@@ -120,7 +120,7 @@ public class YnabPushOperationConcurrencyTests(PostgresFixture fixture) : IClass
 	{
 		Guid transactionId = await SeedTransactionAsync();
 		YnabSyncRecordRepository repository = Repository();
-		PreparedYnabPushOperation prepared = await repository.GetOrCreatePushOperationAsync(
+		PreparedYnabPushOperation prepared = await repository.GetOrCreateAsync(
 			Operation(transactionId, "import-rollback", "payload-rollback", "hash-rollback"),
 			CancellationToken.None);
 
@@ -148,7 +148,7 @@ public class YnabPushOperationConcurrencyTests(PostgresFixture fixture) : IClass
 	{
 		Guid transactionId = await SeedTransactionAsync();
 		YnabSyncRecordRepository repository = Repository();
-		PreparedYnabPushOperation prepared = await repository.GetOrCreatePushOperationAsync(
+		PreparedYnabPushOperation prepared = await repository.GetOrCreateAsync(
 			Operation(transactionId, "import-lease", "payload-lease", "hash-lease"),
 			CancellationToken.None);
 		DateTimeOffset firstAttempt = DateTimeOffset.UtcNow;
@@ -176,7 +176,7 @@ public class YnabPushOperationConcurrencyTests(PostgresFixture fixture) : IClass
 	{
 		Guid transactionId = await SeedTransactionAsync();
 		YnabSyncRecordRepository repository = Repository();
-		PreparedYnabPushOperation prepared = await repository.GetOrCreatePushOperationAsync(
+		PreparedYnabPushOperation prepared = await repository.GetOrCreateAsync(
 			Operation(transactionId, "import-unknown", "payload-unknown", "hash-unknown"), CancellationToken.None);
 		DateTimeOffset now = DateTimeOffset.UtcNow;
 		Guid firstToken = Guid.NewGuid();
@@ -203,7 +203,7 @@ public class YnabPushOperationConcurrencyTests(PostgresFixture fixture) : IClass
 	{
 		Guid transactionId = await SeedTransactionAsync();
 		YnabSyncRecordRepository repository = Repository();
-		PreparedYnabPushOperation prepared = await repository.GetOrCreatePushOperationAsync(
+		PreparedYnabPushOperation prepared = await repository.GetOrCreateAsync(
 			Operation(transactionId, "import-failed", "payload-failed", "hash-failed"), CancellationToken.None);
 		DateTimeOffset now = DateTimeOffset.UtcNow;
 		Guid firstToken = Guid.NewGuid();
@@ -333,7 +333,7 @@ public class YnabPushOperationConcurrencyTests(PostgresFixture fixture) : IClass
 	}
 
 	[Fact]
-	public async Task CompleteMemoUpdate_FailedAfterSynced_DoesNotDemoteConfirmedLink()
+	public async Task CompleteMemoUpdate_FailedAfterSynced_ReleasesClaimWithoutDemotingConfirmedLink()
 	{
 		Guid transactionId = await SeedTransactionAsync();
 		YnabSyncRecordEntity memo = await InsertAsync(Memo(transactionId));
@@ -349,22 +349,59 @@ public class YnabPushOperationConcurrencyTests(PostgresFixture fixture) : IClass
 		(await Repository().TryClaimMemoUpdateAsync(memo.Id, secondToken, now.AddSeconds(2), now.AddMinutes(-2), CancellationToken.None))
 			.Should().BeTrue();
 
-		bool demoted = await Repository().CompleteMemoUpdateAsync(
+		bool completed = await Repository().CompleteMemoUpdateAsync(
 			memo.Id, secondToken, YnabSyncStatus.Failed, null, "late failure", now.AddSeconds(3), CancellationToken.None);
 
-		demoted.Should().BeFalse();
+		completed.Should().BeTrue("a matching token always releases its claim");
 		YnabSyncRecordEntity stored = await ReadAsync(memo.Id);
 		stored.SyncStatus.Should().Be(YnabSyncStatus.Synced);
 		stored.LastError.Should().BeNull();
 		stored.YnabTransactionId.Should().Be("remote-1");
 		stored.SyncedAtUtc.Should().Be(syncedAt);
+		stored.ClaimToken.Should().BeNull();
+		stored.ClaimedAtUtc.Should().BeNull();
+		(await Repository().TryClaimMemoUpdateAsync(
+			memo.Id, Guid.NewGuid(), now.AddSeconds(4), now.AddMinutes(-2), CancellationToken.None))
+			.Should().BeTrue("the released claim must not leave a stuck lease");
+	}
+
+	[Fact]
+	public async Task GetOrCreate_ConcurrentSameMemoIdentity_BothReturnOneRow()
+	{
+		Guid transactionId = await SeedTransactionAsync();
+
+		PreparedYnabPushOperation[] results = await Task.WhenAll(
+			Repository().GetOrCreateAsync(Memo(transactionId), CancellationToken.None),
+			Repository().GetOrCreateAsync(Memo(transactionId), CancellationToken.None));
+
+		results.Should().ContainSingle(result => result.Created);
+		results.Select(result => result.Record.Id).Distinct().Should().ContainSingle();
+		results.Should().OnlyContain(result => result.Record.SyncType == YnabSyncType.MemoUpdate);
+		await using ApplicationDbContext read = fixture.CreateDbContext();
+		(await read.YnabSyncRecords.IgnoreQueryFilters().CountAsync(row =>
+			row.LocalTransactionId == transactionId && row.SyncType == YnabSyncType.MemoUpdate))
+			.Should().Be(1);
+	}
+
+	[Fact]
+	public async Task GetOrCreate_MemoAndPushForSameTransaction_AreSeparateRows()
+	{
+		Guid transactionId = await SeedTransactionAsync();
+		PreparedYnabPushOperation push = await Repository().GetOrCreateAsync(
+			Operation(transactionId, "import-separate", "payload", "hash"), CancellationToken.None);
+
+		PreparedYnabPushOperation memo = await Repository().GetOrCreateAsync(Memo(transactionId), CancellationToken.None);
+
+		memo.Created.Should().BeTrue();
+		memo.Record.Id.Should().NotBe(push.Record.Id);
+		memo.Record.SyncType.Should().Be(YnabSyncType.MemoUpdate);
 	}
 
 	[Fact]
 	public async Task TryClaimMemoUpdate_PushRow_IsRefused()
 	{
 		Guid transactionId = await SeedTransactionAsync();
-		PreparedYnabPushOperation push = await Repository().GetOrCreatePushOperationAsync(
+		PreparedYnabPushOperation push = await Repository().GetOrCreateAsync(
 			Operation(transactionId, "import-memo-guard", "payload", "hash"), CancellationToken.None);
 
 		bool claimed = await Repository().TryClaimMemoUpdateAsync(

@@ -31,12 +31,15 @@ public class YnabSyncRecordService(
 			UpdatedAt = now,
 		};
 
-		YnabSyncRecordEntity created = await repository.CreateAsync(entity, cancellationToken);
-		await committedChangePublisher.PublishAsync(new CommittedEntityChange(
-			CommittedEntityType.YnabSyncRecord,
-			CommittedChangeType.Created,
-			created.Id));
-		return ToDto(created);
+		// A concurrent caller may create the same record first; return that winner
+		// instead of failing on the unique (transaction, type, budget) index.
+		PreparedYnabPushOperation prepared = await repository.GetOrCreateAsync(entity, cancellationToken);
+		if (prepared.Created)
+		{
+			await PublishChangeAsync(prepared.Record.Id, CommittedChangeType.Created);
+		}
+
+		return ToDto(prepared.Record);
 	}
 
 	public async Task<YnabSyncRecordDto?> GetByTransactionTypeAndBudgetAsync(
@@ -109,7 +112,7 @@ public class YnabSyncRecordService(
 			UpdatedAt = now,
 		};
 
-		PreparedYnabPushOperation prepared = await repository.GetOrCreatePushOperationAsync(proposed, cancellationToken);
+		PreparedYnabPushOperation prepared = await repository.GetOrCreateAsync(proposed, cancellationToken);
 		if (prepared.Created)
 		{
 			await PublishChangeAsync(prepared.Record.Id, CommittedChangeType.Created);

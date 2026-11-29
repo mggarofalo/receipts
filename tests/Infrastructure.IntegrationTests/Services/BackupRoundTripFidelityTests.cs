@@ -287,6 +287,7 @@ public class BackupRoundTripFidelityTests(PostgresFixture server) : IClassFixtur
 				YnabBudgetId = legacyBudgetId,
 				SyncType = YnabSyncType.MemoUpdate,
 				SyncStatus = YnabSyncStatus.Synced,
+				SyncedAtUtc = ts,
 				CreatedAt = ts,
 				UpdatedAt = ts,
 			});
