@@ -40,6 +40,7 @@ public partial class ApplicationDbContext
 			item.NormalizationReviewDecisionId = item.NormalizationAssignmentId;
 			item.NormalizationReviewState = NormalizationReviewState.Verified;
 			item.NormalizationReviewReason = "purchase_review";
+			item.NormalizationExclusionReason = null;
 			item.NormalizationSourceHash = hash;
 			item.ReviewedSourceHash = hash;
 			item.ReviewedTargetId = item.NormalizedDescriptionId;
@@ -130,13 +131,7 @@ public partial class ApplicationDbContext
 			{
 				if (!RestoredReviewEvidence.Contains(item.Id))
 				{
-					item.NormalizationReviewState = NormalizationReviewState.NeedsReview;
-					item.NormalizationReviewReason = item.NormalizedDescriptionId.HasValue ? "legacy_unknown" : "unknown_source";
-					item.NormalizationReviewDecisionId = null;
-					item.ReviewedSourceHash = null;
-					item.ReviewMappingRevision = null;
-					item.ReviewedBy = null;
-					item.ReviewedAt = null;
+					item.RequireReview(item.NormalizedDescriptionId.HasValue ? "legacy_unknown" : "unknown_source");
 				}
 				continue;
 			}
@@ -195,8 +190,7 @@ public partial class ApplicationDbContext
 			if (intent is null && evidenceCurrent && (!unavailable || independentReview)) { continue; }
 			if (unavailable)
 			{
-				item.NormalizationReviewState = NormalizationReviewState.NeedsReview;
-				item.NormalizationReviewReason = "unavailable";
+				item.RequireReview("unavailable");
 				continue;
 			}
 			// Price/quantity/date writes do not manufacture verification from a legacy link or origin string.
@@ -267,17 +261,14 @@ public partial class ApplicationDbContext
 				}
 			}
 			ReceiptNormalizationDecision decision = ReceiptNormalizationPolicy.Decide(intent?.Kind, mappingValid, mapping?.Exclude == true);
+			if (decision.State == NormalizationReviewState.NeedsReview)
+			{
+				item.RequireReview(item.NormalizedDescriptionId.HasValue && !sourceChanged && intent is null ? "legacy_unknown" : decision.Reason);
+				continue;
+			}
 			item.NormalizationReviewState = decision.State;
 			item.NormalizationReviewReason = decision.Reason;
 			item.NormalizationExclusionReason = decision.State == NormalizationReviewState.Excluded ? intent?.Reason ?? mapping?.ExclusionReason ?? "Approved source exclusion" : null;
-			if (decision.State == NormalizationReviewState.NeedsReview)
-			{
-				if (item.NormalizedDescriptionId.HasValue && !sourceChanged) { item.NormalizationReviewReason = intent is null ? "legacy_unknown" : decision.Reason; }
-				item.NormalizationReviewDecisionId = null;
-				item.ReviewMappingRevision = null;
-				item.ReviewedSourceHash = null;
-				continue;
-			}
 			bool explicitChoice = intent?.Kind is ReceiptNormalizationIntentKind.ConfirmExisting or ReceiptNormalizationIntentKind.ConfirmNew or ReceiptNormalizationIntentKind.Exclude;
 			item.NormalizedDescriptionId = explicitChoice ? targetId : mapping!.TargetId;
 			item.NormalizationOrigin = explicitChoice ? decision.State == NormalizationReviewState.Excluded ? "purchase_excluded" : "reviewed" : mapping!.Exclude ? "excluded" : "mapped";

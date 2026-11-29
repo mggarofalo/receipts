@@ -116,15 +116,7 @@ internal static partial class PortableCatalogArchive
 				// Install the archive's final legacy identity with the relink and proof invalidation.
 				item.NormalizationAssignmentId = archiveAssignments.TryGetValue(item.Id, out Guid assignmentId)
 					? assignmentId : Guid.NewGuid();
-				item.NormalizationReviewState = Domain.NormalizedDescriptions.NormalizationReviewState.NeedsReview;
-				item.NormalizationReviewReason = "legacy_unknown";
-				item.NormalizationExclusionReason = null;
-				item.NormalizationReviewDecisionId = null;
-				item.ReviewedTargetId = null;
-				item.ReviewedSourceHash = null;
-				item.ReviewedBy = null;
-				item.ReviewedAt = null;
-				item.ReviewMappingRevision = null;
+				item.RequireReview("legacy_unknown");
 			}
 			foreach (ItemTemplateEntity template in await context.ItemTemplates.IgnoreQueryFilters()
 				.Where(item => item.NormalizedDescriptionId == record.RetiredId).ToListAsync(ct))
