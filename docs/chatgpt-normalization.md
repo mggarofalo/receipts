@@ -271,6 +271,11 @@ conflict means finish or discard earlier runs before starting another request.
 removes unaccepted proposal payloads and releases their reservations, retaining a
 minimal request/idempotency record and applied provenance. An expired request needs
 a fresh selection and request ID; it is never automatically retried.
+A running run is never expired, because its worker still owns it; it becomes
+eligible once it finishes or its lease is recovered as unknown. Queued, ready,
+unknown, failed and cancelled runs expire, so a request that waited past the
+retention period, for example while the integration was disabled, is expired
+rather than sent to the provider.
 
 Expiry also removes discarded proposals from partially accepted runs; accepted
 proposal provenance remains. These are local admission/retention controls, not a
