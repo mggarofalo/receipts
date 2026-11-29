@@ -17,6 +17,7 @@ import { usePermission } from "@/hooks/usePermission";
 import { useAuth } from "@/hooks/useAuth";
 import { queryKeys } from "@/lib/query-invalidation";
 import { extractErrorMessage } from "@/lib/problem-details";
+import { suggestionsAvailable } from "@/lib/category-assistance-status";
 import { categoryPaths, type CategoryChoice } from "@/lib/category-paths";
 import { CategoryPathPicker } from "@/components/categories/CategoryPathPicker";
 import { assistanceSuggestions } from "@/lib/assistance-candidates";
@@ -127,10 +128,7 @@ export function ClassificationWorkspace() {
     );
   }
   const status = useCategoryAssistanceStatus();
-  const available =
-    status.data?.capability === "ready" &&
-    status.data.suggestionsAvailable === true &&
-    status.data.consentEnabled === true;
+  const available = suggestionsAvailable(status);
   const suggestions = useCategoryAssistanceSuggestions({
     userId,
     review,
