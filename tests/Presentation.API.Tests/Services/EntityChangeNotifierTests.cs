@@ -644,4 +644,101 @@ public class EntityChangeNotifierTests : IDisposable
 			Times.Once);
 		_clientMock.Verify(c => c.EntityChanged(It.IsAny<EntityChangeNotification>()), Times.Exactly(2));
 	}
+
+	// RECEIPTS-1181: flushes are serialized. Each one queries the identity store for its audience.
+
+	// The first audience lookup blocks until released; later ones answer at once.
+	private static (Mock<IEntityHubAudience> Audience, TaskCompletionSource<IReadOnlyList<string>> FirstLookup, Func<int> Lookups) CreateBlockingAudience()
+	{
+		TaskCompletionSource<IReadOnlyList<string>> firstLookup = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		int lookups = 0;
+		Mock<IEntityHubAudience> audienceMock = new();
+		audienceMock
+			.Setup(a => a.AuthorizedConnectionIdsAsync(It.IsAny<CancellationToken>()))
+			.Returns(() => Interlocked.Increment(ref lookups) == 1 ? firstLookup.Task : Task.FromResult(AuthorizedIds));
+		return (audienceMock, firstLookup, () => Volatile.Read(ref lookups));
+	}
+
+	private static (Mock<IHubContext<EntityHub, IEntityHubClient>> HubContext, List<string> Delivered) CreateOrderRecordingHub()
+	{
+		List<string> delivered = [];
+		Mock<IEntityHubClient> clientMock = new();
+		clientMock
+			.Setup(c => c.EntityChanged(It.IsAny<EntityChangeNotification>()))
+			.Returns((EntityChangeNotification n) =>
+			{
+				lock (delivered)
+				{
+					delivered.Add($"{n.EntityType}:{n.ChangeType}");
+				}
+
+				return Task.CompletedTask;
+			});
+		return (CreateHubContext(clientMock.Object), delivered);
+	}
+
+	[Fact]
+	public async Task TimerFlushAsync_WhileAFlushIsRunning_SkipsWithoutConsultingTheAudience()
+	{
+		// Arrange
+		var (audienceMock, firstLookup, lookups) = CreateBlockingAudience();
+		var (hubContext, delivered) = CreateOrderRecordingHub();
+		using EntityChangeNotifier notifier = new(hubContext.Object, audienceMock.Object, _httpContextAccessorMock.Object, TimeSpan.FromHours(1));
+		await notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
+		Task running = notifier.TimerFlushAsync();
+		lookups().Should().Be(1);
+
+		// Act — a change arrives and the next tick fires while the first flush is still waiting on the store.
+		await notifier.NotifyDeleted(CommittedEntityType.Category, Guid.NewGuid());
+		Task overlapping = notifier.TimerFlushAsync();
+
+		// Assert — the overlapping tick returned at once and did not repeat the lookup.
+		overlapping.IsCompleted.Should().BeTrue();
+		await overlapping;
+		lookups().Should().Be(1);
+		running.IsCompleted.Should().BeFalse();
+
+		// Act — the store answers.
+		firstLookup.SetResult(AuthorizedIds);
+		await running;
+
+		// Assert — the first flush sent only what it had dequeued; the audience was asked once.
+		lookups().Should().Be(1);
+		delivered.Should().Equal("receipt:created");
+
+		// Act — the next tick.
+		await notifier.TimerFlushAsync();
+
+		// Assert — the change enqueued during the overlap goes out now.
+		lookups().Should().Be(2);
+		delivered.Should().Equal("receipt:created", "category:deleted");
+	}
+
+	[Fact]
+	public async Task FlushAsync_WhileAFlushIsRunning_WaitsForItAndDeliversInOrder()
+	{
+		// Arrange
+		var (audienceMock, firstLookup, lookups) = CreateBlockingAudience();
+		var (hubContext, delivered) = CreateOrderRecordingHub();
+		using EntityChangeNotifier notifier = new(hubContext.Object, audienceMock.Object, _httpContextAccessorMock.Object, TimeSpan.FromHours(1));
+		await notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
+		Task running = notifier.TimerFlushAsync();
+
+		// Act — an explicit flush (Dispose's drain) is requested while the timer flush is blocked.
+		await notifier.NotifyDeleted(CommittedEntityType.Category, Guid.NewGuid());
+		Task waiting = notifier.FlushAsync();
+
+		// Assert — it does not skip, and does not start a second lookup while the first is running.
+		waiting.IsCompleted.Should().BeFalse();
+		lookups().Should().Be(1);
+
+		// Act
+		firstLookup.SetResult(AuthorizedIds);
+		await running;
+		await waiting;
+
+		// Assert — the waiting flush ran after the first one, so delivery stays in enqueue order.
+		lookups().Should().Be(2);
+		delivered.Should().Equal("receipt:created", "category:deleted");
+	}
 }

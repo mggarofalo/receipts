@@ -23,6 +23,7 @@ public class UsersController(
 	IApiKeyService apiKeyService,
 	ILogger<UsersController> logger,
 	IRoleManagementService roleManagementService,
+	ILiveConnectionRevoker liveConnections,
 	TimeProvider timeProvider) : ControllerBase
 {
 	[HttpGet]
@@ -190,6 +191,7 @@ public class UsersController(
 		// revalidation immediately (explicit and independent of Identity's internal stamp rotation on
 		// password change, RECEIPTS-800).
 		await userManager.UpdateSecurityStampAsync(user);
+		liveConnections.RevokeUser(user.Id);
 
 		// Force-resetting a password invalidates the old credential; revoke API keys too so
 		// they cannot be used to bypass the reset (defense in depth, RECEIPTS-757).

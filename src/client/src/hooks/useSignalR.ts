@@ -106,19 +106,37 @@ export function useSignalR(enabled: boolean) {
     let retryDelay = 1_000;
     let starting = false;
     // The server closes a hub connection whose session it revoked, and refuses the old
-    // token on reconnect even before it expires. Remember the refused token so the next
-    // attempt refreshes instead of retrying it until it expires.
+    // token on reconnect even before it expires. A dropped connection or a negotiate 401
+    // marks the token suspect so the next attempt, including SignalR's own first automatic
+    // reconnect, refreshes it instead of retrying it until it expires. Each suspect token
+    // gets one refresh: a failed refresh (a disabled account, or offline) falls back to the
+    // stored token, so a dead session does not POST /refresh on every retry.
     let lastToken: string | null = null;
     let rejectedToken: string | null = null;
+    let refreshFailedFor: string | null = null;
+    const markSuspect = () => {
+      rejectedToken = lastToken;
+    };
     const isCurrent = () => active && getSessionVersion() === sessionVersion;
     const connection = new signalR.HubConnectionBuilder()
       .withUrl(apiUrl("/hubs/entities"), {
         accessTokenFactory: async () => {
-          const token = await getConnectionAccessToken(
-            sessionVersion,
-            lifetime.signal,
-            rejectedToken,
-          );
+          const suspect =
+            rejectedToken !== null && rejectedToken !== refreshFailedFor
+              ? rejectedToken
+              : null;
+          lastToken = null;
+          let token: string;
+          try {
+            token = await getConnectionAccessToken(
+              sessionVersion,
+              lifetime.signal,
+              suspect,
+            );
+          } catch (error: unknown) {
+            if (suspect !== null) refreshFailedFor = suspect;
+            throw error;
+          }
           lastToken = token;
           return token;
         },
@@ -142,7 +160,9 @@ export function useSignalR(enabled: boolean) {
         return;
       cancelRetry();
       retryDelay = 1_000;
+      // The token just connected, so the next drop gets its one refresh again.
       rejectedToken = null;
+      refreshFailedFor = null;
       setConnectionId(connection.connectionId ?? null);
       setConnectionState("connected");
       // Publish the ID before catch-up reads attach their origin headers.
@@ -186,7 +206,7 @@ export function useSignalR(enabled: boolean) {
         connected();
       } catch (error: unknown) {
         if (!isCurrent()) return;
-        if (isUnauthorizedConnectionError(error)) rejectedToken = lastToken;
+        if (isUnauthorizedConnectionError(error)) markSuspect();
         if (import.meta.env.DEV)
           console.debug("[SignalR] Connection error:", error);
         if (connection.state === signalR.HubConnectionState.Disconnected) {
@@ -221,13 +241,15 @@ export function useSignalR(enabled: boolean) {
 
     connection.onreconnecting(() => {
       if (!isCurrent()) return;
+      markSuspect();
       cancelRetry();
       setConnectionId(null);
       setConnectionState("reconnecting");
     });
     connection.onreconnected(connected);
-    connection.onclose(() => {
+    connection.onclose((error) => {
       if (!isCurrent()) return;
+      if (error) markSuspect();
       setConnectionState("disconnected");
       setConnectionId(null);
       scheduleRetry();

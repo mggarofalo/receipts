@@ -23,6 +23,7 @@ public class AuthController(
 	ITokenService tokenService,
 	IUserService userService,
 	IAuthAuditService authAuditService,
+	ILiveConnectionRevoker liveConnections,
 	ILogger<AuthController> logger,
 	TimeProvider timeProvider) : ControllerBase
 {
@@ -236,6 +237,10 @@ public class AuthController(
 				Error_description = string.Join("; ", result.Errors.Select(e => e.Description)),
 			}, statusCode: StatusCodes.Status400BadRequest);
 		}
+
+		// The stamp rotated with the password, so every open WebSocket carries a stale one. Close them
+		// now; this client reconnects with the token below.
+		liveConnections.RevokeUser(user.Id);
 
 		user.MustResetPassword = false;
 

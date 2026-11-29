@@ -11,7 +11,8 @@ namespace Infrastructure.Services;
 
 public sealed class RoleManagementService(
 	ApplicationDbContext context,
-	UserManager<ApplicationUser> userManager) : IRoleManagementService
+	UserManager<ApplicationUser> userManager,
+	ILiveConnectionRevoker liveConnections) : IRoleManagementService
 {
 	public Task<RoleChangeResult> ChangeAsync(
 		string userId,
@@ -174,7 +175,8 @@ public sealed class RoleManagementService(
 					return FromIdentity(addition);
 				}
 			}
-			if (removed.Length > 0 || added.Length > 0 || endsCredentials)
+			bool rotatesStamp = removed.Length > 0 || added.Length > 0 || endsCredentials;
+			if (rotatesStamp)
 			{
 				// Old JWTs carry the old roles, or predate a disable or re-enable: fail them per request.
 				IdentityResult stamp = await userManager.UpdateSecurityStampAsync(user);
@@ -195,6 +197,12 @@ public sealed class RoleManagementService(
 
 			await transaction.CommitAsync(cancellationToken);
 			committed = true;
+			if (rotatesStamp)
+			{
+				// Open WebSockets authenticated under the old stamp; close them now rather than at
+				// their next broadcast or token expiry.
+				liveConnections.RevokeUser(userId);
+			}
 			return disablesAccount ? RoleChangeResult.SuccessDisabledAccount
 				: enablesAccount ? RoleChangeResult.SuccessEnabledAccount
 				: RoleChangeResult.Success;

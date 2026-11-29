@@ -36,6 +36,7 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 {
 	private WebApplication _app = null!;
 	private readonly StoreFailure _failure = new();
+	private RecordingLiveConnectionRevoker _liveConnections = null!;
 	private static readonly IConfiguration Configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
 	{
 		["Jwt:Key"] = "role-tests-signing-key-at-least-32-characters!!",
@@ -63,6 +64,8 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 		builder.Services.AddScoped<IApiKeyService, ApiKeyService>();
 		builder.Services.AddSingleton<ITokenService>(new TokenService(Configuration, TimeProvider.System));
 		builder.Services.AddSingleton(Mock.Of<IAuthAuditService>());
+		_liveConnections = new RecordingLiveConnectionRevoker(fixture);
+		builder.Services.AddSingleton<ILiveConnectionRevoker>(_liveConnections);
 		builder.Services.AddAuthServices(Configuration);
 		builder.Services.AddControllers().AddApplicationPart(typeof(UsersController).Assembly);
 		_app = builder.Build();
@@ -820,6 +823,132 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 		await AssertUnchangedAsync(target, [AppRoles.User]);
 	}
 
+	// RECEIPTS-1181: a committed change that rotates the stamp also closes the user's open hub sockets.
+
+	[Fact]
+	public async Task Deactivate_ClosesTheUsersLiveConnectionsOnce_AfterTheNewStampCommitted()
+	{
+		ApplicationUser target = await CreateUserAsync(AppRoles.User);
+
+		RoleChangeResult result = await DeactivateAsync(target.Id, "other");
+
+		result.Should().Be(RoleChangeResult.SuccessDisabledAccount);
+		RevokedUser revoked = _liveConnections.Revoked.Should().ContainSingle().Subject;
+		revoked.UserId.Should().Be(target.Id);
+		revoked.CommittedStamp.Should().NotBe(target.SecurityStamp, "the revoke runs after the rotated stamp is committed");
+	}
+
+	[Fact]
+	public async Task DisableThroughUpdate_ClosesTheUsersLiveConnectionsOnce()
+	{
+		ApplicationUser target = await CreateUserAsync(AppRoles.User);
+
+		RoleChangeResult result = await ChangeAsync(target.Id, "other", RoleChangeMode.Replace, [AppRoles.User],
+			new UserProfileUpdate(target.Email!, target.FirstName, target.LastName, true));
+
+		result.Should().Be(RoleChangeResult.SuccessDisabledAccount);
+		_liveConnections.Revoked.Select(r => r.UserId).Should().Equal(target.Id);
+	}
+
+	[Fact]
+	public async Task Enable_ClosesTheUsersLiveConnectionsOnce()
+	{
+		ApplicationUser target = await CreateUserAsync(AppRoles.User);
+		(await DeactivateAsync(target.Id, "other")).Should().Be(RoleChangeResult.SuccessDisabledAccount);
+		_liveConnections.Clear();
+
+		RoleChangeResult result = await ChangeAsync(target.Id, "other", RoleChangeMode.Replace, [AppRoles.User],
+			new UserProfileUpdate(target.Email!, target.FirstName, target.LastName, false));
+
+		result.Should().Be(RoleChangeResult.SuccessEnabledAccount);
+		_liveConnections.Revoked.Select(r => r.UserId).Should().Equal(target.Id);
+	}
+
+	[Theory]
+	[InlineData(RoleChangeMode.Add, AppRoles.Admin)]
+	[InlineData(RoleChangeMode.Remove, AppRoles.User)]
+	[InlineData(RoleChangeMode.Replace, AppRoles.Admin)]
+	public async Task RoleChange_ClosesTheUsersLiveConnectionsOnce(RoleChangeMode mode, string role)
+	{
+		ApplicationUser target = await CreateUserAsync(AppRoles.User);
+		UserProfileUpdate? profile = mode == RoleChangeMode.Replace ? new(target.Email!, target.FirstName, target.LastName, false) : null;
+
+		RoleChangeResult result = await ChangeAsync(target.Id, "other", mode, [role], profile);
+
+		result.Should().Be(RoleChangeResult.Success);
+		RevokedUser revoked = _liveConnections.Revoked.Should().ContainSingle().Subject;
+		revoked.UserId.Should().Be(target.Id);
+		revoked.CommittedStamp.Should().NotBe(target.SecurityStamp);
+	}
+
+	[Fact]
+	public async Task ProfileOnlyChange_LeavesLiveConnectionsOpen()
+	{
+		ApplicationUser target = await CreateUserAsync(AppRoles.User);
+
+		RoleChangeResult result = await ChangeAsync(target.Id, "other", RoleChangeMode.Replace, [AppRoles.User],
+			new UserProfileUpdate(target.Email!, "Edited", "Profile", false));
+
+		result.Should().Be(RoleChangeResult.Success);
+		_liveConnections.Revoked.Should().BeEmpty();
+	}
+
+	[Fact]
+	public async Task RepeatDisable_LeavesLiveConnectionsAlone()
+	{
+		ApplicationUser target = await CreateUserAsync(AppRoles.User);
+		(await DeactivateAsync(target.Id, "other")).Should().Be(RoleChangeResult.SuccessDisabledAccount);
+		_liveConnections.Clear();
+
+		RoleChangeResult result = await DeactivateAsync(target.Id, "other");
+
+		result.Should().Be(RoleChangeResult.Success);
+		_liveConnections.Revoked.Should().BeEmpty();
+	}
+
+	[Fact]
+	public async Task FailedChange_LeavesLiveConnectionsOpen()
+	{
+		ApplicationUser target = await CreateUserAsync(AppRoles.Admin);
+		await CreateUserAsync(AppRoles.Admin);
+		_failure.Arm(target.Id, 4); // The stamp write fails after both role writes.
+
+		RoleChangeResult result = await ChangeAsync(target.Id, "other", RoleChangeMode.Replace, [AppRoles.User],
+			new UserProfileUpdate(target.Email!, target.FirstName, target.LastName, true));
+
+		result.Status.Should().Be(RoleChangeStatus.Invalid);
+		_liveConnections.Revoked.Should().BeEmpty();
+		await AssertUnchangedAsync(target, [AppRoles.Admin]);
+	}
+
+	[Fact]
+	public async Task RejectedChange_LeavesLiveConnectionsOpen()
+	{
+		ApplicationUser target = await CreateUserAsync(AppRoles.Admin);
+
+		RoleChangeResult result = await ChangeAsync(target.Id, target.Id, RoleChangeMode.Remove, [AppRoles.Admin]);
+
+		result.Status.Should().Be(RoleChangeStatus.Invalid);
+		_liveConnections.Revoked.Should().BeEmpty();
+	}
+
+	[Fact]
+	public async Task ConflictingChange_LeavesLiveConnectionsOpen()
+	{
+		ApplicationUser target = await CreateUserAsync(AppRoles.User);
+		_failure.BeforeUpdate = async () =>
+		{
+			await using ApplicationDbContext otherContext = fixture.CreateDbContext();
+			await otherContext.Users.Where(u => u.Id == target.Id).ExecuteUpdateAsync(update => update
+				.SetProperty(u => u.ConcurrencyStamp, Guid.NewGuid().ToString()));
+		};
+
+		RoleChangeResult result = await ChangeAsync(target.Id, "other", RoleChangeMode.Add, [AppRoles.Admin]);
+
+		result.Status.Should().Be(RoleChangeStatus.Conflict);
+		_liveConnections.Revoked.Should().BeEmpty();
+	}
+
 	private async Task<ApplicationUser> CreateUserAsync(params string[] roles)
 	{
 		await using AsyncServiceScope scope = _app.Services.CreateAsyncScope();
@@ -960,6 +1089,43 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 		stored.RefreshToken.Should().Be(original.RefreshToken);
 		stored.RefreshTokenExpiresAt.Should().Be(original.RefreshTokenExpiresAt);
 		(await manager.GetRolesAsync(stored)).Should().BeEquivalentTo(roles);
+	}
+
+	private sealed record RevokedUser(string UserId, string? CommittedStamp);
+
+	/// <summary>Records each revoke with the stamp another connection sees at that moment.</summary>
+	private sealed class RecordingLiveConnectionRevoker(PostgresFixture database) : ILiveConnectionRevoker
+	{
+		private readonly List<RevokedUser> _revoked = [];
+
+		public IReadOnlyList<RevokedUser> Revoked
+		{
+			get
+			{
+				lock (_revoked)
+				{
+					return [.. _revoked];
+				}
+			}
+		}
+
+		public void RevokeUser(string userId)
+		{
+			using ApplicationDbContext context = database.CreateDbContext();
+			string? committedStamp = context.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => u.SecurityStamp).SingleOrDefault();
+			lock (_revoked)
+			{
+				_revoked.Add(new RevokedUser(userId, committedStamp));
+			}
+		}
+
+		public void Clear()
+		{
+			lock (_revoked)
+			{
+				_revoked.Clear();
+			}
+		}
 	}
 
 	private sealed class ContextFactory(PostgresFixture database) : IDbContextFactory<ApplicationDbContext>

@@ -16,6 +16,10 @@ public sealed class EntityChangeNotifier : IEntityChangeNotifier, IDisposable
 	private readonly ConcurrentDictionary<(string EntityType, string ChangeType, string? UserId, string? AuthMethod, string? ConnectionId, bool SuppressToast), NotificationBucket> _pending = new();
 	private readonly Timer _flushTimer;
 	private readonly TimeSpan _flushInterval;
+	// One flush at a time. Each one revalidates the audience against the database, so a slow lookup
+	// must not let the next tick start a second flush that repeats the query and races the first
+	// one's sends out of order (RECEIPTS-1181).
+	private readonly SemaphoreSlim _flushGate = new(1, 1);
 	private int _disposed;
 
 	public EntityChangeNotifier(IHubContext<EntityHub, IEntityHubClient> hubContext, IEntityHubAudience audience, IHttpContextAccessor httpContextAccessor, ILogger<EntityChangeNotifier> logger)
@@ -109,11 +113,18 @@ public sealed class EntityChangeNotifier : IEntityChangeNotifier, IDisposable
 		return new NotificationOrigin(userId, authMethod, connectionId);
 	}
 
-	private async Task TimerFlushAsync()
+	internal async Task TimerFlushAsync()
 	{
+		// A tick that finds a flush still running skips; the running flush or the next tick picks up
+		// whatever was enqueued meanwhile.
+		if (!await _flushGate.WaitAsync(0))
+		{
+			return;
+		}
+
 		try
 		{
-			await FlushAsync();
+			await FlushCoreAsync();
 		}
 		catch (Exception ex)
 		{
@@ -122,9 +133,27 @@ public sealed class EntityChangeNotifier : IEntityChangeNotifier, IDisposable
 			// exception. The timer keeps firing on its interval regardless.
 			_logger.LogError(ex, "Unexpected error in entity-change notifier flush timer.");
 		}
+		finally
+		{
+			_flushGate.Release();
+		}
 	}
 
+	/// <summary>Flushes now, after any flush already running.</summary>
 	internal async Task FlushAsync()
+	{
+		await _flushGate.WaitAsync();
+		try
+		{
+			await FlushCoreAsync();
+		}
+		finally
+		{
+			_flushGate.Release();
+		}
+	}
+
+	private async Task FlushCoreAsync()
 	{
 		// Snapshot and remove all pending buckets atomically per key.
 		List<(string EntityType, string ChangeType, string? UserId, string? AuthMethod, string? ConnectionId, bool SuppressToast, int Count)> toSend = [];

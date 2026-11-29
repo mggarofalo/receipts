@@ -2,6 +2,7 @@ using Common;
 using Infrastructure.Entities;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 namespace API.Authentication;
 
@@ -35,7 +36,7 @@ public static class JwtSecurityStampValidator
 	}
 
 	/// <summary>
-	/// Revalidates several (user id, stamp) pairs in one DI scope, each distinct pair once. Used by
+	/// Revalidates several (user id, stamp) pairs with one user query, each distinct pair once. Used by
 	/// long-lived connections that authenticated once and never pass through the HTTP pipeline again
 	/// (RECEIPTS-1181).
 	/// </summary>
@@ -51,12 +52,23 @@ public static class JwtSecurityStampValidator
 			return verdicts;
 		}
 
+		string[] userIds = [.. distinct
+			.Where(identity => !string.IsNullOrEmpty(identity.UserId) && !string.IsNullOrEmpty(identity.Stamp))
+			.Select(identity => identity.UserId!)
+			.Distinct(StringComparer.Ordinal)];
+
 		await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
 		UserManager<ApplicationUser> userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+		Dictionary<string, ApplicationUser> users = userIds.Length == 0
+			? []
+			: await userManager.Users
+				.Where(user => userIds.Contains(user.Id))
+				.ToDictionaryAsync(user => user.Id, StringComparer.Ordinal, cancellationToken);
+
 		foreach ((string? UserId, string? Stamp) identity in distinct)
 		{
-			cancellationToken.ThrowIfCancellationRequested();
-			verdicts[identity] = await EvaluateAsync(userManager, identity.UserId, identity.Stamp);
+			ApplicationUser? user = identity.UserId is not null ? users.GetValueOrDefault(identity.UserId) : null;
+			verdicts[identity] = await EvaluateUserAsync(userManager, identity.UserId, identity.Stamp, () => Task.FromResult(user));
 		}
 
 		return verdicts;
@@ -66,10 +78,21 @@ public static class JwtSecurityStampValidator
 	/// Core comparison, split out from the event handler so it can be unit-tested with a mocked
 	/// <see cref="UserManager{TUser}"/> without constructing a full HTTP pipeline / token context.
 	/// </summary>
-	public static async Task<SecurityStampRevalidationResult> EvaluateAsync(
+	public static Task<SecurityStampRevalidationResult> EvaluateAsync(
 		UserManager<ApplicationUser> userManager,
 		string? userId,
-		string? tokenStamp)
+		string? tokenStamp) =>
+		EvaluateUserAsync(userManager, userId, tokenStamp, () => userManager.FindByIdAsync(userId!));
+
+	/// <summary>
+	/// The one rule both paths apply. <paramref name="loadUser"/> runs only after the claims pass, so
+	/// a token without a subject or stamp never costs a lookup.
+	/// </summary>
+	private static async Task<SecurityStampRevalidationResult> EvaluateUserAsync(
+		UserManager<ApplicationUser> userManager,
+		string? userId,
+		string? tokenStamp,
+		Func<Task<ApplicationUser?>> loadUser)
 	{
 		if (string.IsNullOrEmpty(userId))
 		{
@@ -83,7 +106,7 @@ public static class JwtSecurityStampValidator
 			return SecurityStampRevalidationResult.Invalid("Token is missing the security_stamp claim.");
 		}
 
-		ApplicationUser? user = await userManager.FindByIdAsync(userId);
+		ApplicationUser? user = await loadUser();
 		if (user is null)
 		{
 			return SecurityStampRevalidationResult.Invalid("Token subject no longer exists.");
