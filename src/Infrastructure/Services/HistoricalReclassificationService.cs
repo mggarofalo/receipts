@@ -19,6 +19,12 @@ internal sealed record HistoricalWrite(HistoricalOperationItemEntity Row, Receip
 internal delegate Task<IReadOnlyDictionary<Guid, Guid>> HistoricalChunkWriter(ApplicationDbContext db, string actor,
 	IReadOnlyList<HistoricalWrite> writes, bool reverting, CancellationToken ct);
 
+/// <summary>
+/// Runs inside the chunk transaction once an undo has put its last purchase back, so whatever the caller records
+/// about the finished undo commits together with the <see cref="HistoricalOperationState.Undone"/> state.
+/// </summary>
+internal delegate Task HistoricalUndoneHook(ApplicationDbContext db, CancellationToken ct);
+
 public sealed class HistoricalReclassificationService(IDbContextFactory<ApplicationDbContext> factory,
 		TimeProvider clock, IOptions<ClassificationOptions> options) : IHistoricalOperationService
 {
@@ -284,8 +290,8 @@ public sealed class HistoricalReclassificationService(IDbContextFactory<Applicat
 		CancelAsync(actor, id, HistoricalOperationKind.ManualV1, ct);
 
 	internal Task<HistoricalProgress> RunRestructureChunkAsync(string actor, Guid id, HistoricalUndoCommand? undo, int limit,
-		HistoricalChunkWriter writer, CancellationToken ct = default) =>
-		RunChunkAsync(actor, id, undo, limit, ct, HistoricalOperationKind.RestructureV1, null, writer);
+		HistoricalChunkWriter writer, HistoricalUndoneHook? undone = null, CancellationToken ct = default) =>
+		RunChunkAsync(actor, id, undo, limit, ct, HistoricalOperationKind.RestructureV1, null, writer, undone);
 
 	internal async Task<HistoricalProgress> CancelAsync(string actor, Guid id, HistoricalOperationKind kind, CancellationToken ct)
 	{
@@ -303,7 +309,7 @@ public sealed class HistoricalReclassificationService(IDbContextFactory<Applicat
 
 	private async Task<HistoricalProgress> RunChunkAsync(string actor, Guid id, HistoricalUndoCommand? undo, int limit, CancellationToken ct,
 			HistoricalOperationKind kind = HistoricalOperationKind.ManualV1, Guid? expectedRestoreGeneration = null,
-			HistoricalChunkWriter? writer = null)
+			HistoricalChunkWriter? writer = null, HistoricalUndoneHook? undone = null)
 	{
 		ValidateLimit(limit);
 		if (undo != null && (undo.TaxonomyRevisionId == Guid.Empty || string.IsNullOrWhiteSpace(undo.Reason) || undo.Reason.Contains('\0')))
@@ -330,6 +336,14 @@ public sealed class HistoricalReclassificationService(IDbContextFactory<Applicat
 		if (reverting && operation.UndoTaxonomyRevisionId != null &&
 			(operation.UndoTaxonomyRevisionId != undo!.TaxonomyRevisionId || operation.UndoReason != undo.Reason))
 		{ throw new TaxonomyException(409, "Undo intent was already frozen with a different request."); }
+		if (reverting && operation.State == HistoricalOperationState.Undone && undone is not null)
+		{
+			// The hook is idempotent; rerunning it here finishes an undo whose hook never committed (before it shared this transaction).
+			await undone(db, ct);
+			await db.SaveChangesAsync(ct);
+			await transaction.CommitAsync(ct);
+			return await ProgressAsync(db, operation, ct);
+		}
 		if ((!reverting && operation.State is HistoricalOperationState.Completed or HistoricalOperationState.Cancelled or HistoricalOperationState.Undoing or HistoricalOperationState.Undone) ||
 			(reverting && operation.State == HistoricalOperationState.Undone))
 		{ return await ProgressAsync(db, operation, ct); }
@@ -405,6 +419,7 @@ public sealed class HistoricalReclassificationService(IDbContextFactory<Applicat
 		if (!await Pending(db, id, reverting).AnyAsync(ct))
 		{
 			operation.State = reverting ? HistoricalOperationState.Undone : HistoricalOperationState.Completed;
+			if (reverting && undone is not null) { await undone(db, ct); }
 			await db.SaveChangesAsync(ct);
 		}
 		await transaction.CommitAsync(ct);
