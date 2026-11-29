@@ -306,8 +306,8 @@ public sealed partial class NormalizationCatalogService(
 		var run = await context.NormalizationAiRuns.Include(run => run.Proposals).SingleOrDefaultAsync(run => run.Id == operation.SuggestionRunId, ct);
 		var proposal = run?.Proposals.SingleOrDefault(proposal => proposal.Id == operation.SuggestionProposalId);
 		if (proposal?.LabelOnly == true) { throw Error(409, "label_review_required", "This suggestion is only for a global display label; it cannot approve item identity mappings."); }
-		if (run is null || run.OwnerUserId != actor || run.State != "ready" || run.Revision != operation.SuggestionRunRevision
-			|| run.PromptVersion != Application.NormalizationAi.NormalizationCatalogAiPolicy.Version || proposal is null || proposal.State != "pending"
+		if (run is null || run.OwnerUserId != actor || run.State != Application.NormalizationAi.NormalizationAiRunState.Ready || run.Revision != operation.SuggestionRunRevision
+			|| run.PromptVersion != Application.NormalizationAi.NormalizationCatalogAiPolicy.Version || proposal is null || proposal.State != Application.NormalizationAi.NormalizationAiProposalState.Pending
 			|| proposal.SourceLocation != operation.Location || proposal.Description != operation.Description || proposal.SourceItemCode != operation.ItemCode)
 		{ throw Error(409, "suggestion_changed", "The source suggestion changed. Refresh it before preparing another preview."); }
 		// The user may deliberately override the proposed target; approval records the reviewed decision.

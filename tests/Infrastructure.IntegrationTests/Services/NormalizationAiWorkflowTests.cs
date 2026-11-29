@@ -98,7 +98,7 @@ public sealed partial class NormalizationAiWorkflowTests(PostgresFixture server)
 		(await service.GetRunAsync(Owner, run.Id, CancellationToken.None))!.State.Should().Be("cancelled");
 		runner.Verify(x => x.InferAsync(It.IsAny<ChatGptInferenceRequest>(), It.IsAny<CancellationToken>()), Times.Never);
 		await using var db = fixture.CreateDbContext();
-		(await db.NormalizationAiProposals.Where(x => x.RunId == run.Id).ToListAsync()).Should().OnlyContain(x => x.State == "pending",
+		(await db.NormalizationAiProposals.Where(x => x.RunId == run.Id).ToListAsync()).Should().OnlyContain(x => x.State == NormalizationAiProposalState.Pending,
 			"the fenced run no longer reserves its sources because its state is terminal");
 	}
 
@@ -125,9 +125,7 @@ public sealed partial class NormalizationAiWorkflowTests(PostgresFixture server)
 		await using (var db = fixture.CreateDbContext())
 		{
 			var interrupted = await db.NormalizationAiRuns.SingleAsync(x => x.Id == run.Id);
-			interrupted.State = "running";
-			interrupted.ClaimToken = Guid.NewGuid();
-			interrupted.LeaseExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+			interrupted.Claim(Guid.NewGuid(), DateTimeOffset.UtcNow.AddMinutes(-1));
 			await db.SaveChangesAsync();
 		}
 		await service.RecoverExpiredAsync(CancellationToken.None);
@@ -187,7 +185,7 @@ public sealed partial class NormalizationAiWorkflowTests(PostgresFixture server)
 		runner.Verify(x => x.InferAsync(It.IsAny<ChatGptInferenceRequest>(), It.IsAny<CancellationToken>()), Times.Never);
 		await AssertUnchangedAsync(ids);
 		await using var verify = fixture.CreateDbContext();
-		(await verify.NormalizationAiRuns.SingleAsync(x => x.Id == run.Id)).State.Should().NotBe("queued").And.NotBe("running");
+		(await verify.NormalizationAiRuns.SingleAsync(x => x.Id == run.Id)).State.Should().NotBe(NormalizationAiRunState.Queued).And.NotBe(NormalizationAiRunState.Running);
 	}
 
 	[Fact]
@@ -298,7 +296,7 @@ public sealed partial class NormalizationAiWorkflowTests(PostgresFixture server)
 			foreach (var run in await db.NormalizationAiRuns.Include(x => x.Proposals).ToListAsync())
 			{
 				run.CreatedAt = DateTimeOffset.UtcNow.AddDays(-31);
-				if (run.Id == accepted.Id) { MarkApproved(run, run.Proposals.Single().Id); }
+				if (run.Id == accepted.Id) { MarkApproved(db, run, run.Proposals.Single().Id); }
 			}
 
 			await db.SaveChangesAsync();
@@ -325,7 +323,7 @@ public sealed partial class NormalizationAiWorkflowTests(PostgresFixture server)
 		{
 			var run = await db.NormalizationAiRuns.SingleAsync(x => x.Id == running.Id);
 			run.CreatedAt = DateTimeOffset.UtcNow.AddDays(-31);
-			run.State = "running"; run.ClaimToken = claim; run.LeaseExpiresAt = DateTimeOffset.UtcNow.AddMinutes(10);
+			run.Claim(claim, DateTimeOffset.UtcNow.AddMinutes(10));
 			await db.SaveChangesAsync();
 			revision = run.Revision;
 		}
@@ -335,7 +333,7 @@ public sealed partial class NormalizationAiWorkflowTests(PostgresFixture server)
 		await using (var db = fixture.CreateDbContext())
 		{
 			var inFlight = await db.NormalizationAiRuns.Include(x => x.Proposals).SingleAsync(x => x.Id == running.Id);
-			inFlight.State.Should().Be("running");
+			inFlight.State.Should().Be(NormalizationAiRunState.Running);
 			inFlight.ClaimToken.Should().Be(claim);
 			inFlight.CompletedAt.Should().BeNull();
 			inFlight.Revision.Should().Be(revision);
@@ -374,7 +372,7 @@ public sealed partial class NormalizationAiWorkflowTests(PostgresFixture server)
 		{
 			var run = await db.NormalizationAiRuns.SingleAsync(x => x.Id == interrupted.Id);
 			run.CreatedAt = DateTimeOffset.UtcNow.AddDays(-31);
-			run.State = "running"; run.ClaimToken = Guid.NewGuid(); run.LeaseExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+			run.Claim(Guid.NewGuid(), DateTimeOffset.UtcNow.AddMinutes(-1));
 			await db.SaveChangesAsync();
 		}
 
@@ -441,7 +439,7 @@ public sealed partial class NormalizationAiWorkflowTests(PostgresFixture server)
 		finally { release.TrySetResult(); }
 		await processing.WaitAsync(TimeSpan.FromSeconds(10));
 		await using var verify = fixture.CreateDbContext();
-		(await verify.NormalizationAiRuns.SingleAsync(x => x.Id == run.Id)).State.Should().Be("cancelled");
+		(await verify.NormalizationAiRuns.SingleAsync(x => x.Id == run.Id)).State.Should().Be(NormalizationAiRunState.Cancelled);
 		(await verify.NormalizationAiProposals.ToListAsync()).Should().OnlyContain(x => x.Action == "pending");
 		await AssertUnchangedAsync(ids);
 	}
@@ -469,7 +467,7 @@ public sealed partial class NormalizationAiWorkflowTests(PostgresFixture server)
 		await using (var db = fixture.CreateDbContext())
 		{
 			var saved = await db.NormalizationAiRuns.Include(x => x.Proposals).SingleAsync(x => x.Id == run.Id);
-			MarkApproved(saved, accepted.Id);
+			MarkApproved(db, saved, accepted.Id);
 			saved.CreatedAt = DateTimeOffset.UtcNow.AddDays(-31);
 			await db.SaveChangesAsync();
 		}
@@ -494,11 +492,14 @@ public sealed partial class NormalizationAiWorkflowTests(PostgresFixture server)
 		IReadOnlyList<NormalizationAiSourceSelection>? sources = null, CancellationToken token = default)
 		=> service.StartSourcesAsync(Owner, key ?? Guid.NewGuid(), sources ?? [new(Milk, false), new(Bread, false)], "test-model", token);
 
-	// Catalog approval is covered by the CatalogApproval tests; retention only needs its outcome.
-	private static void MarkApproved(Infrastructure.Entities.NormalizationAi.NormalizationAiRunEntity run, Guid approved)
+	// Catalog approval is covered by the CatalogApproval tests; retention only needs its outcome. The siblings are
+	// marked discarded, as the retired per-purchase apply left them, which no current transition can produce.
+	private static void MarkApproved(ApplicationDbContext db, Infrastructure.Entities.NormalizationAi.NormalizationAiRunEntity run, Guid approved)
 	{
-		run.State = "applied"; run.Revision = Guid.NewGuid(); run.CompletedAt = DateTimeOffset.UtcNow;
-		foreach (var proposal in run.Proposals) { proposal.State = proposal.Id == approved ? "applied" : "discarded"; }
+		db.Force(run, x => x.State, NormalizationAiRunState.Applied); run.Revision = Guid.NewGuid();
+		db.Force(run, x => x.CompletedAt, DateTimeOffset.UtcNow);
+		foreach (var proposal in run.Proposals)
+		{ db.Force(proposal, x => x.State, proposal.Id == approved ? NormalizationAiProposalState.Applied : NormalizationAiProposalState.Discarded); }
 	}
 
 	// Rows shaped like those the retired per-purchase workflow saved, which deployments may still hold.
@@ -508,7 +509,7 @@ public sealed partial class NormalizationAiWorkflowTests(PostgresFixture server)
 		var item = await db.ReceiptItems.SingleAsync(x => x.Id == itemId);
 		var connection = await db.NormalizationAiConnection.SingleAsync();
 		Guid id = Guid.NewGuid();
-		db.NormalizationAiRuns.Add(new()
+		Infrastructure.Entities.NormalizationAi.NormalizationAiRunEntity seeded = new()
 		{
 			Id = id,
 			ClientRequestId = Guid.NewGuid(),
@@ -516,7 +517,6 @@ public sealed partial class NormalizationAiWorkflowTests(PostgresFixture server)
 			ConnectionGeneration = connection.Generation,
 			RequestHash = "per-purchase",
 			Model = "test-model",
-			State = state,
 			CreatedAt = DateTimeOffset.UtcNow,
 			Proposals =
 			[
@@ -532,7 +532,9 @@ public sealed partial class NormalizationAiWorkflowTests(PostgresFixture server)
 					CanonicalName = action == "create" ? "Reviewed " + item.Description : null,
 				},
 			],
-		});
+		};
+		db.NormalizationAiRuns.Add(seeded);
+		db.Force(seeded, x => x.State, NormalizationAiLifecycles.Run.FromWire(state));
 		await db.SaveChangesAsync();
 		return id;
 	}

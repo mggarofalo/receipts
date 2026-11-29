@@ -1,5 +1,6 @@
 using Application.Models.CommittedChanges;
 using Application.Normalization;
+using Application.NormalizationAi;
 using Domain.NormalizedDescriptions;
 using Infrastructure.Entities.Core;
 using Infrastructure.NormalizationAi;
@@ -62,11 +63,8 @@ public sealed partial class NormalizationCatalogService
 				bool acceptedIdentity = !operation.Exclude && (proposal.Action == "reuse"
 						? proposal.TargetId == operation.TargetId && operation.NewCanonicalName is null
 						: proposal.Action == "create" && proposal.CanonicalName == operation.NewCanonicalName);
-				proposal.State = acceptedIdentity ? "applied" : "overridden";
-				if (run.Proposals.All(proposal => proposal.State != "pending"))
-				{
-					run.State = "applied"; run.CompletedAt = timeProvider.GetUtcNow(); run.Revision = Guid.NewGuid();
-				}
+				proposal.Decide(acceptedIdentity ? NormalizationAiProposalState.Applied : NormalizationAiProposalState.Overridden);
+				run.CompleteWhenDecided(timeProvider.GetUtcNow());
 				// A sibling approval does not invalidate other unchanged proposal previews.
 			}
 			await context.SaveChangesAsync(cancellationToken);

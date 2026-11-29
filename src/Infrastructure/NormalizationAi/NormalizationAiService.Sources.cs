@@ -125,14 +125,14 @@ public sealed partial class NormalizationAiService
 		if (priorRun is not null) { return priorRun.RequestHash == hash ? ToModel(priorRun) : throw Error(409, "request_conflict", "This request ID was used for different inputs."); }
 		if (!await OwnerAuthorizedAsync(context, actor, cancellationToken) || await ConnectionUnavailableAsync(context, connection.Generation, cancellationToken))
 		{ throw Error(409, "connection_changed", "The connection or administrator access changed."); }
-		NormalizationAiDecisionPolicy.RequireAdmission(await context.NormalizationAiRuns.CountAsync(run => run.OwnerUserId == actor && ReservingStates.Contains(run.State) && (run.State != "ready" || run.Proposals.Any(proposal => proposal.State == "pending")), cancellationToken), Settings.PendingRunLimit);
+		NormalizationAiDecisionPolicy.RequireAdmission(await context.NormalizationAiRuns.CountAsync(run => run.OwnerUserId == actor && ReservingStates.Contains(run.State) && (run.State != NormalizationAiRunState.Ready || run.Proposals.Any(proposal => proposal.State == NormalizationAiProposalState.Pending)), cancellationToken), Settings.PendingRunLimit);
 		Guid[] itemIds = proposals.Select(proposal => proposal.ReceiptItemId).ToArray();
 		if (await Reserved(context).AnyAsync(id => itemIds.Contains(id), cancellationToken)) { throw Error(409, "source_reserved", "A source group already has pending suggestions."); }
 		foreach (var selection in selections)
 		{
 			var source = selection.Source;
 			if (await context.NormalizationAiProposals.AnyAsync(proposal => proposal.SourceLocation == source.Location
-				&& proposal.Description == source.Description && proposal.SourceItemCode == source.ItemCode && proposal.State == "pending"
+				&& proposal.Description == source.Description && proposal.SourceItemCode == source.ItemCode && proposal.State == NormalizationAiProposalState.Pending
 				&& context.NormalizationAiRuns.Any(run => run.Id == proposal.RunId && ReservingStates.Contains(run.State)), cancellationToken))
 			{ throw Error(409, "source_reserved", "A selected source group already has pending suggestions."); }
 		}
@@ -149,7 +149,7 @@ public sealed partial class NormalizationAiService
 			var consent = await context.NormalizationAssistancePreferences.SingleOrDefaultAsync(cancellationToken);
 			var attempt = await context.NormalizationAssistanceAttempts.SingleAsync(value => value.Id == automatic.Id, cancellationToken);
 			if (consent is not { Enabled: true } || consent.OwnerUserId != actor || consent.Revision != automatic.PreferenceRevision
-				|| attempt.Revision != automatic.Revision || attempt.State != "admitting" || attempt.RunId != null)
+				|| attempt.Revision != automatic.Revision || attempt.State != NormalizationAssistanceAttemptState.Admitting || attempt.RunId != null)
 			{ throw Error(409, "settings_changed", "Post-save assistance consent changed before admission."); }
 			foreach (var proposal in proposals)
 			{
@@ -158,7 +158,7 @@ public sealed partial class NormalizationAiService
 					|| !await context.Receipts.AnyAsync(receipt => receipt.Id == proposal.ReceiptId && receipt.DeletedAt == null && receipt.NormalizationRevision == proposal.SourceReceiptRevision, cancellationToken))
 				{ throw Error(409, "source_changed", "The pending purchase changed before assistance admission."); }
 			}
-			attempt.RunId = created.Id; attempt.State = "admitted"; attempt.LeaseExpiresAt = null; attempt.ErrorCode = null; attempt.ErrorDetail = null; attempt.Revision = Guid.NewGuid();
+			attempt.HandOff(created.Id);
 		}
 		context.NormalizationAiRuns.Add(created);
 		await context.SaveChangesAsync(cancellationToken);

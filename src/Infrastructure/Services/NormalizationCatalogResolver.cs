@@ -1,4 +1,5 @@
 using Application.Normalization;
+using Application.NormalizationAi;
 using Domain.NormalizedDescriptions;
 using Infrastructure.Entities.Core;
 using Infrastructure.NormalizationAi;
@@ -10,6 +11,7 @@ namespace Infrastructure.Services;
 /// <summary>Deterministic approved-source resolution; never calls a model.</summary>
 internal static class NormalizationCatalogResolver
 {
+	private static readonly NormalizationAiRunState[] ReservingStates = NormalizationAiDecisionPolicy.ReservingStates;
 	internal readonly record struct Result(int Linked, int Attempted);
 	internal static async Task<Result> ResolveAsync(IDbContextFactory<ApplicationDbContext> factory, CancellationToken ct)
 	{
@@ -20,8 +22,8 @@ internal static class NormalizationCatalogResolver
 						 where item.DeletedAt == null && receipt.DeletedAt == null && item.NormalizedDescriptionId == null
 						 && item.NormalizationOrigin == "unassigned" && item.NormalizationReviewReason != "deferred"
 						 && !catalogReservations.Contains(item.Id)
-						 && !context.NormalizationAiProposals.Any(proposal => proposal.ReceiptItemId == item.Id && proposal.State == "pending"
-							&& context.NormalizationAiRuns.Any(run => run.Id == proposal.RunId && (run.State == "queued" || run.State == "running" || run.State == "ready" || run.State == "unknown")))
+						 && !context.NormalizationAiProposals.Any(proposal => proposal.ReceiptItemId == item.Id && proposal.State == NormalizationAiProposalState.Pending
+							&& context.NormalizationAiRuns.Any(run => run.Id == proposal.RunId && ReservingStates.Contains(run.State)))
 						 && (context.NormalizationSourceMappings.Any(mapping => mapping.State == "active"
 							&& (mapping.Exclude || context.NormalizedDescriptions.Any(target => target.Id == mapping.TargetId && target.Status == NormalizedDescriptionStatus.Active))
 							&& mapping.Description == item.Description.Trim(' ')
@@ -48,8 +50,8 @@ internal static class NormalizationCatalogResolver
 		var currentItems = await context.ReceiptItems.IgnoreAutoIncludes().IgnoreQueryFilters().Where(item => itemIds.Contains(item.Id)).ToListAsync(ct);
 		var parents = await context.Receipts.AsNoTracking().Where(receipt => parentIds.Contains(receipt.Id) && receipt.DeletedAt == null)
 			.ToDictionaryAsync(receipt => receipt.Id, ct);
-		var reserved = (await context.NormalizationAiProposals.Where(proposal => itemIds.Contains(proposal.ReceiptItemId) && proposal.State == "pending"
-			&& context.NormalizationAiRuns.Any(run => run.Id == proposal.RunId && (run.State == "queued" || run.State == "running" || run.State == "ready" || run.State == "unknown")))
+		var reserved = (await context.NormalizationAiProposals.Where(proposal => itemIds.Contains(proposal.ReceiptItemId) && proposal.State == NormalizationAiProposalState.Pending
+			&& context.NormalizationAiRuns.Any(run => run.Id == proposal.RunId && ReservingStates.Contains(run.State)))
 			.Select(proposal => proposal.ReceiptItemId).ToListAsync(ct)).ToHashSet();
 		reserved.UnionWith(await NormalizationCatalogReservations.ItemIds(context).Where(id => itemIds.Contains(id)).ToListAsync(ct));
 		var sourceHashes = currentItems.Where(item => parents.ContainsKey(item.ReceiptId) && item.NormalizationRevision == observedRevisions[item.Id]

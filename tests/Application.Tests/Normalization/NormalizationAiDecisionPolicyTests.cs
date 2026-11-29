@@ -46,7 +46,7 @@ public class NormalizationAiDecisionPolicyTests
 	[InlineData("unknown", true)]
 	public void Retry_RequiresAnExplicitRecoverableTerminalState(string state, bool allowed)
 	{
-		Action retry = () => NormalizationAiDecisionPolicy.RequireRetryable(state);
+		Action retry = () => NormalizationAiDecisionPolicy.RequireRetryable(NormalizationAiLifecycles.Run.FromWire(state));
 		if (allowed)
 		{
 			retry.Should().NotThrow();
@@ -68,6 +68,6 @@ public class NormalizationAiDecisionPolicyTests
 	[InlineData("cancelled", true)]
 	public void RetentionSweep_NeverFinalizesRunningOrFinalRuns(string state, bool sweepable)
 	{
-		NormalizationAiDecisionPolicy.RetentionSweepStates.Contains(state).Should().Be(sweepable);
+		NormalizationAiDecisionPolicy.RetentionSweepStates.Contains(NormalizationAiLifecycles.Run.FromWire(state)).Should().Be(sweepable);
 	}
 }

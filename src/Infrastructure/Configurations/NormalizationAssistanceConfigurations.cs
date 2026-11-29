@@ -1,3 +1,4 @@
+using Application.NormalizationAi;
 using Infrastructure.Entities.NormalizationAi;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -27,7 +28,8 @@ public sealed class NormalizationAssistanceAttemptConfiguration : IEntityTypeCon
 		builder.Property(value => value.Description).HasMaxLength(2000);
 		builder.Property(value => value.ItemCode).HasMaxLength(200);
 		builder.Property(value => value.Model).HasMaxLength(200);
-		builder.Property(value => value.State).HasMaxLength(32);
+		builder.Property(value => value.State).HasMaxLength(32)
+			.HasConversion(state => NormalizationAiLifecycles.Attempt.ToWire(state), value => NormalizationAiLifecycles.Attempt.FromWire(value));
 		builder.Property(value => value.ErrorCode).HasMaxLength(100);
 		builder.Property(value => value.ErrorDetail).HasMaxLength(1000);
 		builder.HasIndex(value => new { value.OwnerUserId, value.SourceHash }).IsUnique();

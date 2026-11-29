@@ -1,3 +1,4 @@
+using Application.NormalizationAi;
 using Infrastructure.Entities.NormalizationAi;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -23,7 +24,8 @@ public sealed class NormalizationAiRunConfiguration : IEntityTypeConfiguration<N
 		builder.HasIndex(e => new { e.OwnerUserId, e.ClientRequestId }).IsUnique();
 		builder.HasIndex(e => new { e.State, e.CreatedAt });
 		builder.Property(e => e.OwnerUserId).HasMaxLength(450);
-		builder.Property(e => e.State).HasMaxLength(24);
+		builder.Property(e => e.State).HasMaxLength(24)
+			.HasConversion(state => NormalizationAiLifecycles.Run.ToWire(state), value => NormalizationAiLifecycles.Run.FromWire(value));
 		builder.Property(e => e.Model).HasMaxLength(200);
 		builder.HasMany(e => e.Proposals).WithOne().HasForeignKey(e => e.RunId).OnDelete(DeleteBehavior.Cascade);
 	}
@@ -39,6 +41,7 @@ public sealed class NormalizationAiProposalConfiguration : IEntityTypeConfigurat
 		builder.HasIndex(e => e.ReceiptItemId);
 		// Source IDs are immutable historical observations, not cascading business FKs.
 		builder.Property(e => e.Action).HasMaxLength(24);
-		builder.Property(e => e.State).HasMaxLength(24);
+		builder.Property(e => e.State).HasMaxLength(24)
+			.HasConversion(state => NormalizationAiLifecycles.Proposal.ToWire(state), value => NormalizationAiLifecycles.Proposal.FromWire(value));
 	}
 }

@@ -32,7 +32,7 @@ public sealed partial class NormalizationAiWorkflowTests
 		await using var db = fixture.CreateDbContext();
 		(await db.NormalizationAssistancePreferences.SingleAsync()).Enabled.Should().BeFalse();
 		var terminal = await db.NormalizationAiRuns.SingleAsync();
-		terminal.State.Should().Be("cancelled");
+		terminal.State.Should().Be(NormalizationAiRunState.Cancelled);
 		terminal.CompletedAt.Should().NotBeNull();
 		terminal.ClaimToken.Should().BeNull();
 		terminal.LeaseExpiresAt.Should().BeNull();
@@ -113,7 +113,7 @@ public sealed partial class NormalizationAiWorkflowTests
 		await using var check = fixture.CreateDbContext();
 		var attempt = await check.NormalizationAssistanceAttempts.SingleAsync();
 		attempt.RunId.Should().NotBeNull();
-		(await check.NormalizationAiRuns.SingleAsync()).State.Should().Be("queued");
+		(await check.NormalizationAiRuns.SingleAsync()).State.Should().Be(NormalizationAiRunState.Queued);
 		(await check.NormalizationReviewWork.AnyAsync(x => x.ItemId == legacyId)).Should().BeFalse();
 		(await check.ReceiptItems.SingleAsync(x => x.Id == legacyId)).NormalizationSourceHash.Should().BeNull();
 		(await check.NormalizationReviewWork.AnyAsync(x => x.ItemId == enrolledId)).Should().BeTrue();
@@ -136,7 +136,7 @@ public sealed partial class NormalizationAiWorkflowTests
 		await Service().ProcessNextAsync(CancellationToken.None);
 		runner.Verify(x => x.InferAsync(It.IsAny<ChatGptInferenceRequest>(), It.IsAny<CancellationToken>()), Times.Never);
 		await using var check = fixture.CreateDbContext();
-		(await check.NormalizationAiRuns.SingleAsync()).State.Should().Be("cancelled");
+		(await check.NormalizationAiRuns.SingleAsync()).State.Should().Be(NormalizationAiRunState.Cancelled);
 	}
 
 	[Fact]
@@ -150,7 +150,7 @@ public sealed partial class NormalizationAiWorkflowTests
 		await inbox.ScheduleNextAsync(CancellationToken.None);
 		await using (var db = fixture.CreateDbContext())
 		{
-			await db.NormalizationAssistanceAttempts.ExecuteUpdateAsync(x => x.SetProperty(a => a.State, "admitting").SetProperty(a => a.AdmissionAttempts, 5).SetProperty(a => a.LeaseExpiresAt, DateTimeOffset.UtcNow.AddMinutes(-1)));
+			await db.NormalizationAssistanceAttempts.ExecuteUpdateAsync(x => x.SetProperty(a => a.State, NormalizationAssistanceAttemptState.Admitting).SetProperty(a => a.AdmissionAttempts, 5).SetProperty(a => a.LeaseExpiresAt, DateTimeOffset.UtcNow.AddMinutes(-1)));
 		}
 		runner.Invocations.Clear();
 		await Inbox().ScheduleNextAsync(CancellationToken.None);
@@ -158,7 +158,7 @@ public sealed partial class NormalizationAiWorkflowTests
 		await using var check = fixture.CreateDbContext();
 		var attempt = await check.NormalizationAssistanceAttempts.SingleAsync();
 		attempt.AdmissionAttempts.Should().Be(5);
-		attempt.State.Should().Be("paused");
+		attempt.State.Should().Be(NormalizationAssistanceAttemptState.Paused);
 	}
 	private NormalizationReviewInboxService Inbox() => new(new Factory(fixture), Service(),
 		Options.Create(new NormalizationAiOptions { Enabled = true, OwnerUserId = Owner }), TimeProvider.System);
@@ -221,7 +221,7 @@ public sealed partial class NormalizationAiWorkflowTests
 		await inbox.UpdatePreferencesAsync(Owner, new(false, "test-model", 10, enabled.Revision), CancellationToken.None);
 		await using var db = fixture.CreateDbContext();
 		var terminal = await db.NormalizationAiRuns.SingleAsync();
-		terminal.State.Should().Be("cancelled");
+		terminal.State.Should().Be(NormalizationAiRunState.Cancelled);
 		terminal.CompletedAt.Should().NotBeNull();
 		terminal.ClaimToken.Should().BeNull();
 		terminal.LeaseExpiresAt.Should().BeNull();
@@ -244,7 +244,7 @@ public sealed partial class NormalizationAiWorkflowTests
 			attempts.Should().HaveCount(2).And.OnlyContain(x => x.RunId != null);
 			attempts.Select(x => x.SourceHash).Should().OnlyHaveUniqueItems();
 			(await db.NormalizationAiRuns.CountAsync()).Should().Be(2);
-			await db.NormalizationAiRuns.ExecuteUpdateAsync(x => x.SetProperty(run => run.State, "unknown"));
+			await db.NormalizationAiRuns.ExecuteUpdateAsync(x => x.SetProperty(run => run.State, NormalizationAiRunState.Unknown));
 		}
 		(await Inbox().ScheduleNextAsync(CancellationToken.None)).Should().BeFalse();
 		var page = await Inbox().ListAsync(Owner, null, 0, 10, CancellationToken.None);
