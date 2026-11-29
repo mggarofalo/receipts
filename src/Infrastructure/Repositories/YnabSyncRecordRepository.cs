@@ -102,8 +102,11 @@ public class YnabSyncRecordRepository(IDbContextFactory<ApplicationDbContext> co
 				.SetProperty(e => e.ClaimedAtUtc, now)
 				.SetProperty(e => e.LastAttemptAtUtc, now)
 				.SetProperty(e => e.AttemptCount, e => e.AttemptCount + 1)
-				.SetProperty(e => e.SyncStatus, YnabSyncStatus.Pending)
-				.SetProperty(e => e.LastError, (string?)null)
+				// An Unknown predecessor stays Unknown, with its evidence, until the new
+				// claim holder resolves it. Resetting it to Pending would erase why the
+				// destination must be reconciled before any further create.
+				.SetProperty(e => e.SyncStatus, e => e.SyncStatus == YnabSyncStatus.Unknown ? YnabSyncStatus.Unknown : YnabSyncStatus.Pending)
+				.SetProperty(e => e.LastError, e => e.SyncStatus == YnabSyncStatus.Unknown ? e.LastError : null)
 				.SetProperty(e => e.UpdatedAt, now),
 				cancellationToken);
 		if (claimed == 0)
@@ -139,17 +142,74 @@ public class YnabSyncRecordRepository(IDbContextFactory<ApplicationDbContext> co
 				cancellationToken) == 1;
 	}
 
-	public async Task<bool> UpdateAsync(YnabSyncRecordEntity entity, CancellationToken cancellationToken)
+	public async Task<bool> MarkLegacyPushOperationUnknownAsync(
+		Guid id,
+		string lastError,
+		DateTimeOffset now,
+		CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
-		YnabSyncRecordEntity? existing = await context.YnabSyncRecords.FindAsync([entity.Id], cancellationToken);
-		if (existing is null)
-		{
-			return false;
-		}
+		return await context.YnabSyncRecords
+			.Where(e => e.Id == id &&
+				e.SyncType == YnabSyncType.TransactionPush &&
+				e.RequestPayloadJson == null &&
+				e.ClaimToken == null &&
+				e.SyncStatus != YnabSyncStatus.Synced &&
+				(e.SyncStatus != YnabSyncStatus.Unknown || e.LastError != lastError))
+			.ExecuteUpdateAsync(setters => setters
+				.SetProperty(e => e.SyncStatus, YnabSyncStatus.Unknown)
+				.SetProperty(e => e.LastError, lastError)
+				.SetProperty(e => e.UpdatedAt, now),
+				cancellationToken) == 1;
+	}
 
-		context.Entry(existing).CurrentValues.SetValues(entity);
-		return await context.SaveChangesAsync(cancellationToken) > 0;
+	public async Task<bool> TryClaimMemoUpdateAsync(
+		Guid id,
+		Guid claimToken,
+		DateTimeOffset now,
+		DateTimeOffset staleBefore,
+		CancellationToken cancellationToken)
+	{
+		using ApplicationDbContext context = contextFactory.CreateDbContext();
+		return await context.YnabSyncRecords
+			.Where(e => e.Id == id &&
+				e.SyncType == YnabSyncType.MemoUpdate &&
+				(e.ClaimToken == null || e.ClaimedAtUtc < staleBefore))
+			.ExecuteUpdateAsync(setters => setters
+				.SetProperty(e => e.ClaimToken, claimToken)
+				.SetProperty(e => e.ClaimedAtUtc, now)
+				.SetProperty(e => e.LastAttemptAtUtc, now)
+				.SetProperty(e => e.AttemptCount, e => e.AttemptCount + 1)
+				.SetProperty(e => e.UpdatedAt, now),
+				cancellationToken) == 1;
+	}
+
+	public async Task<bool> CompleteMemoUpdateAsync(
+		Guid id,
+		Guid claimToken,
+		YnabSyncStatus status,
+		string? ynabTransactionId,
+		string? lastError,
+		DateTimeOffset now,
+		CancellationToken cancellationToken)
+	{
+		using ApplicationDbContext context = contextFactory.CreateDbContext();
+		return await context.YnabSyncRecords
+			.Where(e => e.Id == id &&
+				e.SyncType == YnabSyncType.MemoUpdate &&
+				e.ClaimToken == claimToken &&
+				// A failed attempt never demotes a confirmed link. The attempt may have read
+				// the destination before a concurrent attempt added the link.
+				(status != YnabSyncStatus.Failed || e.SyncStatus != YnabSyncStatus.Synced))
+			.ExecuteUpdateAsync(setters => setters
+				.SetProperty(e => e.SyncStatus, status)
+				.SetProperty(e => e.YnabTransactionId, e => ynabTransactionId ?? e.YnabTransactionId)
+				.SetProperty(e => e.LastError, lastError)
+				.SetProperty(e => e.SyncedAtUtc, e => status == YnabSyncStatus.Synced ? now : e.SyncedAtUtc)
+				.SetProperty(e => e.ClaimToken, (Guid?)null)
+				.SetProperty(e => e.ClaimedAtUtc, (DateTimeOffset?)null)
+				.SetProperty(e => e.UpdatedAt, now),
+				cancellationToken) == 1;
 	}
 
 	public async Task DeleteAsync(Guid id, CancellationToken cancellationToken)

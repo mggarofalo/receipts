@@ -2120,6 +2120,8 @@ namespace Infrastructure.Migrations
                             t.HasCheckConstraint("CK_YnabSyncRecords_ClaimLease", "(\"ClaimToken\" IS NULL) = (\"ClaimedAtUtc\" IS NULL)");
 
                             t.HasCheckConstraint("CK_YnabSyncRecords_PushSnapshot", "\"RequestPayloadJson\" IS NULL OR (\"ImportId\" IS NOT NULL AND \"PayloadHash\" IS NOT NULL AND \"SourceVersion\" IS NOT NULL AND \"YnabAccountId\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_YnabSyncRecords_SyncedAt", "\"SyncStatus\" <> 'Synced' OR \"SyncedAtUtc\" IS NOT NULL");
                         });
                 });
 

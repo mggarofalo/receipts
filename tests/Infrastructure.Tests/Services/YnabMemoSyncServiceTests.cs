@@ -25,6 +25,7 @@ public class YnabMemoSyncServiceTests
 	private const string BudgetId = "budget-1";
 	private static readonly Guid ReceiptId = Guid.NewGuid();
 	private static readonly Guid TransactionId = Guid.NewGuid();
+	private static readonly Guid ClaimToken = Guid.NewGuid();
 
 	public YnabMemoSyncServiceTests()
 	{
@@ -65,7 +66,8 @@ public class YnabMemoSyncServiceTests
 		YnabMemoSyncResult result = await _service.ResolveMemoSyncAsync(transaction.Id, "yt-1", CancellationToken.None);
 
 		result.Outcome.Should().Be(YnabMemoSyncOutcome.AlreadySynced);
-		_syncRecordServiceMock.Verify(s => s.UpdateStatusAsync(recordId, YnabSyncStatus.Synced, "yt-1", null, It.IsAny<CancellationToken>()), shouldRepair ? Times.Once() : Times.Never());
+		_syncRecordServiceMock.Verify(s => s.TryClaimMemoUpdateAsync(recordId, It.IsAny<CancellationToken>()), shouldRepair ? Times.Once() : Times.Never());
+		_syncRecordServiceMock.Verify(s => s.CompleteMemoUpdateAsync(recordId, ClaimToken, YnabSyncStatus.Synced, "yt-1", null, CancellationToken.None), shouldRepair ? Times.Once() : Times.Never());
 		_ynabClientMock.Verify(c => c.UpdateTransactionMemoAsync(BudgetId, "yt-1", It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 		_syncRecordServiceMock.Verify(s => s.CreateAsync(transaction.Id, BudgetId, YnabSyncType.MemoUpdate, It.IsAny<CancellationToken>()), Times.Never);
 	}
@@ -91,7 +93,7 @@ public class YnabMemoSyncServiceTests
 		Func<Task> act = () => _service.ResolveMemoSyncAsync(transaction.Id, "yt-1", cancellation.Token);
 
 		await act.Should().ThrowAsync<OperationCanceledException>();
-		_syncRecordServiceMock.Verify(s => s.UpdateStatusAsync(It.IsAny<Guid>(), YnabSyncStatus.Failed, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+		_syncRecordServiceMock.Verify(s => s.CompleteMemoUpdateAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<YnabSyncStatus>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 
 	[Theory]
@@ -727,7 +729,158 @@ public class YnabMemoSyncServiceTests
 		// Assert
 		result.Outcome.Should().Be(YnabMemoSyncOutcome.Synced);
 		result.YnabTransactionId.Should().Be("yt-1");
+		_syncRecordServiceMock.Verify(s => s.CompleteMemoUpdateAsync(
+			It.IsAny<Guid>(), ClaimToken, YnabSyncStatus.Synced, "yt-1", null, CancellationToken.None), Times.Once);
 	}
+
+	#endregion
+
+	#region Memo Claim Tests
+
+	[Fact]
+	public async Task ResolveMemoSync_ClaimHeldElsewhere_ReturnsInProgressWithoutPatching()
+	{
+		// Arrange
+		TransactionEntity transaction = ArrangeResolve(memoHasReceiptLink: false);
+		SetupSyncRecordCreation();
+		SetupNoExistingSyncRecord(transaction.Id);
+		_syncRecordServiceMock
+			.Setup(s => s.TryClaimMemoUpdateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync((Guid?)null);
+
+		// Act
+		YnabMemoSyncResult result = await _service.ResolveMemoSyncAsync(transaction.Id, "yt-1", CancellationToken.None);
+
+		// Assert
+		result.Outcome.Should().Be(YnabMemoSyncOutcome.Failed);
+		result.Error.Should().Be(YnabMemoSyncService.MemoSyncInProgressError);
+		_ynabClientMock.Verify(c => c.UpdateTransactionMemoAsync(
+			It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+		VerifyNoCompletion();
+	}
+
+	[Fact]
+	public async Task ResolveMemoSync_NoRecord_CreatesRecordBeforeClaiming()
+	{
+		// Arrange
+		TransactionEntity transaction = ArrangeResolve(memoHasReceiptLink: false);
+		SetupNoExistingSyncRecord(transaction.Id);
+		Guid createdId = Guid.NewGuid();
+		_syncRecordServiceMock
+			.Setup(s => s.CreateAsync(transaction.Id, BudgetId, YnabSyncType.MemoUpdate, It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabSyncRecordDto(
+				createdId, transaction.Id, null, BudgetId, null, YnabSyncType.MemoUpdate,
+				YnabSyncStatus.Pending, null, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+		SetupSyncRecordUpdate();
+
+		// Act
+		YnabMemoSyncResult result = await _service.ResolveMemoSyncAsync(transaction.Id, "yt-1", CancellationToken.None);
+
+		// Assert
+		result.Outcome.Should().Be(YnabMemoSyncOutcome.Synced);
+		_syncRecordServiceMock.Verify(s => s.TryClaimMemoUpdateAsync(createdId, It.IsAny<CancellationToken>()), Times.Once);
+		_syncRecordServiceMock.Verify(s => s.CompleteMemoUpdateAsync(
+			createdId, ClaimToken, YnabSyncStatus.Synced, "yt-1", null, CancellationToken.None), Times.Once);
+	}
+
+	[Fact]
+	public async Task ResolveMemoSync_LinkPresentAndRepairClaimHeld_WritesNothingAndReturnsAlreadySynced()
+	{
+		// Arrange
+		TransactionEntity transaction = ArrangeResolve(memoHasReceiptLink: true);
+		Guid recordId = Guid.NewGuid();
+		_syncRecordServiceMock
+			.Setup(s => s.GetByTransactionTypeAndBudgetAsync(transaction.Id, YnabSyncType.MemoUpdate, BudgetId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabSyncRecordDto(
+				recordId, transaction.Id, null, BudgetId, null, YnabSyncType.MemoUpdate,
+				YnabSyncStatus.Failed, null, "old failure", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+		_syncRecordServiceMock
+			.Setup(s => s.TryClaimMemoUpdateAsync(recordId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync((Guid?)null);
+
+		// Act
+		YnabMemoSyncResult result = await _service.ResolveMemoSyncAsync(transaction.Id, "yt-1", CancellationToken.None);
+
+		// Assert
+		result.Outcome.Should().Be(YnabMemoSyncOutcome.AlreadySynced);
+		_syncRecordServiceMock.Verify(s => s.TryClaimMemoUpdateAsync(recordId, It.IsAny<CancellationToken>()), Times.Once);
+		VerifyNoCompletion();
+		_ynabClientMock.Verify(c => c.UpdateTransactionMemoAsync(
+			It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task ResolveMemoSync_PatchFails_CompletesFailedWithClaimToken()
+	{
+		// Arrange
+		TransactionEntity transaction = ArrangeResolve(memoHasReceiptLink: false);
+		SetupSyncRecordCreation();
+		SetupSyncRecordUpdate();
+		SetupNoExistingSyncRecord(transaction.Id);
+		_ynabClientMock
+			.Setup(c => c.UpdateTransactionMemoAsync(BudgetId, "yt-1", It.IsAny<string>(), It.IsAny<CancellationToken>()))
+			.ThrowsAsync(new HttpRequestException("patch rejected"));
+
+		// Act
+		YnabMemoSyncResult result = await _service.ResolveMemoSyncAsync(transaction.Id, "yt-1", CancellationToken.None);
+
+		// Assert
+		result.Outcome.Should().Be(YnabMemoSyncOutcome.Failed);
+		result.Error.Should().Be("patch rejected");
+		_syncRecordServiceMock.Verify(s => s.CompleteMemoUpdateAsync(
+			It.IsAny<Guid>(), ClaimToken, YnabSyncStatus.Failed, null, "patch rejected", CancellationToken.None), Times.Once);
+		_syncRecordServiceMock.Verify(s => s.CompleteMemoUpdateAsync(
+			It.IsAny<Guid>(), It.IsAny<Guid>(), YnabSyncStatus.Synced, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task ResolveMemoSync_SyncedCompletionThrows_StillReturnsSynced()
+	{
+		// Arrange
+		TransactionEntity transaction = ArrangeResolve(memoHasReceiptLink: false);
+		SetupSyncRecordCreation();
+		SetupNoExistingSyncRecord(transaction.Id);
+		_syncRecordServiceMock
+			.Setup(s => s.TryClaimMemoUpdateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(ClaimToken);
+		_syncRecordServiceMock
+			.Setup(s => s.CompleteMemoUpdateAsync(It.IsAny<Guid>(), ClaimToken, YnabSyncStatus.Synced, "yt-1", null, It.IsAny<CancellationToken>()))
+			.ThrowsAsync(new InvalidOperationException("database unavailable"));
+		_ynabClientMock
+			.Setup(c => c.UpdateTransactionMemoAsync(BudgetId, "yt-1", It.IsAny<string>(), It.IsAny<CancellationToken>()))
+			.Returns(Task.CompletedTask);
+
+		// Act
+		YnabMemoSyncResult result = await _service.ResolveMemoSyncAsync(transaction.Id, "yt-1", CancellationToken.None);
+
+		// Assert
+		result.Outcome.Should().Be(YnabMemoSyncOutcome.Synced);
+		result.YnabTransactionId.Should().Be("yt-1");
+		_syncRecordServiceMock.Verify(s => s.CompleteMemoUpdateAsync(
+			It.IsAny<Guid>(), It.IsAny<Guid>(), YnabSyncStatus.Failed, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	private TransactionEntity ArrangeResolve(bool memoHasReceiptLink)
+	{
+		SetupBudgetSelection(BudgetId);
+		ReceiptEntity receipt = CreateReceipt("Walmart");
+		string? memo = memoHasReceiptLink ? $"Receipt: /receipts/{receipt.Id}" : null;
+		TransactionEntity transaction = CreateTransaction(receipt.Id, 25.50m);
+		_transactionRepoMock
+			.Setup(r => r.GetByIdAsync(transaction.Id, It.IsAny<CancellationToken>()))
+			.ReturnsAsync(transaction);
+		SetupReceiptRepo(receipt);
+		YnabTransaction remote = new("yt-1", transaction.Date, -25500, memo, "cleared", true, "acc-1", null, "Walmart");
+		_ynabClientMock
+			.Setup(c => c.GetTransactionAsync(BudgetId, "yt-1", It.IsAny<CancellationToken>()))
+			.ReturnsAsync(remote);
+		return transaction;
+	}
+
+	private void VerifyNoCompletion() =>
+		_syncRecordServiceMock.Verify(s => s.CompleteMemoUpdateAsync(
+			It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<YnabSyncStatus>(), It.IsAny<string?>(),
+			It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
 
 	#endregion
 
@@ -876,8 +1029,11 @@ public class YnabMemoSyncServiceTests
 	private void SetupSyncRecordUpdate()
 	{
 		_syncRecordServiceMock
-			.Setup(s => s.UpdateStatusAsync(It.IsAny<Guid>(), It.IsAny<YnabSyncStatus>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-			.Returns(Task.CompletedTask);
+			.Setup(s => s.TryClaimMemoUpdateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(ClaimToken);
+		_syncRecordServiceMock
+			.Setup(s => s.CompleteMemoUpdateAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<YnabSyncStatus>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(true);
 	}
 
 	#endregion

@@ -500,4 +500,63 @@ public class MigrationSafetyTests(PostgresFixture fixture) : IClassFixture<Postg
 		await context.Database.ExecuteSqlRawAsync("""DELETE FROM "Cards" WHERE "Id" = {0};""", cardId);
 		await context.Database.ExecuteSqlRawAsync("""DELETE FROM "Accounts" WHERE "Id" = {0};""", cardId);
 	}
+
+	[Fact]
+	public async Task RequireSyncedAtForSyncedYnabRecords_BackfillsSyncedRowsFromUpdatedAt()
+	{
+		const string priorMigration = "20261101121424_MakeReviewItemPreparedLinear";
+		DateTimeOffset updatedAt = new(2026, 11, 1, 12, 30, 0, TimeSpan.Zero);
+		DateTimeOffset originalSyncedAt = new(2026, 10, 1, 8, 0, 0, TimeSpan.Zero);
+		AccountEntity account = AccountEntityGenerator.Generate();
+		CardEntity card = CardEntityGenerator.Generate();
+		card.Id = account.Id;
+		card.AccountId = account.Id;
+		ReceiptEntity receipt = ReceiptEntityGenerator.Generate();
+		TransactionEntity transaction = TransactionEntityGenerator.Generate(receipt.Id, account.Id);
+		YnabSyncRecordEntity missing = MemoRecord(transaction.Id, "budget-missing", YnabSyncStatus.Synced, null, updatedAt);
+		YnabSyncRecordEntity tombstoned = MemoRecord(transaction.Id, "budget-tombstoned", YnabSyncStatus.Synced, null, updatedAt);
+		tombstoned.DeletedAt = updatedAt;
+		YnabSyncRecordEntity present = MemoRecord(transaction.Id, "budget-present", YnabSyncStatus.Synced, originalSyncedAt, updatedAt);
+		YnabSyncRecordEntity failed = MemoRecord(transaction.Id, "budget-failed", YnabSyncStatus.Failed, null, updatedAt);
+
+		await using MigrationDatabase database = await MigrationDatabase.CreateAsync(fixture, priorMigration);
+		await using (ApplicationDbContext seed = database.CreateDbContext())
+		{
+			seed.AddRange(account, card, receipt);
+			await seed.SaveChangesAsync();
+			seed.Transactions.Add(transaction);
+			await seed.SaveChangesAsync();
+			seed.YnabSyncRecords.AddRange(missing, tombstoned, present, failed);
+			await seed.SaveChangesAsync();
+		}
+
+		await using ApplicationDbContext context = database.CreateDbContext();
+		await context.GetInfrastructure().GetRequiredService<IMigrator>().MigrateAsync();
+
+		Dictionary<Guid, DateTimeOffset?> syncedAt = await context.YnabSyncRecords
+			.IgnoreQueryFilters()
+			.Where(row => row.LocalTransactionId == transaction.Id)
+			.ToDictionaryAsync(row => row.Id, row => row.SyncedAtUtc);
+		syncedAt[missing.Id].Should().Be(updatedAt);
+		syncedAt[tombstoned.Id].Should().Be(updatedAt);
+		syncedAt[present.Id].Should().Be(originalSyncedAt);
+		syncedAt[failed.Id].Should().BeNull();
+	}
+
+	private static YnabSyncRecordEntity MemoRecord(
+		Guid transactionId,
+		string budgetId,
+		YnabSyncStatus status,
+		DateTimeOffset? syncedAt,
+		DateTimeOffset updatedAt) => new()
+		{
+			Id = Guid.NewGuid(),
+			LocalTransactionId = transactionId,
+			YnabBudgetId = budgetId,
+			SyncType = YnabSyncType.MemoUpdate,
+			SyncStatus = status,
+			SyncedAtUtc = syncedAt,
+			CreatedAt = updatedAt,
+			UpdatedAt = updatedAt,
+		};
 }

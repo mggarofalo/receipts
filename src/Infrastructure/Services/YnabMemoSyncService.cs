@@ -22,6 +22,7 @@ public class YnabMemoSyncService(
 	internal const string ReceiptLinkPrefix = "Receipt: /receipts/";
 	internal const double FuzzyMatchThreshold = 0.3;
 	internal const string ReconciledClearedStatus = "reconciled";
+	internal const string MemoSyncInProgressError = "Another memo sync for this payment is in progress. Try again shortly.";
 
 	public Task<List<YnabMemoSyncResult>> SyncMemosByReceiptAsync(Guid receiptId, CancellationToken cancellationToken)
 		=> SyncOperationAsync([receiptId], cancellationToken);
@@ -257,52 +258,69 @@ public class YnabMemoSyncService(
 
 		string receiptLink = $"/receipts/{receipt.Id}";
 
-		// Idempotency: if memo already contains this receipt link, skip
+		// Remote state is authoritative after an interrupted PATCH or local status write.
+		// Every local status write below goes through a claim, so two attempts for the
+		// same payment cannot overwrite each other's outcome.
+		syncRecord ??= await syncRecordService.CreateAsync(transaction.Id, budgetId, YnabSyncType.MemoUpdate, cancellationToken);
+
 		if (ynabTransaction.Memo is not null && ynabTransaction.Memo.Contains(receiptLink))
 		{
-			// Remote state is authoritative after an interrupted PATCH or local status write.
-			if (syncRecord is null)
-			{
-				syncRecord = await syncRecordService.CreateAsync(transaction.Id, budgetId, YnabSyncType.MemoUpdate, cancellationToken);
-			}
 			if (syncRecord.SyncStatus != YnabSyncStatus.Synced
 				|| syncRecord.YnabTransactionId != ynabTransaction.Id
 				|| syncRecord.LastError is not null)
 			{
-				await syncRecordService.UpdateStatusAsync(syncRecord.Id, YnabSyncStatus.Synced, ynabTransaction.Id, null, cancellationToken);
+				// A held claim means another attempt is writing this record; it will
+				// observe the same link and record it.
+				Guid? repairClaim = await syncRecordService.TryClaimMemoUpdateAsync(syncRecord.Id, cancellationToken);
+				if (repairClaim is Guid repairToken)
+				{
+					await syncRecordService.CompleteMemoUpdateAsync(
+						syncRecord.Id, repairToken, YnabSyncStatus.Synced, ynabTransaction.Id, null, CancellationToken.None);
+				}
 			}
 
 			return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.AlreadySynced, ynabTransaction.Id, null, null);
 		}
 
-		// Build new memo
-		string newMemo = FormatMemo(ynabTransaction.Memo, receiptLink);
-
-		// Create sync record as pending
-		if (syncRecord is null)
+		Guid? claim = await syncRecordService.TryClaimMemoUpdateAsync(syncRecord.Id, cancellationToken);
+		if (claim is not Guid claimToken)
 		{
-			syncRecord = await syncRecordService.CreateAsync(transaction.Id, budgetId, YnabSyncType.MemoUpdate, cancellationToken);
+			return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Failed, null, MemoSyncInProgressError, null);
 		}
 
+		string newMemo = FormatMemo(ynabTransaction.Memo, receiptLink);
 		try
 		{
 			await ynabClient.UpdateTransactionMemoAsync(budgetId, ynabTransaction.Id, newMemo, cancellationToken);
-			await syncRecordService.UpdateStatusAsync(syncRecord.Id, YnabSyncStatus.Synced, ynabTransaction.Id, null, cancellationToken);
-
-			return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Synced, ynabTransaction.Id, null, null);
 		}
 		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 		{
-			// The remote PATCH may have completed. A retry reconciles its receipt link.
+			// The remote PATCH may have completed. The claim lapses with its lease and a
+			// retry reconciles the receipt link.
 			throw;
 		}
 		catch (Exception ex)
 		{
 			logger.LogError(ex, "Failed to update YNAB memo for transaction {YnabTransactionId}", ynabTransaction.Id);
-			await syncRecordService.UpdateStatusAsync(syncRecord.Id, YnabSyncStatus.Failed, null, ex.Message, cancellationToken);
+			await syncRecordService.CompleteMemoUpdateAsync(
+				syncRecord.Id, claimToken, YnabSyncStatus.Failed, null, ex.Message, CancellationToken.None);
 
 			return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Failed, null, ex.Message, null);
 		}
+
+		try
+		{
+			await syncRecordService.CompleteMemoUpdateAsync(
+				syncRecord.Id, claimToken, YnabSyncStatus.Synced, ynabTransaction.Id, null, CancellationToken.None);
+		}
+		catch (Exception ex)
+		{
+			// YNAB already holds the link, so the sync succeeded. The next attempt finds the
+			// link and repairs the local record once the claim's lease lapses.
+			logger.LogWarning(ex, "Failed to record memo sync for transaction {YnabTransactionId}", ynabTransaction.Id);
+		}
+
+		return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Synced, ynabTransaction.Id, null, null);
 	}
 
 	internal static string FormatMemo(string? existingMemo, string receiptLink)

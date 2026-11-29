@@ -171,6 +171,260 @@ public class YnabPushOperationConcurrencyTests(PostgresFixture fixture) : IClass
 		resumed.AttemptCount.Should().Be(2);
 	}
 
+	[Fact]
+	public async Task TryClaimPushOperation_UnknownPredecessor_KeepsUnknownAndItsEvidence()
+	{
+		Guid transactionId = await SeedTransactionAsync();
+		YnabSyncRecordRepository repository = Repository();
+		PreparedYnabPushOperation prepared = await repository.GetOrCreatePushOperationAsync(
+			Operation(transactionId, "import-unknown", "payload-unknown", "hash-unknown"), CancellationToken.None);
+		DateTimeOffset now = DateTimeOffset.UtcNow;
+		Guid firstToken = Guid.NewGuid();
+		(await repository.TryClaimPushOperationAsync(
+			prepared.Record.Id, firstToken, now, now.AddMinutes(-2), CancellationToken.None)).Should().NotBeNull();
+		(await repository.CompletePushOperationAsync(
+			prepared.Record.Id, firstToken, YnabSyncStatus.Unknown, null, "response lost",
+			now.AddSeconds(1), CancellationToken.None)).Should().BeTrue();
+
+		YnabSyncRecordEntity? reclaimed = await repository.TryClaimPushOperationAsync(
+			prepared.Record.Id, Guid.NewGuid(), now.AddSeconds(2), now.AddMinutes(-2), CancellationToken.None);
+
+		reclaimed.Should().NotBeNull();
+		reclaimed!.SyncStatus.Should().Be(YnabSyncStatus.Unknown);
+		reclaimed.LastError.Should().Be("response lost");
+		YnabSyncRecordEntity stored = await ReadAsync(prepared.Record.Id);
+		stored.SyncStatus.Should().Be(YnabSyncStatus.Unknown);
+		stored.LastError.Should().Be("response lost");
+		stored.AttemptCount.Should().Be(2);
+	}
+
+	[Fact]
+	public async Task TryClaimPushOperation_FailedPredecessor_ResetsToPendingAndClearsError()
+	{
+		Guid transactionId = await SeedTransactionAsync();
+		YnabSyncRecordRepository repository = Repository();
+		PreparedYnabPushOperation prepared = await repository.GetOrCreatePushOperationAsync(
+			Operation(transactionId, "import-failed", "payload-failed", "hash-failed"), CancellationToken.None);
+		DateTimeOffset now = DateTimeOffset.UtcNow;
+		Guid firstToken = Guid.NewGuid();
+		(await repository.TryClaimPushOperationAsync(
+			prepared.Record.Id, firstToken, now, now.AddMinutes(-2), CancellationToken.None)).Should().NotBeNull();
+		(await repository.CompletePushOperationAsync(
+			prepared.Record.Id, firstToken, YnabSyncStatus.Failed, null, "rejected",
+			now.AddSeconds(1), CancellationToken.None)).Should().BeTrue();
+
+		YnabSyncRecordEntity? reclaimed = await repository.TryClaimPushOperationAsync(
+			prepared.Record.Id, Guid.NewGuid(), now.AddSeconds(2), now.AddMinutes(-2), CancellationToken.None);
+
+		reclaimed.Should().NotBeNull();
+		reclaimed!.SyncStatus.Should().Be(YnabSyncStatus.Pending);
+		reclaimed.LastError.Should().BeNull();
+	}
+
+	[Fact]
+	public async Task MarkLegacyPushOperationUnknown_UnclaimedLegacyRow_WritesOnceThenIsIdempotent()
+	{
+		Guid transactionId = await SeedTransactionAsync();
+		YnabSyncRecordEntity legacy = await InsertAsync(Legacy(transactionId, YnabSyncStatus.Failed));
+		DateTimeOffset now = DateTimeOffset.UtcNow;
+
+		bool first = await Repository().MarkLegacyPushOperationUnknownAsync(legacy.Id, "legacy", now, CancellationToken.None);
+		bool repeat = await Repository().MarkLegacyPushOperationUnknownAsync(legacy.Id, "legacy", now, CancellationToken.None);
+
+		first.Should().BeTrue();
+		repeat.Should().BeFalse();
+		YnabSyncRecordEntity stored = await ReadAsync(legacy.Id);
+		stored.SyncStatus.Should().Be(YnabSyncStatus.Unknown);
+		stored.LastError.Should().Be("legacy");
+	}
+
+	[Fact]
+	public async Task MarkLegacyPushOperationUnknown_SyncedRow_IsRefused()
+	{
+		Guid transactionId = await SeedTransactionAsync();
+		YnabSyncRecordEntity row = Legacy(transactionId, YnabSyncStatus.Synced);
+		row.SyncedAtUtc = DateTimeOffset.UtcNow;
+		YnabSyncRecordEntity legacy = await InsertAsync(row);
+
+		bool written = await Repository().MarkLegacyPushOperationUnknownAsync(
+			legacy.Id, "legacy", DateTimeOffset.UtcNow, CancellationToken.None);
+
+		written.Should().BeFalse();
+		YnabSyncRecordEntity stored = await ReadAsync(legacy.Id);
+		stored.SyncStatus.Should().Be(YnabSyncStatus.Synced);
+		stored.LastError.Should().BeNull();
+	}
+
+	[Fact]
+	public async Task MarkLegacyPushOperationUnknown_ClaimedRow_IsRefused()
+	{
+		Guid transactionId = await SeedTransactionAsync();
+		YnabSyncRecordEntity row = Legacy(transactionId, YnabSyncStatus.Pending);
+		row.ClaimToken = Guid.NewGuid();
+		row.ClaimedAtUtc = DateTimeOffset.UtcNow;
+		YnabSyncRecordEntity legacy = await InsertAsync(row);
+
+		bool written = await Repository().MarkLegacyPushOperationUnknownAsync(
+			legacy.Id, "legacy", DateTimeOffset.UtcNow, CancellationToken.None);
+
+		written.Should().BeFalse();
+		(await ReadAsync(legacy.Id)).SyncStatus.Should().Be(YnabSyncStatus.Pending);
+	}
+
+	[Fact]
+	public async Task TryClaimMemoUpdate_ConcurrentClaims_HasOneWinnerAndOnlyWinnerCompletes()
+	{
+		Guid transactionId = await SeedTransactionAsync();
+		YnabSyncRecordEntity memo = await InsertAsync(Memo(transactionId));
+		Guid firstToken = Guid.NewGuid();
+		Guid secondToken = Guid.NewGuid();
+		DateTimeOffset now = DateTimeOffset.UtcNow;
+
+		bool[] claims = await Task.WhenAll(
+			Repository().TryClaimMemoUpdateAsync(memo.Id, firstToken, now, now.AddMinutes(-2), CancellationToken.None),
+			Repository().TryClaimMemoUpdateAsync(memo.Id, secondToken, now, now.AddMinutes(-2), CancellationToken.None));
+
+		claims.Count(claimed => claimed).Should().Be(1);
+		Guid winningToken = claims[0] ? firstToken : secondToken;
+		Guid losingToken = claims[0] ? secondToken : firstToken;
+		YnabSyncRecordEntity claimedRow = await ReadAsync(memo.Id);
+		claimedRow.ClaimToken.Should().Be(winningToken);
+		claimedRow.AttemptCount.Should().Be(1);
+		claimedRow.SyncStatus.Should().Be(YnabSyncStatus.Pending);
+		(await Repository().CompleteMemoUpdateAsync(
+			memo.Id, losingToken, YnabSyncStatus.Failed, null, "loser", now.AddSeconds(1), CancellationToken.None))
+			.Should().BeFalse();
+		(await Repository().CompleteMemoUpdateAsync(
+			memo.Id, winningToken, YnabSyncStatus.Synced, "remote-1", null, now.AddSeconds(2), CancellationToken.None))
+			.Should().BeTrue();
+
+		YnabSyncRecordEntity stored = await ReadAsync(memo.Id);
+		stored.SyncStatus.Should().Be(YnabSyncStatus.Synced);
+		stored.YnabTransactionId.Should().Be("remote-1");
+		stored.SyncedAtUtc.Should().NotBeNull();
+		stored.ClaimToken.Should().BeNull();
+		stored.ClaimedAtUtc.Should().BeNull();
+	}
+
+	[Fact]
+	public async Task CompleteMemoUpdate_StaleTokenAfterLeaseTakeover_IsRefused()
+	{
+		Guid transactionId = await SeedTransactionAsync();
+		YnabSyncRecordEntity memo = await InsertAsync(Memo(transactionId));
+		DateTimeOffset start = DateTimeOffset.UtcNow;
+		Guid staleToken = Guid.NewGuid();
+		Guid currentToken = Guid.NewGuid();
+		(await Repository().TryClaimMemoUpdateAsync(memo.Id, staleToken, start, start.AddMinutes(-2), CancellationToken.None))
+			.Should().BeTrue();
+		(await Repository().TryClaimMemoUpdateAsync(memo.Id, Guid.NewGuid(), start.AddSeconds(30), start.AddMinutes(-1), CancellationToken.None))
+			.Should().BeFalse("the first lease is still active");
+		(await Repository().TryClaimMemoUpdateAsync(memo.Id, currentToken, start.AddMinutes(3), start.AddMinutes(1), CancellationToken.None))
+			.Should().BeTrue("an expired lease can be taken over");
+
+		bool staleCompleted = await Repository().CompleteMemoUpdateAsync(
+			memo.Id, staleToken, YnabSyncStatus.Synced, "stale", null, start.AddMinutes(4), CancellationToken.None);
+
+		staleCompleted.Should().BeFalse();
+		YnabSyncRecordEntity stored = await ReadAsync(memo.Id);
+		stored.ClaimToken.Should().Be(currentToken);
+		stored.SyncStatus.Should().Be(YnabSyncStatus.Pending);
+		stored.YnabTransactionId.Should().BeNull();
+		stored.AttemptCount.Should().Be(2);
+	}
+
+	[Fact]
+	public async Task CompleteMemoUpdate_FailedAfterSynced_DoesNotDemoteConfirmedLink()
+	{
+		Guid transactionId = await SeedTransactionAsync();
+		YnabSyncRecordEntity memo = await InsertAsync(Memo(transactionId));
+		DateTimeOffset now = DateTimeOffset.UtcNow;
+		Guid firstToken = Guid.NewGuid();
+		Guid secondToken = Guid.NewGuid();
+		(await Repository().TryClaimMemoUpdateAsync(memo.Id, firstToken, now, now.AddMinutes(-2), CancellationToken.None))
+			.Should().BeTrue();
+		(await Repository().CompleteMemoUpdateAsync(
+			memo.Id, firstToken, YnabSyncStatus.Synced, "remote-1", null, now.AddSeconds(1), CancellationToken.None))
+			.Should().BeTrue();
+		DateTimeOffset? syncedAt = (await ReadAsync(memo.Id)).SyncedAtUtc;
+		(await Repository().TryClaimMemoUpdateAsync(memo.Id, secondToken, now.AddSeconds(2), now.AddMinutes(-2), CancellationToken.None))
+			.Should().BeTrue();
+
+		bool demoted = await Repository().CompleteMemoUpdateAsync(
+			memo.Id, secondToken, YnabSyncStatus.Failed, null, "late failure", now.AddSeconds(3), CancellationToken.None);
+
+		demoted.Should().BeFalse();
+		YnabSyncRecordEntity stored = await ReadAsync(memo.Id);
+		stored.SyncStatus.Should().Be(YnabSyncStatus.Synced);
+		stored.LastError.Should().BeNull();
+		stored.YnabTransactionId.Should().Be("remote-1");
+		stored.SyncedAtUtc.Should().Be(syncedAt);
+	}
+
+	[Fact]
+	public async Task TryClaimMemoUpdate_PushRow_IsRefused()
+	{
+		Guid transactionId = await SeedTransactionAsync();
+		PreparedYnabPushOperation push = await Repository().GetOrCreatePushOperationAsync(
+			Operation(transactionId, "import-memo-guard", "payload", "hash"), CancellationToken.None);
+
+		bool claimed = await Repository().TryClaimMemoUpdateAsync(
+			push.Record.Id, Guid.NewGuid(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(-2), CancellationToken.None);
+
+		claimed.Should().BeFalse();
+		(await ReadAsync(push.Record.Id)).ClaimToken.Should().BeNull();
+	}
+
+	[Fact]
+	public async Task SyncedRowWithoutSyncedAt_ViolatesCheckConstraint()
+	{
+		Guid transactionId = await SeedTransactionAsync();
+		YnabSyncRecordEntity row = Memo(transactionId);
+		row.SyncStatus = YnabSyncStatus.Synced;
+		row.SyncedAtUtc = null;
+
+		Func<Task> act = () => InsertAsync(row);
+
+		DbUpdateException exception = (await act.Should().ThrowAsync<DbUpdateException>()).Which;
+		exception.InnerException.Should().BeOfType<Npgsql.PostgresException>()
+			.Which.ConstraintName.Should().Be("CK_YnabSyncRecords_SyncedAt");
+	}
+
+	private async Task<YnabSyncRecordEntity> InsertAsync(YnabSyncRecordEntity row)
+	{
+		await using ApplicationDbContext context = fixture.CreateDbContext();
+		context.YnabSyncRecords.Add(row);
+		await context.SaveChangesAsync();
+		return row;
+	}
+
+	private async Task<YnabSyncRecordEntity> ReadAsync(Guid id)
+	{
+		await using ApplicationDbContext read = fixture.CreateDbContext();
+		return await read.YnabSyncRecords.IgnoreQueryFilters().AsNoTracking().SingleAsync(row => row.Id == id);
+	}
+
+	private static YnabSyncRecordEntity Memo(Guid transactionId) => new()
+	{
+		Id = Guid.NewGuid(),
+		LocalTransactionId = transactionId,
+		YnabBudgetId = "budget-operation-tests",
+		SyncType = YnabSyncType.MemoUpdate,
+		SyncStatus = YnabSyncStatus.Pending,
+		CreatedAt = DateTimeOffset.UtcNow,
+		UpdatedAt = DateTimeOffset.UtcNow,
+	};
+
+	private static YnabSyncRecordEntity Legacy(Guid transactionId, YnabSyncStatus status) => new()
+	{
+		Id = Guid.NewGuid(),
+		LocalTransactionId = transactionId,
+		YnabBudgetId = "budget-operation-tests",
+		SyncType = YnabSyncType.TransactionPush,
+		SyncStatus = status,
+		CreatedAt = DateTimeOffset.UtcNow,
+		UpdatedAt = DateTimeOffset.UtcNow,
+	};
+
 	private YnabSyncRecordRepository Repository() => new(new ContextFactory(fixture.CreateOptions()));
 
 	private async Task<Guid> SeedTransactionAsync()

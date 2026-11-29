@@ -341,11 +341,12 @@ public class YnabMemoMatchingOwnershipTests
 			records.Setup(service => service.GetByTransactionTypeAndBudgetAsync(It.IsAny<Guid>(), It.IsAny<YnabSyncType>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
 				.ReturnsAsync((Guid id, YnabSyncType type, string selectedBudget, CancellationToken _) => Records.GetValueOrDefault((id, type, selectedBudget)));
 			records.Setup(service => service.CreateAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<YnabSyncType>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid id, string selectedBudget, YnabSyncType type, CancellationToken _) => Records[(id, type, selectedBudget)] = new(Guid.NewGuid(), id, null, selectedBudget, null, type, YnabSyncStatus.Pending, null, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
-			records.Setup(service => service.UpdateStatusAsync(It.IsAny<Guid>(), It.IsAny<YnabSyncStatus>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).Callback((Guid id, YnabSyncStatus status, string? remoteId, string? error, CancellationToken _) =>
+			records.Setup(service => service.TryClaimMemoUpdateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => Guid.NewGuid());
+			records.Setup(service => service.CompleteMemoUpdateAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<YnabSyncStatus>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).Callback((Guid id, Guid _, YnabSyncStatus status, string? remoteId, string? error, CancellationToken _) =>
 			{
 				var entry = Records.Single(entry => entry.Value.Id == id);
 				Records[entry.Key] = entry.Value with { SyncStatus = status, YnabTransactionId = remoteId ?? entry.Value.YnabTransactionId, LastError = error };
-			}).Returns(Task.CompletedTask);
+			}).ReturnsAsync(true);
 			ServiceCollection services = new();
 			services.AddSingleton<IYnabApiClient>(api).AddSingleton(budget.Object).AddSingleton(mappings.Object).AddSingleton(records.Object).AddSingleton(receipts.Object).AddSingleton(transactions.Object).AddSingleton<ILogger<YnabMemoSyncService>>(NullLogger<YnabMemoSyncService>.Instance).AddTransient<YnabMemoSyncService>();
 			_provider = services.BuildServiceProvider();

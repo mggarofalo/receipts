@@ -41,17 +41,171 @@ public class YnabSyncRecordServiceTests
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
-	public async Task UpdateStatusAsync_PublishesOnlyWhenRepositoryUpdated(bool updated)
+	public async Task CompleteMemoUpdateAsync_PublishesOnlyWhenRepositoryUpdated(bool updated)
 	{
+		// Arrange
 		Guid id = Guid.NewGuid();
-		_repositoryMock.Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(new YnabSyncRecordEntity { Id = id, YnabBudgetId = "budget" });
-		_repositoryMock.Setup(r => r.UpdateAsync(It.IsAny<YnabSyncRecordEntity>(), It.IsAny<CancellationToken>()))
+		Guid claimToken = Guid.NewGuid();
+		_repositoryMock.Setup(r => r.CompleteMemoUpdateAsync(
+				id, claimToken, YnabSyncStatus.Synced, "remote", null,
+				It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
 			.ReturnsAsync(updated);
 
-		await _service.UpdateStatusAsync(id, YnabSyncStatus.Synced, "remote", null, CancellationToken.None);
+		// Act
+		bool completed = await _service.CompleteMemoUpdateAsync(
+			id, claimToken, YnabSyncStatus.Synced, "remote", null, CancellationToken.None);
 
+		// Assert
+		completed.Should().Be(updated);
 		VerifyPublished(CommittedChangeType.Updated, id, updated ? Times.Once() : Times.Never());
+	}
+
+	[Theory]
+	[InlineData(YnabSyncStatus.Pending)]
+	[InlineData(YnabSyncStatus.Unknown)]
+	public async Task CompleteMemoUpdateAsync_NonTerminalStatus_ThrowsWithoutWriting(YnabSyncStatus status)
+	{
+		// Arrange
+		Guid id = Guid.NewGuid();
+
+		// Act
+		Func<Task> act = () => _service.CompleteMemoUpdateAsync(
+			id, Guid.NewGuid(), status, null, null, CancellationToken.None);
+
+		// Assert
+		await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+		_repositoryMock.Verify(r => r.CompleteMemoUpdateAsync(
+			It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<YnabSyncStatus>(), It.IsAny<string?>(),
+			It.IsAny<string?>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Never);
+		VerifyPublished(CommittedChangeType.Updated, id, Times.Never());
+	}
+
+	[Fact]
+	public async Task CompleteMemoUpdateAsync_Failed_PassesErrorToRepository()
+	{
+		// Arrange
+		Guid id = Guid.NewGuid();
+		Guid claimToken = Guid.NewGuid();
+		_repositoryMock.Setup(r => r.CompleteMemoUpdateAsync(
+				id, claimToken, YnabSyncStatus.Failed, null, "boom",
+				It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(true);
+
+		// Act
+		bool completed = await _service.CompleteMemoUpdateAsync(
+			id, claimToken, YnabSyncStatus.Failed, null, "boom", CancellationToken.None);
+
+		// Assert
+		completed.Should().BeTrue();
+		VerifyPublished(CommittedChangeType.Updated, id, Times.Once());
+	}
+
+	[Fact]
+	public async Task TryClaimMemoUpdateAsync_Claimed_ReturnsTokenPassedToRepositoryAndPublishes()
+	{
+		// Arrange
+		Guid id = Guid.NewGuid();
+		Guid? repositoryToken = null;
+		_repositoryMock.Setup(r => r.TryClaimMemoUpdateAsync(
+				id, It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+			.Callback((Guid _, Guid token, DateTimeOffset now, DateTimeOffset staleBefore, CancellationToken _) =>
+			{
+				repositoryToken = token;
+				staleBefore.Should().BeBefore(now);
+			})
+			.ReturnsAsync(true);
+
+		// Act
+		Guid? claim = await _service.TryClaimMemoUpdateAsync(id, CancellationToken.None);
+
+		// Assert
+		claim.Should().NotBeNull();
+		claim.Should().Be(repositoryToken);
+		VerifyPublished(CommittedChangeType.Updated, id, Times.Once());
+	}
+
+	[Fact]
+	public async Task TryClaimMemoUpdateAsync_Held_ReturnsNullWithoutPublishing()
+	{
+		// Arrange
+		Guid id = Guid.NewGuid();
+		_repositoryMock.Setup(r => r.TryClaimMemoUpdateAsync(
+				id, It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(false);
+
+		// Act
+		Guid? claim = await _service.TryClaimMemoUpdateAsync(id, CancellationToken.None);
+
+		// Assert
+		claim.Should().BeNull();
+		VerifyPublished(CommittedChangeType.Updated, id, Times.Never());
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task PreparePushOperationAsync_LegacyRow_MarksUnknownThroughConditionalWrite(bool written)
+	{
+		// Arrange
+		Guid id = Guid.NewGuid();
+		YnabSyncRecordEntity legacy = new()
+		{
+			Id = id,
+			LocalTransactionId = Guid.NewGuid(),
+			YnabBudgetId = SelectedBudgetId,
+			SyncType = YnabSyncType.TransactionPush,
+			SyncStatus = YnabSyncStatus.Failed,
+			AttemptCount = 3,
+		};
+		_repositoryMock.Setup(r => r.GetOrCreatePushOperationAsync(
+				It.IsAny<YnabSyncRecordEntity>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new PreparedYnabPushOperation(legacy, false));
+		_repositoryMock.Setup(r => r.MarkLegacyPushOperationUnknownAsync(
+				id, It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(written);
+		YnabCreateTransactionRequest request = new(
+			"account", new DateOnly(2026, 9, 1), -1000, "memo", "Store", "category", false, ImportId: "YNAB:x:1");
+
+		// Act
+		YnabPushOperation operation = await _service.PreparePushOperationAsync(
+			legacy.LocalTransactionId, SelectedBudgetId, request, "source", CancellationToken.None);
+
+		// Assert
+		operation.SyncStatus.Should().Be(YnabSyncStatus.Unknown);
+		operation.LastError.Should().Contain("predates immutable operation tracking");
+		_repositoryMock.Verify(r => r.MarkLegacyPushOperationUnknownAsync(
+			id, operation.LastError!, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Once);
+		VerifyPublished(CommittedChangeType.Updated, id, written ? Times.Once() : Times.Never());
+	}
+
+	[Fact]
+	public async Task PreparePushOperationAsync_LegacyRowAlreadyUnknown_DoesNotWrite()
+	{
+		// Arrange
+		Guid id = Guid.NewGuid();
+		YnabSyncRecordEntity legacy = new()
+		{
+			Id = id,
+			LocalTransactionId = Guid.NewGuid(),
+			YnabBudgetId = SelectedBudgetId,
+			SyncType = YnabSyncType.TransactionPush,
+			SyncStatus = YnabSyncStatus.Unknown,
+			LastError = "This YNAB attempt predates immutable operation tracking and cannot be retried automatically. Review the destination transaction before resolving it.",
+		};
+		_repositoryMock.Setup(r => r.GetOrCreatePushOperationAsync(
+				It.IsAny<YnabSyncRecordEntity>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new PreparedYnabPushOperation(legacy, false));
+		YnabCreateTransactionRequest request = new(
+			"account", new DateOnly(2026, 9, 1), -1000, "memo", "Store", "category", false, ImportId: "YNAB:x:1");
+
+		// Act
+		YnabPushOperation operation = await _service.PreparePushOperationAsync(
+			legacy.LocalTransactionId, SelectedBudgetId, request, "source", CancellationToken.None);
+
+		// Assert
+		operation.SyncStatus.Should().Be(YnabSyncStatus.Unknown);
+		_repositoryMock.Verify(r => r.MarkLegacyPushOperationUnknownAsync(
+			It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 
 	private void VerifyPublished(CommittedChangeType type, Guid id, Times times) =>
