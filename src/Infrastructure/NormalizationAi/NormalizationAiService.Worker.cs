@@ -14,6 +14,8 @@ public sealed partial class NormalizationAiService
 		DateTimeOffset now = timeProvider.GetUtcNow();
 		foreach (NormalizationAiRunEntity run in await context.NormalizationAiRuns.Where(run => run.State == "running" && run.LeaseExpiresAt <= now).ToListAsync(cancellationToken))
 		{ Finish(run, "unknown", "unknown_outcome", "The worker stopped before a durable result. Usage may have occurred; retry only deliberately."); }
+		// Flush the recovered states inside the lock so the retention query sees them as unknown in this pass.
+		await context.SaveChangesAsync(cancellationToken);
 		await ExpireUnacceptedAsync(context, cancellationToken);
 		await context.SaveChangesAsync(cancellationToken);
 		await lease.CommitAsync(cancellationToken);
@@ -33,7 +35,7 @@ public sealed partial class NormalizationAiService
 			accepted.Revision = Guid.NewGuid();
 		}
 		foreach (NormalizationAiRunEntity run in await context.NormalizationAiRuns.Include(run => run.Proposals)
-			.Where(run => run.State != "applied" && run.State != "expired" && run.CreatedAt < cutoff).ToListAsync(cancellationToken))
+			.Where(run => NormalizationAiDecisionPolicy.RetentionSweepStates.Contains(run.State) && run.CreatedAt < cutoff).ToListAsync(cancellationToken))
 		{
 			// Keep the non-payload request tombstone so a delayed retry of an old HTTP request
 			// cannot incur usage again after its source text and candidates have been purged.
