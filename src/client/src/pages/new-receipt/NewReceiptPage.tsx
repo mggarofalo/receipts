@@ -42,6 +42,7 @@ import {
   type ReceiptAdjustment,
 } from "./AdjustmentsSection";
 import { BalanceSidebar } from "./BalanceSidebar";
+import { isLeaving, useNewReceiptLifecycle } from "./newReceiptLifecycle";
 import { Combobox } from "@/components/ui/combobox";
 import { DateInput } from "@/components/ui/date-input";
 import { CurrencyInput } from "@/components/ui/currency-input";
@@ -102,14 +103,17 @@ export function NewReceiptPage() {
   const [occasionId, setOccasionId] = useState<string | null>(null);
   const { envelopes } = useEnvelopes();
   const { occasions } = useOccasions();
-  const [showDiscard, setShowDiscard] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { phase, getPhase, send } = useNewReceiptLifecycle();
   const [submitErrorSummary, setSubmitErrorSummary] = useState<string | null>(
     null,
   );
   const [saveError, setSaveError] = useState<unknown>();
   const errorSummaryId = useId();
   const saveAttempt = useRef<{ fingerprint: string; id: string } | null>(null);
+  // The session this page was opened in. A navigation made after it ends
+  // (logout, credentials replaced in another tab) is an auth redirect, not the
+  // user leaving their draft, so it is never blocked.
+  const [openedInSession] = useState(getSessionVersion);
 
   const { mutateAsync: createCompleteReceiptAsync } =
     useCreateCompleteReceipt();
@@ -147,16 +151,11 @@ export function NewReceiptPage() {
     items.length > 0 ||
     adjustments.length > 0;
 
-  // Tracks a successful save (so we don't block the post-save redirect) and an
-  // in-flight discard decision (so the dialog's close handler doesn't cancel a
-  // navigation we deliberately let through). RECEIPTS-785.
-  const hasSavedRef = useRef(false);
-  const proceedingRef = useRef(false);
-  const discardingRef = useRef(false);
-
   // Intercept in-app navigation (sidebar links, the g>r chord, browser
   // back/forward) whenever there's unsaved data, so a long manual entry isn't
-  // silently destroyed. Inert when the form is empty or after a successful save.
+  // silently destroyed. Inert when the form is empty or once the page has
+  // decided to leave (saved or discarded), and never for an auth redirect.
+  // RECEIPTS-785, RECEIPTS-1166.
   const blocker = useBlocker(
     useCallback(
       ({
@@ -167,19 +166,32 @@ export function NewReceiptPage() {
         nextLocation: { pathname: string };
       }) =>
         hasData &&
-        !hasSavedRef.current &&
-        !discardingRef.current &&
+        !isLeaving(getPhase()) &&
+        getSessionVersion() === openedInSession &&
         currentLocation.pathname !== nextLocation.pathname,
-      [hasData],
+      [hasData, getPhase, openedInSession],
     ),
   );
 
-  // Surface the existing discard dialog when the blocker trips.
+  // The latest blocker, for handleSubmit to read once its save settles (its
+  // own closure holds the blocker from the click).
+  const blockerRef = useRef(blocker);
+
+  // useBlocker reports a blocked navigation only as router state, not as an
+  // event we can handle, so reacting to it needs an Effect (docs/react/
+  // effects.md: syncing with an external system). A blocked navigation asks
+  // to discard. While a save is in flight the lifecycle refuses; the
+  // navigation is held, and handleSubmit settles it when the save finishes.
+  // `phase` is deliberately not a dependency: react-router commits reset() as
+  // a transition, so a render can show "editing" while this blocker is still
+  // "blocked", and re-running then would reopen a dismissed dialog.
   useEffect(() => {
-    if (blocker.state === "blocked") {
-      setShowDiscard(true);
+    blockerRef.current = blocker;
+    if (blocker.state !== "blocked") return;
+    if (!send("discardRequested")) {
+      toast.info("Saving the receipt first. You'll leave once it's saved.");
     }
-  }, [blocker.state]);
+  }, [blocker, send]);
 
   // Warn on hard exits the in-app blocker can't see: refresh, tab/window close,
   // and full-page browser navigation.
@@ -195,39 +207,39 @@ export function NewReceiptPage() {
 
   const handleCancel = useCallback(() => {
     if (hasData) {
-      setShowDiscard(true);
-    } else {
+      send("discardRequested");
+    } else if (send("discardConfirmed")) {
       navigate("/receipts");
     }
-  }, [hasData, navigate]);
+  }, [hasData, navigate, send]);
 
   const handleDiscard = useCallback(() => {
-    setShowDiscard(false);
+    if (!send("discardConfirmed")) return;
     if (blocker.state === "blocked") {
       // A real navigation is pending (sidebar link, back button) — let it go.
-      proceedingRef.current = true;
       blocker.proceed();
     } else {
-      // Dialog was opened by the Cancel button; navigate past the blocker.
-      discardingRef.current = true;
+      // Dialog was opened by the Cancel button.
       navigate("/receipts");
     }
-  }, [blocker, navigate]);
+  }, [blocker, navigate, send]);
 
   const handleDiscardDialogOpenChange = useCallback(
     (open: boolean) => {
-      setShowDiscard(open);
       // Closing without choosing "Discard" (Continue editing, Escape) means the
-      // user is staying — release any pending navigation block.
-      if (!open && !proceedingRef.current && blocker.state === "blocked") {
+      // user is staying — release any pending navigation block. After Discard
+      // the phase is already "discarded", so this is refused and the pending
+      // navigation is left to proceed.
+      if (!open && send("discardDismissed") && blocker.state === "blocked") {
         blocker.reset();
       }
-      if (!open) proceedingRef.current = false;
     },
-    [blocker],
+    [blocker, send],
   );
 
-  const handleSubmit = useCallback(async () => {
+  // Validates and saves the receipt. Resolves to the new receipt's id, or
+  // null when validation or the save failed (already reported to the user).
+  const saveReceipt = useCallback(async (): Promise<string | null> => {
     // Validate header form first
     const valid = await form.trigger(undefined, { shouldFocus: true });
     if (!valid) {
@@ -239,7 +251,7 @@ export function NewReceiptPage() {
       setSubmitErrorSummary(
         "Please fix the highlighted fields before submitting.",
       );
-      return;
+      return null;
     }
     // Clear any previous error summary on a valid attempt
     setSubmitErrorSummary(null);
@@ -249,15 +261,14 @@ export function NewReceiptPage() {
 
     if (transactions.length === 0) {
       toast.error("Add at least one transaction.");
-      return;
+      return null;
     }
 
     if (items.length === 0) {
       toast.error("Add at least one line item.");
-      return;
+      return null;
     }
 
-    setIsSubmitting(true);
     try {
       addLocation(headerValues.location);
 
@@ -309,21 +320,14 @@ export function NewReceiptPage() {
       });
 
       assertSessionCurrent(sessionVersion);
-      const receiptId = (result as { receipt: { id: string } }).receipt.id;
-
-      // Mark saved BEFORE navigating so the unsaved-work blocker lets the
-      // success redirect through (RECEIPTS-785).
-      hasSavedRef.current = true;
-      toast.success("Receipt saved");
-      navigate(`/receipts/${receiptId}`);
+      return (result as { receipt: { id: string } }).receipt.id;
     } catch (error) {
-      if (isAbortError(error)) return;
+      if (isAbortError(error)) return null;
       const message = extractErrorMessage(error) ?? "Failed to create receipt.";
       setSubmitErrorSummary(message);
       setSaveError(error);
       toast.error(message);
-    } finally {
-      setIsSubmitting(false);
+      return null;
     }
   }, [
     form,
@@ -334,9 +338,40 @@ export function NewReceiptPage() {
     occasionId,
     createCompleteReceiptAsync,
     addLocation,
-    navigate,
-    setSubmitErrorSummary,
   ]);
+
+  const handleSubmit = useCallback(async () => {
+    // Claim the submit before any await so a second click in the same frame
+    // is refused rather than starting a second save.
+    if (!send("submitStarted")) return;
+    let receiptId: string | null = null;
+    try {
+      receiptId = await saveReceipt();
+    } finally {
+      // An unexpected throw (e.g. from validation) must not strand the page
+      // in "submitting" with Cancel disabled and navigation held.
+      if (receiptId === null) {
+        send("submitFailed");
+        // A navigation held during the save now gets the usual question:
+        // Discard lets it go, Continue editing releases it.
+        if (blockerRef.current.state === "blocked") send("discardRequested");
+      }
+    }
+    if (receiptId === null) {
+      return;
+    }
+    // Leave the submitting phase BEFORE navigating so the unsaved-work
+    // blocker lets the success redirect through (RECEIPTS-785).
+    send("submitSucceeded");
+    toast.success("Receipt saved");
+    const held = blockerRef.current;
+    if (held.state === "blocked") {
+      // The user asked to go somewhere during the save; take them there.
+      held.proceed();
+    } else {
+      navigate(`/receipts/${receiptId}`);
+    }
+  }, [saveReceipt, send, navigate]);
 
   return (
     <div className="min-w-0 space-y-4">
@@ -471,14 +506,14 @@ export function NewReceiptPage() {
           taxAmount={taxAmount}
           adjustmentTotal={adjustmentTotal}
           transactionTotal={transactionTotal}
-          isSubmitting={isSubmitting}
+          isSubmitting={phase === "submitting"}
           onSubmit={handleSubmit}
           onCancel={handleCancel}
         />
       </div>
 
       <AlertDialog
-        open={showDiscard}
+        open={phase === "confirmingDiscard"}
         onOpenChange={handleDiscardDialogOpenChange}
       >
         <AlertDialogContent>
