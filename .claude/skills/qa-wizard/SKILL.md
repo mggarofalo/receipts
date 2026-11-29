@@ -1,8 +1,9 @@
 ---
 name: qa-wizard
 description: >
-  End-to-end test of the 4-step receipt creation wizard, admin flows
-  (audit log, recycle bin, user management), and error handling.
+  End-to-end test of the single-page New Receipt form (header, transactions,
+  line items, balance, submit, discard), admin flows (audit log, recycle bin,
+  user management), and error handling.
   Uses agent-browser + Aspire MCP. Produces a comprehensive pass/fail report.
 allowed-tools: Bash, Read, Grep, Glob, mcp__aspire__list_resources, mcp__aspire__list_console_logs
 user_invocable: true
@@ -11,7 +12,10 @@ argument: ""
 
 # QA Wizard Testing
 
-End-to-end test of the receipt creation wizard, admin-only features, and error handling flows.
+End-to-end test of the New Receipt form, admin-only features, and error handling flows.
+
+The skill keeps its historical name `qa-wizard`; the receipt entry it tests used to be a
+4-step wizard and is now one page at `/receipts/new`.
 
 **Duration:** ~5 minutes
 
@@ -19,7 +23,7 @@ End-to-end test of the receipt creation wizard, admin-only features, and error h
 
 - Aspire must be running (F5 or `dotnet run --project src/Receipts.AppHost`)
 - agent-browser must be installed globally
-- At least one account and one category must exist (for the wizard to reference). If not, create them first via `/qa-crud accounts` and `/qa-crud categories`.
+- At least one card must exist, because every transaction is paid by a card. Create one on `/cards` (under an account from `/accounts`) if none exists. A category path is optional for line items.
 
 ## References
 
@@ -32,13 +36,21 @@ Before starting, read the reference file:
 2. **Login:** Follow the login flow from `qa-common.md` (try `Admin123!@#` first, fall back to `QaTest2024!@#`, handle password change if needed).
 3. **Verify:** Confirm dashboard loads.
 
-## Phase 2: Wizard Happy Path
+## Phase 2: New Receipt Happy Path
 
-Navigate through all 4 steps of the receipt creation wizard.
+`/receipts/new` is a **single-page form**, not a multi-step wizard: there is no stepper and
+no Next button. The page shows, top to bottom, a receipt header (Location, Date, Tax Amount,
+plus the optional Paid-from and Occasion chips), a **Transactions** card, a **Line Items**
+card, an **Adjustments** card, and a sticky balance bar with **Cancel** and
+**Submit Receipt**. Everything is saved in one request when you submit.
 
-### Step 1: Trip Details
+The values below are chosen so the receipt balances: one item at $10.00 + $1.50 tax =
+$11.50 receipt total, paid by one $11.50 transaction. **Submit Receipt** stays disabled
+until the receipt total and the transaction total agree to within $0.01.
 
-1. Navigate to the wizard:
+### 2.1: Open the form
+
+1. Navigate to the form:
    ```
    agent-browser open ${BASE_URL}/receipts/new
    ```
@@ -49,136 +61,105 @@ Navigate through all 4 steps of the receipt creation wizard.
    ```
 3. Verify:
    - H1 says "New Receipt"
-   - Card title says "Trip Details"
-   - Stepper shows Step 1 as active
+   - The header fields Location, Date and Tax Amount are visible
+   - Cards titled "Transactions", "Line Items" and "Adjustments" are visible
+   - The balance bar shows "Receipt total" and a **Submit Receipt** button
+   - There is no stepper and no **Next** button
 
-4. Fill **Location** (Combobox with `allowCustom`):
+4. Record: **Form loads — PASS/FAIL**
+
+### 2.2: Receipt header
+
+1. Fill **Location** (Combobox with `allowCustom`):
    - Click the Location combobox trigger button
    - Snapshot to see the popover
    - Type a custom value in the search input: `agent-browser fill @eN "QA Store"`
-   - The combobox should show "QA Store" as a custom option or accept it
    - If there's a create/select option for "QA Store", click it; otherwise press Enter
 
-5. Fill **Date** (DateInput):
+2. Fill **Date** (DateInput; future dates are rejected):
    ```
    agent-browser fill @eN "2026-03-18"
    ```
 
-6. Fill **Tax Amount** (CurrencyInput):
+3. Fill **Tax Amount** (CurrencyInput):
    - Try `agent-browser fill @eN "1.50"` first
    - If the value doesn't stick, use the nativeInputValueSetter pattern from `qa-common.md`
 
-7. Click **Next** button:
-   ```
-   agent-browser click @eN
-   ```
+4. Leave **Paid from** and **Occasion** unset (both are optional).
 
-8. Wait and verify Step 2 loads:
-   ```
-   agent-browser wait --load networkidle
-   agent-browser snapshot -i
-   ```
-   Verify card title says "Transactions".
+5. Record: **Header — PASS/FAIL**
 
-9. Record: **Step 1 — PASS/FAIL**
+### 2.3: Transactions
 
-### Step 2: Transactions
-
-1. Fill **Account** (Combobox — select existing):
-   - Click the Account combobox trigger
+1. Fill **Card** (Combobox, required):
+   - Click the Card combobox trigger
    - Snapshot to see options
-   - Click the first available account option
+   - Click the first available card option. The **Account** combobox fills in from the card;
+     it is a filter ("All accounts") and does not need to be set first.
 
-2. Fill **Amount** (CurrencyInput):
-   - Fill with `11.50`
+2. Fill **Amount** (CurrencyInput, required): `11.50`
 
-3. Fill **Date** (DateInput — should be pre-filled with receipt date):
-   - Verify it's pre-filled; if not, fill with `2026-03-18`
+3. Check **Date** (DateInput, required). It defaults to the receipt date; if it is empty,
+   fill `2026-03-18`.
 
-4. Click **Add Transaction** button:
+4. Click the **Add** button in the Transactions card:
    ```
    agent-browser click @eN
    ```
 
-5. Verify the transaction appears in the table below the form:
-   ```
-   agent-browser snapshot -i
-   ```
-   Look for the account name and `$11.50` in the table.
+5. Snapshot and verify the transaction appears in the table under the form (columns Card,
+   Account, Amount, Date) with `$11.50`, and that the card header reads `Total: $11.50`.
 
-6. Click **Next** button:
-   ```
-   agent-browser click @eN
-   ```
+6. Record: **Transactions — PASS/FAIL**
 
-7. Verify Step 3 loads (card title: "Line Items").
-
-8. Record: **Step 2 — PASS/FAIL**
-
-### Step 3: Line Items
+### 2.4: Line Items
 
 1. Fill **Item Code** (optional, text input):
    ```
    agent-browser fill @eN "QA-1"
    ```
 
-2. Fill **Description** (text input with autocomplete popover):
+2. Fill **Description** (required, text input with a suggestions popover):
    ```
    agent-browser fill @eN "QA Test Item"
    ```
-   - If a suggestions popover appears, dismiss it by pressing Escape or clicking elsewhere:
+   - If a suggestions popover appears, dismiss it:
      ```
      agent-browser press Escape
      ```
 
-3. Fill **Quantity** (number input — should default to 1):
-   - Verify it shows `1`; if not, fill with `1`
+3. Pick **Category** (optional category-path combobox):
+   - Click the Category combobox, snapshot, and click the first available path
+     (paths read like "Food / Dairy")
+   - If no paths exist, leave it empty; the item still saves
 
-4. Fill **Unit Price** (CurrencyInput):
-   - Fill with `10.00`
+4. Check **Qty** (required). It defaults to `1`; if not, fill `1`.
 
-5. Fill **Category** (Combobox):
-   - Click the Category combobox trigger
-   - Snapshot to see options
-   - Click the first available category
+5. Fill **Unit Price** (CurrencyInput, required): `10.00`
 
-6. Skip **Subcategory** (optional).
-
-7. Click **Add Item** button:
+6. Click **Add Item**:
    ```
    agent-browser click @eN
    ```
 
-8. Verify the item appears in the table:
+7. Snapshot and verify the item appears in the table (columns Description, Qty, Unit Price,
+   Line Total, Category) with "QA Test Item" and `$10.00`.
+
+8. Record: **Line Items — PASS/FAIL**
+
+### 2.5: Balance and Submit
+
+1. Snapshot the balance bar:
    ```
    agent-browser snapshot -i
    ```
-   Look for "QA Test Item" and `$10.00` in the table.
+   Verify "Receipt total" shows `$11.50` and the badge reads **Balanced**. (Unbalanced, it
+   reads "Remaining: $X" or "Over by $X" and **Submit Receipt** is disabled.)
 
-9. Click **Next** button:
-   ```
-   agent-browser click @eN
-   ```
+2. Optionally expand **Balance details** and check Subtotal `$10.00`, Tax `$1.50`,
+   Adjustments `$0.00`, Expected Total `$11.50`, Transaction Total `$11.50`.
 
-10. Verify Step 4 loads (review step).
-
-11. Record: **Step 3 — PASS/FAIL**
-
-### Step 4: Review & Submit
-
-1. Snapshot the review page:
-   ```
-   agent-browser snapshot -i
-   ```
-
-2. Verify review data:
-   - Location: "QA Store"
-   - Date: "2026-03-18" (or formatted equivalent)
-   - Tax: "$1.50"
-   - Transaction: account name, $11.50
-   - Item: "QA Test Item", qty 1, $10.00
-
-3. Click **Submit** (or "Create Receipt") button:
+3. Click **Submit Receipt**:
    ```
    agent-browser click @eN
    ```
@@ -192,24 +173,27 @@ Navigate through all 4 steps of the receipt creation wizard.
    ```
    agent-browser get url
    ```
-   Expected: URL contains `/receipt-detail?id=`
+   Expected: URL matches `/receipts/{id}` (a GUID, not `/receipts/new`). A "Receipt saved"
+   toast appears.
 
-6. Verify receipt detail page loads:
+6. Verify the receipt detail page loads:
    ```
+   agent-browser get title
    agent-browser snapshot
    ```
-   Look for "Receipt Details" heading.
+   The title contains "Receipt Detail", and the page shows "QA Store", the $11.50
+   transaction and "QA Test Item".
 
 7. Screenshot:
    ```
    agent-browser screenshot "$TEMP/qa-wizard-receipt-created.png"
    ```
 
-8. Record: **Step 4 / Submit — PASS/FAIL**
+8. Record: **Submit — PASS/FAIL**
 
-## Phase 3: Wizard Cancel/Discard
+## Phase 3: Cancel/Discard
 
-1. Navigate to wizard again:
+1. Navigate to the form again:
    ```
    agent-browser open ${BASE_URL}/receipts/new
    ```
@@ -220,20 +204,20 @@ Navigate through all 4 steps of the receipt creation wizard.
    agent-browser snapshot -i
    ```
 
-3. Fill the Location field with something (to trigger "has data" state):
-   - Click Location combobox, type "Discard Test"
+3. Enter some data so the form counts as unsaved:
+   - Click the Location combobox and enter "Discard Test"
 
-4. Click the **X** (close/cancel) button in the top-right:
+4. Click **Cancel** in the balance bar:
    ```
    agent-browser snapshot -i
-   agent-browser click @eN  (the X button with sr-only "Cancel")
+   agent-browser click @eN  (the "Cancel" button next to "Submit Receipt")
    ```
 
 5. Verify the discard confirmation dialog appears:
    ```
    agent-browser snapshot -i
    ```
-   Look for "Discard receipt?" title and "Continue editing" / "Discard" buttons.
+   Look for the "Discard receipt?" title and the "Continue editing" / "Discard" buttons.
 
 6. Click **Discard**:
    ```
@@ -248,6 +232,9 @@ Navigate through all 4 steps of the receipt creation wizard.
    Expected: URL ends with `/receipts`
 
 8. Record: **Cancel/Discard — PASS/FAIL**
+
+The same dialog guards in-app navigation (sidebar links, Back) while the form holds unsaved
+data. With an empty form, **Cancel** goes straight to `/receipts` without a dialog.
 
 ## Phase 4: Admin Flows
 
@@ -367,11 +354,11 @@ Test admin-only features.
 
 5. Record: **Unauth Redirect — PASS/FAIL**
 
-### 5.3: Wizard Validation
+### 5.3: Form Validation
 
 1. Log back in (follow login flow from `qa-common.md` using `QaTest2024!@#` or `Admin123!@#`).
 
-2. Navigate to wizard:
+2. Navigate to the form:
    ```
    agent-browser open ${BASE_URL}/receipts/new
    ```
@@ -382,18 +369,24 @@ Test admin-only features.
    agent-browser snapshot -i
    ```
 
-4. Without filling any fields, click **Next**:
+4. Without filling any fields, click **Submit Receipt**. On an empty form the totals are
+   both $0.00, so the badge reads "Balanced" and the button is enabled:
    ```
-   agent-browser click @eN  (the Next button)
+   agent-browser click @eN  (the "Submit Receipt" button)
    ```
 
-5. Snapshot and verify validation errors appear:
+5. Snapshot and verify validation errors appear and nothing is saved:
    ```
    agent-browser snapshot -i
+   agent-browser get url
    ```
-   Look for "Location is required", "Date is required" error messages.
+   Look for "Location is required" and "Date is required". The URL is still `/receipts/new`.
 
-6. Record: **Wizard Validation — PASS/FAIL**
+6. Optional: fill a valid header (Location, a past Date) and submit again with no
+   transactions. Expect the toast "Add at least one transaction." Add a transaction but no
+   item, and expect "Add at least one line item."
+
+7. Record: **Form Validation — PASS/FAIL**
 
 ## Phase 6: Report
 
@@ -404,16 +397,17 @@ Generate and display a comprehensive markdown report:
 
 **Date:** YYYY-MM-DD  |  **Base URL:** {BASE_URL}  |  **Result:** {PASS/FAIL}
 
-## Wizard Happy Path
+## New Receipt Happy Path
 
 | Phase | Status | Details | Screenshot |
 |-------|--------|---------|------------|
-| Step 1: Trip Details | PASS | Location, date, tax filled | — |
-| Step 2: Transactions | PASS | Transaction added ($11.50) | — |
-| Step 3: Line Items | PASS | Item added (QA Test Item, $10.00) | — |
-| Step 4: Review & Submit | PASS | Receipt created, redirected to detail | $TEMP/qa-wizard-receipt-created.png |
+| Form loads | PASS | Header, Transactions, Line Items, Adjustments, balance bar; no stepper | — |
+| Header | PASS | Location, date, tax filled | — |
+| Transactions | PASS | Transaction added ($11.50) | — |
+| Line Items | PASS | Item added (QA Test Item, $10.00) | — |
+| Submit | PASS | Balanced, receipt saved, redirected to /receipts/{id} | $TEMP/qa-wizard-receipt-created.png |
 
-## Wizard Cancel/Discard
+## Cancel/Discard
 
 | Test | Status | Details |
 |------|--------|---------|
@@ -423,7 +417,7 @@ Generate and display a comprehensive markdown report:
 
 | Feature | Status | Details |
 |---------|--------|---------|
-| Audit Log | PASS | Entries rendered, wizard actions found |
+| Audit Log | PASS | Entries rendered, new receipt's entries found |
 | Recycle Bin | PASS | Deleted items shown, restore works |
 | User Management | PASS | User list rendered, admin visible |
 
@@ -433,11 +427,11 @@ Generate and display a comprehensive markdown report:
 |------|--------|---------|
 | 404 Page | PASS | "Page Not Found" rendered |
 | Unauth Redirect | PASS | Redirected to /login |
-| Wizard Validation | PASS | Required field errors shown |
+| Form Validation | PASS | Required field errors shown |
 
 ## Summary
 
-- Wizard: {N}/{N} steps passed
+- New receipt: {N}/{N} checks passed
 - Admin: {N}/{N} flows passed
 - Error handling: {N}/{N} tests passed
 
@@ -452,7 +446,7 @@ agent-browser close
 
 Print summary:
 ```
-QA wizard: {steps_passed} wizard steps, {admin_passed} admin flows, {error_passed} error tests. Overall: {PASS/FAIL}
+QA wizard: {receipt_passed} new-receipt checks, {admin_passed} admin flows, {error_passed} error tests. Overall: {PASS/FAIL}
 ```
 
 ## Important Rules
@@ -461,5 +455,5 @@ QA wizard: {steps_passed} wizard steps, {admin_passed} admin flows, {error_passe
 - Screenshots go to **`$TEMP`** only.
 - Ports are **never hardcoded** — discover via Aspire MCP.
 - After any navigation or form interaction, take a fresh snapshot.
-- The wizard creates real data (receipts, transactions, items). This is expected for QA testing.
-- If the wizard submit fails due to missing accounts/categories, note it in the report and suggest running `/qa-crud accounts` and `/qa-crud categories` first.
+- The New Receipt form creates real data (receipts, transactions, items). This is expected for QA testing.
+- If no card exists, the Card combobox is empty and no transaction can be added. Note it in the report and create a card on `/cards` first.
