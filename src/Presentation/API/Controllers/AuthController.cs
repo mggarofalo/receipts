@@ -238,10 +238,6 @@ public class AuthController(
 			}, statusCode: StatusCodes.Status400BadRequest);
 		}
 
-		// The stamp rotated with the password, so every open WebSocket carries a stale one. Close them
-		// now; this client reconnects with the token below.
-		liveConnections.RevokeUser(user.Id);
-
 		user.MustResetPassword = false;
 
 		// ChangePasswordAsync already rotated the security stamp, invalidating every access token issued
@@ -262,6 +258,12 @@ public class AuthController(
 			// concurrency-stamp mismatch). Fail closed so the caller re-authenticates with the new password.
 			return TypedResults.Unauthorized();
 		}
+
+		// The stamp rotated with the password, so every open WebSocket carries a stale one. Close them
+		// only now, after the new session is saved: a socket closed earlier reconnects at once, and its
+		// refresh with the old refresh token would rotate the user row and fail the save above, turning a
+		// successful password change into a 401. This client reconnects with the token below.
+		liveConnections.RevokeUser(user.Id);
 
 		await LogAuthEventAsync(nameof(AuthEventType.PasswordChanged), user.Id, user.Email, true);
 

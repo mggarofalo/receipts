@@ -134,16 +134,52 @@ describe("connection token the server already refused", () => {
     expect(auth.getRefreshToken()).toBe("refresh");
   });
 
-  it("throws without clearing the session when refreshing a rejected token fails", async () => {
+  it("throws a refused error without clearing the session when the server refuses the refresh", async () => {
     refreshStatus = 401;
     const rejected = jwt({ exp: Math.floor(Date.now() / 1000) + 3600, userId: "alice", stamp: "old" });
     auth.setTokens(rejected, "refresh");
     const sessionVersion = auth.getSessionVersion();
-    await expect(refresh.getConnectionAccessToken(sessionVersion, new AbortController().signal, rejected)).rejects.toThrow("Unable to obtain an unexpired connection token");
+    const attempt = refresh.getConnectionAccessToken(sessionVersion, new AbortController().signal, rejected);
+    await expect(attempt).rejects.toBeInstanceOf(refresh.ConnectionRefreshRefusedError);
+    await expect(attempt).rejects.toMatchObject({ name: "ConnectionRefreshRefusedError" });
     expect(paths).toEqual(["/proxy/api/auth/refresh"]);
     expect(auth.getSessionVersion()).toBe(sessionVersion);
     expect(auth.getAccessToken()).toBe(rejected);
     expect(auth.getRefreshToken()).toBe("refresh");
+  });
+
+  it.each([500, 503])("keeps the retryable error, not the refused one, when the refresh fails with %i", async (status) => {
+    refreshStatus = status;
+    const rejected = jwt({ exp: Math.floor(Date.now() / 1000) + 3600, userId: "alice", stamp: "old" });
+    auth.setTokens(rejected, "refresh");
+    const sessionVersion = auth.getSessionVersion();
+    const attempt = refresh.getConnectionAccessToken(sessionVersion, new AbortController().signal, rejected);
+    await expect(attempt).rejects.toThrow("Unable to obtain an unexpired connection token");
+    await expect(attempt).rejects.not.toBeInstanceOf(refresh.ConnectionRefreshRefusedError);
+    expect(paths).toEqual(["/proxy/api/auth/refresh"]);
+    expect(auth.getSessionVersion()).toBe(sessionVersion);
+    expect(auth.getAccessToken()).toBe(rejected);
+    expect(auth.getRefreshToken()).toBe("refresh");
+  });
+
+  it("keeps the retryable error when the refresh cannot reach the server", async () => {
+    const rejected = jwt({ exp: Math.floor(Date.now() / 1000) + 3600, userId: "alice", stamp: "old" });
+    auth.setTokens(rejected, "refresh");
+    const sessionVersion = auth.getSessionVersion();
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    const attempt = refresh.getConnectionAccessToken(sessionVersion, new AbortController().signal, rejected);
+    await expect(attempt).rejects.toThrow("Unable to obtain an unexpired connection token");
+    await expect(attempt).rejects.not.toBeInstanceOf(refresh.ConnectionRefreshRefusedError);
+    expect(auth.getSessionVersion()).toBe(sessionVersion);
+    expect(auth.getRefreshToken()).toBe("refresh");
+  });
+
+  it("throws a refused error with no network call when there is no refresh token", async () => {
+    auth.clearTokens();
+    const sessionVersion = auth.getSessionVersion();
+    await expect(refresh.getConnectionAccessToken(sessionVersion, new AbortController().signal))
+      .rejects.toBeInstanceOf(refresh.ConnectionRefreshRefusedError);
+    expect(paths).toEqual([]);
   });
 
   it("throws without clearing the session when the refresh returns the same rejected token", async () => {
@@ -154,6 +190,26 @@ describe("connection token the server already refused", () => {
     expect(paths).toEqual(["/proxy/api/auth/refresh"]);
     expect(auth.getSessionVersion()).toBe(sessionVersion);
     expect(auth.getAccessToken()).toBe(rejected);
+    expect(auth.getRefreshToken()).toBe("rotated");
+  });
+});
+
+describe("attemptTokenRefresh outcome", () => {
+  it("reports a server-refused refresh as false and keeps the session", async () => {
+    refreshStatus = 401;
+    auth.setTokens("stale-access", "refresh");
+    const sessionVersion = auth.getSessionVersion();
+    await expect(refresh.attemptTokenRefresh()).resolves.toBe(false);
+    expect(paths).toEqual(["/proxy/api/auth/refresh"]);
+    expect(auth.getSessionVersion()).toBe(sessionVersion);
+    expect(auth.getAccessToken()).toBe("stale-access");
+    expect(auth.getRefreshToken()).toBe("refresh");
+  });
+
+  it("reports a successful refresh as true", async () => {
+    auth.setTokens("stale-access", "refresh");
+    await expect(refresh.attemptTokenRefresh()).resolves.toBe(true);
+    expect(auth.getAccessToken()).toBe(refreshedToken);
     expect(auth.getRefreshToken()).toBe("rotated");
   });
 });

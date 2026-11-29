@@ -112,6 +112,7 @@ const server = setupServer();
 let useSignalR: typeof import("./useSignalR").useSignalR;
 let dashboard: typeof import("./useDashboard");
 let api: typeof import("@/lib/api-client");
+let tokenRefresh: typeof import("@/lib/token-refresh");
 let queryClient: QueryClient;
 let refreshRequests = 0;
 const freshToken = () => token(Math.floor(Date.now() / 1000) + 3600);
@@ -133,6 +134,7 @@ beforeAll(async () => {
   ({ useSignalR } = await import("./useSignalR"));
   dashboard = await import("./useDashboard");
   api = await import("@/lib/api-client");
+  tokenRefresh = await import("@/lib/token-refresh");
   server.listen({ onUnhandledRequest: "error" });
 });
 beforeEach(() => {
@@ -439,7 +441,7 @@ describe("token the server refused on negotiate", () => {
     expect(result.current.connectionState).toBe("connected");
   });
 
-  it("does not refresh again for a suspect token whose refresh failed", async () => {
+  it("parks the connection when the server refuses the suspect token's refresh", async () => {
     vi.useFakeTimers();
     // A disabled account: the server refuses the token and the refresh token alike.
     const refused = token(Math.floor(Date.now() / 1000) + 3600);
@@ -447,6 +449,37 @@ describe("token the server refused on negotiate", () => {
     server.use(http.post(`${apiBase}/api/auth/refresh`, () => {
       refreshRequests++;
       return HttpResponse.json({ detail: "Account disabled" }, { status: 401 });
+    }));
+    const presented: string[] = [];
+    sdk.plans.push(async () => {
+      presented.push(getAccessToken()!);
+      throw negotiateFailure(401, "Unauthorized");
+    });
+    const { result } = renderHook(() => useSignalR(true), { wrapper: Wrapper });
+    await flush();
+    const connection = sdk.connections[0];
+    expect(connection.start).toHaveBeenCalledTimes(1);
+    expect(refreshRequests).toBe(0);
+
+    // Attempt 2 refreshes the suspect token; the server refuses it, so nothing retries after.
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); });
+
+    expect(connection.start).toHaveBeenCalledTimes(2);
+    expect(refreshRequests).toBe(1);
+    expect(presented).toEqual([refused]);
+    expect(result.current.connectionState).toBe("disconnected");
+    expect(getAccessToken()).toBe(refused);
+    expect(getRefreshToken()).toBe("alice-refresh");
+  });
+
+  it("does not refresh again for a suspect token whose refresh failed", async () => {
+    vi.useFakeTimers();
+    // The API restarts: it refuses the token, and the refresh fails without refusing the session.
+    const refused = token(Math.floor(Date.now() / 1000) + 3600);
+    setTokens(refused, "alice-refresh");
+    server.use(http.post(`${apiBase}/api/auth/refresh`, () => {
+      refreshRequests++;
+      return HttpResponse.json({ detail: "Unavailable" }, { status: 503 });
     }));
     const presented: string[] = [];
     sdk.plans.push(async () => {
@@ -536,6 +569,88 @@ describe("token the server refused on negotiate", () => {
   });
 });
 
+
+describe("connection parked after a refused refresh", () => {
+  function refreshResponds(status: () => number) {
+    server.use(http.post(`${apiBase}/api/auth/refresh`, () => {
+      refreshRequests++;
+      const code = status();
+      if (code !== 200) return HttpResponse.json({ detail: "Refresh rejected" }, { status: code });
+      return HttpResponse.json({ accessToken: freshToken(), refreshToken: `alice-rotated-${refreshRequests}` });
+    }));
+  }
+
+  it("stops retrying an expired token whose refresh the server refuses, without clearing the session", async () => {
+    vi.useFakeTimers();
+    const expired = token(Math.floor(Date.now() / 1000) - 60);
+    setTokens(expired, "alice-refresh");
+    refreshResponds(() => 401);
+    const { result } = renderHook(() => useSignalR(true), { wrapper: Wrapper });
+    await flush();
+    const connection = sdk.connections[0];
+    expect(connection.start).toHaveBeenCalledTimes(1);
+    expect(refreshRequests).toBe(1);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); });
+
+    expect(connection.start).toHaveBeenCalledTimes(1);
+    expect(refreshRequests).toBe(1);
+    // SignalR's own reconnect asks the factory too: a parked factory fails without a request.
+    await expect(connection.options.accessTokenFactory()).rejects.toBeInstanceOf(tokenRefresh.ConnectionRefreshRefusedError);
+    expect(refreshRequests).toBe(1);
+    expect(result.current.connectionState).toBe("disconnected");
+    expect(getAccessToken()).toBe(expired);
+    expect(getRefreshToken()).toBe("alice-refresh");
+  });
+
+  it("retries and connects once another caller refreshes the credentials", async () => {
+    vi.useFakeTimers();
+    setTokens(token(Math.floor(Date.now() / 1000) - 60), "alice-refresh");
+    let refreshStatus = 401;
+    refreshResponds(() => refreshStatus);
+    const { result } = renderHook(() => useSignalR(true), { wrapper: Wrapper });
+    await flush();
+    const connection = sdk.connections[0];
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(connection.start).toHaveBeenCalledTimes(1);
+    expect(refreshRequests).toBe(1);
+
+    // An HTTP request elsewhere refreshes successfully (the user's session recovered).
+    refreshStatus = 200;
+    let refreshed = false;
+    await act(async () => { refreshed = await tokenRefresh.attemptTokenRefresh(); });
+    expect(refreshed).toBe(true);
+    expect(refreshRequests).toBe(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+
+    expect(connection.start).toHaveBeenCalledTimes(2);
+    expect(refreshRequests).toBe(2);
+    expect(result.current.connectionState).toBe("connected");
+    expect(getRefreshToken()).toBe("alice-rotated-2");
+  });
+
+  it.each([500, 503])("keeps retrying when the refresh fails with %i rather than being refused", async (status) => {
+    vi.useFakeTimers();
+    setTokens(token(Math.floor(Date.now() / 1000) - 60), "alice-refresh");
+    let refreshStatus = status;
+    refreshResponds(() => refreshStatus);
+    const { result } = renderHook(() => useSignalR(true), { wrapper: Wrapper });
+    await flush();
+    const connection = sdk.connections[0];
+    for (const delay of [1000, 2000, 4000]) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(delay); });
+    }
+    expect(connection.start).toHaveBeenCalledTimes(4);
+    expect(refreshRequests).toBe(4);
+    expect(result.current.connectionState).toBe("disconnected");
+
+    refreshStatus = 200;
+    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+    expect(connection.start).toHaveBeenCalledTimes(5);
+    expect(refreshRequests).toBe(5);
+    expect(result.current.connectionState).toBe("connected");
+  });
+});
 
 describe("one refresh owner for HTTP and realtime", () => {
   it("cancels only a disposed hub waiter while an HTTP401 still completes the shared refresh", async () => {

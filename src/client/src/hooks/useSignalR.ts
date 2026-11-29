@@ -12,9 +12,11 @@ import {
   parseJwtPayload,
   getSessionVersion,
   addSessionChangeListener,
+  addTokenRefreshListener,
 } from "@/lib/auth";
 import { apiUrl } from "@/lib/api-config";
 import {
+  ConnectionRefreshRefusedError,
   getConnectionAccessToken,
   isUnauthorizedConnectionError,
 } from "@/lib/token-refresh";
@@ -110,8 +112,11 @@ export function useSignalR(enabled: boolean) {
     // marks the token suspect so the next attempt, including SignalR's own first automatic
     // reconnect, refreshes it instead of retrying it until it expires. Each suspect token
     // gets one refresh: a failed refresh (a disabled account, or offline) falls back to the
-    // stored token, so a dead session does not POST /refresh on every retry.
+    // stored token, so a dead session does not POST /refresh on every retry. A refresh
+    // the server refuses outright (401) parks the connection: no more attempts until the
+    // credentials change (a refresh elsewhere, or a new session restarting this effect).
     let lastToken: string | null = null;
+    let parked = false;
     let rejectedToken: string | null = null;
     let refreshFailedFor: string | null = null;
     const markSuspect = () => {
@@ -121,6 +126,7 @@ export function useSignalR(enabled: boolean) {
     const connection = new signalR.HubConnectionBuilder()
       .withUrl(apiUrl("/hubs/entities"), {
         accessTokenFactory: async () => {
+          if (parked) throw new ConnectionRefreshRefusedError();
           const suspect =
             rejectedToken !== null && rejectedToken !== refreshFailedFor
               ? rejectedToken
@@ -134,6 +140,7 @@ export function useSignalR(enabled: boolean) {
               suspect,
             );
           } catch (error: unknown) {
+            if (error instanceof ConnectionRefreshRefusedError) parked = true;
             if (suspect !== null) refreshFailedFor = suspect;
             throw error;
           }
@@ -177,6 +184,7 @@ export function useSignalR(enabled: boolean) {
     const scheduleRetry = () => {
       if (
         !isCurrent() ||
+        parked ||
         starting ||
         retryTimer !== undefined ||
         connection.state !== signalR.HubConnectionState.Disconnected
@@ -228,6 +236,7 @@ export function useSignalR(enabled: boolean) {
         new DOMException("The connection lifetime ended", "AbortError"),
       );
       unsubscribe();
+      unsubscribeRefresh();
       connection.off("EntityChanged", onEntityChanged);
       if (connectionRef.current === connection) {
         connectionRef.current = null;
@@ -238,6 +247,13 @@ export function useSignalR(enabled: boolean) {
       void connection.stop().catch(() => {});
     };
     const unsubscribe = addSessionChangeListener(stop);
+    // Another caller refreshed the credentials: a parked connection may try again.
+    const unsubscribeRefresh = addTokenRefreshListener(() => {
+      if (!parked || !isCurrent()) return;
+      parked = false;
+      retryDelay = 1_000;
+      scheduleRetry();
+    });
 
     connection.onreconnecting(() => {
       if (!isCurrent()) return;

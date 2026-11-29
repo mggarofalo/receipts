@@ -4,15 +4,21 @@ import {
 } from "@/lib/auth";
 import { apiUrl, API_TIMEOUT_MS } from "@/lib/api-config";
 
+/**
+ * "refused": the server rejected the refresh token (401), so retrying cannot help until the
+ * stored credentials change. "failed": anything else (offline, timeout, 5xx, a lost race).
+ */
+export type RefreshOutcome = "refreshed" | "refused" | "failed";
+
 interface PendingRefresh {
   sessionVersion: number;
   refreshToken: string;
-  promise: Promise<boolean>;
+  promise: Promise<RefreshOutcome>;
 }
 
 let pendingRefresh: PendingRefresh | null = null;
 
-async function refreshTokens(sessionVersion: number, refreshToken: string): Promise<boolean> {
+async function refreshTokens(sessionVersion: number, refreshToken: string): Promise<RefreshOutcome> {
   try {
     const res = await fetch(apiUrl("/api/auth/refresh"), {
       method: "POST",
@@ -20,26 +26,27 @@ async function refreshTokens(sessionVersion: number, refreshToken: string): Prom
       body: JSON.stringify({ refreshToken }),
       signal: AbortSignal.any([AbortSignal.timeout(API_TIMEOUT_MS), getSessionSignal()]),
     });
-    if (!res.ok) return false;
+    if (res.status === 401) return "refused";
+    if (!res.ok) return "failed";
 
     const data = await res.json();
     if (
       typeof data?.accessToken !== "string" || !data.accessToken ||
       typeof data?.refreshToken !== "string" || !data.refreshToken ||
       !setRefreshedTokens(sessionVersion, refreshToken, data.accessToken, data.refreshToken)
-    ) return false;
+    ) return "failed";
 
     notifyTokenRefresh();
-    return true;
+    return "refreshed";
   } catch {
-    return false;
+    return "failed";
   }
 }
 
-export function attemptTokenRefresh(): Promise<boolean> {
+function startTokenRefresh(): Promise<RefreshOutcome> {
   const sessionVersion = getSessionVersion();
   const refreshToken = getRefreshToken();
-  if (!refreshToken) return Promise.resolve(false);
+  if (!refreshToken) return Promise.resolve("refused");
 
   if (pendingRefresh?.sessionVersion === sessionVersion && pendingRefresh.refreshToken === refreshToken) {
     return pendingRefresh.promise;
@@ -56,8 +63,23 @@ export function attemptTokenRefresh(): Promise<boolean> {
   return pending.promise;
 }
 
+export function attemptTokenRefresh(): Promise<boolean> {
+  return startTokenRefresh().then((outcome) => outcome === "refreshed");
+}
+
+/**
+ * The server refused the refresh token. A hub connection should stop retrying until the
+ * stored credentials change; it must still not end the session from the background.
+ */
+export class ConnectionRefreshRefusedError extends Error {
+  constructor() {
+    super("The server refused the refresh token");
+    this.name = "ConnectionRefreshRefusedError";
+  }
+}
+
 // Cancelling one request must not cancel the shared refresh needed by others.
-export function waitForRefresh(promise: Promise<boolean>, signal: AbortSignal): Promise<boolean> {
+export function waitForRefresh<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const onAbort = () => reject(signal.reason);
@@ -107,11 +129,12 @@ export async function getConnectionAccessToken(
   let token = getAccessToken();
   if (hasUsableExpiry(token) && token !== rejectedToken) return token;
 
-  const refreshed = await waitForRefresh(attemptTokenRefresh(), signal);
+  const outcome = await waitForRefresh(startTokenRefresh(), signal);
   signal.throwIfAborted();
   assertSessionCurrent(sessionVersion);
+  if (outcome === "refused") throw new ConnectionRefreshRefusedError();
   token = getAccessToken();
-  if (!refreshed || !hasUsableExpiry(token) || token === rejectedToken) {
+  if (outcome !== "refreshed" || !hasUsableExpiry(token) || token === rejectedToken) {
     // A network outage is not proof of invalid credentials. Retry the connection;
     // do not terminate this session from the background transport.
     throw new Error("Unable to obtain an unexpired connection token");
