@@ -116,8 +116,7 @@ internal static partial class PortableCatalogArchive
 					case "operation":
 						var operation = Read<NormalizationCatalogOperationEntity>(payload);
 						if (operation.Id != id || operation.Members.Count != 0) { throw new InvalidOperationException("Invalid catalog operation in backup."); }
-						operation.State = "restored";
-						operation.Revision = Guid.NewGuid();
+						operation.Transition(CatalogOperationEvent.BackupImported);
 						operation.ErrorCode = "restored_observation";
 						operation.ErrorDetail = "Historical evidence restored. Source revisions changed; create a new preview to change restored purchases.";
 						var existingOperation = await context.NormalizationCatalogOperations.FindAsync([id], ct);

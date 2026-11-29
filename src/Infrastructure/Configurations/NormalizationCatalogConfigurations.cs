@@ -1,3 +1,4 @@
+using Application.Normalization;
 using Infrastructure.Entities.Core;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -24,6 +25,7 @@ public sealed class NormalizationCatalogOperationConfiguration : IEntityTypeConf
 	{
 		builder.ToTable("NormalizationCatalogOperations", "matching");
 		builder.HasKey(e => e.Id);
+		builder.Property(e => e.State).HasConversion(state => state.ToWire(), wire => CatalogOperationLifecycle.Parse(wire));
 		builder.HasIndex(e => new { e.Actor, e.ClientRequestId }).IsUnique();
 		builder.HasMany(e => e.Members).WithOne().HasForeignKey(e => e.OperationId).OnDelete(DeleteBehavior.Cascade);
 	}

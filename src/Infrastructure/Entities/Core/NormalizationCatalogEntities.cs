@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using Application.Normalization;
+
 namespace Infrastructure.Entities.Core;
 
 public sealed class NormalizationSourceMappingEntity
@@ -23,7 +26,9 @@ public sealed class NormalizationCatalogOperationEntity
 	public Guid ClientRequestId { get; set; }
 	public string Actor { get; set; } = "";
 	public string RequestHash { get; set; } = "";
-	public string State { get; set; } = "preview";
+	/// <summary>Changes only through <see cref="Transition"/>; the setter is private so no writer can skip the lifecycle.</summary>
+	[JsonInclude]
+	public CatalogOperationState State { get; private set; } = CatalogOperationState.Preview;
 	public string? ErrorCode { get; set; }
 	public string? ErrorDetail { get; set; }
 	public string Location { get; set; } = "";
@@ -40,6 +45,13 @@ public sealed class NormalizationCatalogOperationEntity
 	public bool Exclude { get; set; }
 	public DateTimeOffset CreatedAt { get; set; }
 	public List<NormalizationCatalogMemberEntity> Members { get; set; } = [];
+
+	/// <summary>Moves the operation by <paramref name="event"/> and rotates <see cref="Revision"/>, the concurrency token.</summary>
+	public void Transition(CatalogOperationEvent @event)
+	{
+		State = CatalogOperationLifecycle.Next(State, @event);
+		Revision = Guid.NewGuid();
+	}
 }
 
 public sealed class NormalizationCatalogMemberEntity

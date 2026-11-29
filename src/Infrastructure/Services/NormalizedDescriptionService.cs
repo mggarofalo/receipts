@@ -310,12 +310,11 @@ public class NormalizedDescriptionService(
 		// restore fence. No expected-revision compare is needed: LockTargetsAsync took the
 		// normalization write gate above, which every catalog writer holds, so these rows
 		// cannot change between this read and the commit.
-		foreach (var operation in await context.NormalizationCatalogOperations.Where(operation => operation.TargetId == discardId
-			&& NormalizationCatalogPolicy.CancellableStates.Contains(operation.State)).ToListAsync(cancellationToken))
+		foreach (var operation in await context.NormalizationCatalogOperations.Where(operation => operation.TargetId == discardId)
+			.WhereState(CatalogOperationLifecycle.Active).ToListAsync(cancellationToken))
 		{
-			bool undoing = operation.State is "undoing" or "undo_paused";
-			operation.State = "cancelled";
-			operation.Revision = Guid.NewGuid();
+			bool undoing = operation.State is CatalogOperationState.Undoing or CatalogOperationState.UndoPaused;
+			operation.Transition(CatalogOperationEvent.TargetChanged);
 			operation.ErrorCode = "target_changed";
 			operation.ErrorDetail = undoing
 				? "The target was merged while this undo was running. Purchases the undo had not reached now belong to the surviving identity; review them there."

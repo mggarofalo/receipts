@@ -1,4 +1,5 @@
 using Application.Interfaces.Services;
+using Application.Normalization;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -29,8 +30,7 @@ public sealed partial class NormalizationCatalogTests
 		{
 			await using var pause = fixture.CreateDbContext();
 			var row = await pause.NormalizationCatalogOperations.SingleAsync(x => x.Id == operation.Id);
-			row.State = "undo_paused";
-			row.Revision = Guid.NewGuid();
+			row.Transition(CatalogOperationEvent.ProcessingFailed);
 			await pause.SaveChangesAsync();
 		}
 

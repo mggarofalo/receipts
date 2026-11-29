@@ -299,9 +299,9 @@ public sealed partial class NormalizationAiService(
 		var preference = await context.NormalizationAssistancePreferences.SingleOrDefaultAsync(cancellationToken);
 		if (preference is not null) { preference.Enabled = false; preference.Revision = Guid.NewGuid(); }
 		await Infrastructure.Services.NormalizationReviewInboxService.CancelOutstandingAsync(context, "context_changed", now, cancellationToken);
-		foreach (var operation in await context.NormalizationCatalogOperations.Where(operation => NormalizationCatalogPolicy.CancellableStates.Contains(operation.State)).ToListAsync(cancellationToken))
+		foreach (var operation in await context.NormalizationCatalogOperations.WhereState(CatalogOperationLifecycle.Active).ToListAsync(cancellationToken))
 		{
-			operation.State = "restored"; operation.Revision = Guid.NewGuid();
+			operation.Transition(CatalogOperationEvent.RestoreFenced);
 			operation.ErrorCode = "context_changed"; operation.ErrorDetail = "A backup restore changed source observations. Create a new preview.";
 		}
 		foreach (NormalizationAiRunEntity run in await context.NormalizationAiRuns.Where(run => ReservingStates.Contains(run.State)).ToListAsync(cancellationToken))

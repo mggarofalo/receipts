@@ -18,9 +18,10 @@ public sealed partial class NormalizationCatalogService
 		{
 			await AuthorizeAsync(context, actor, cancellationToken);
 			var operation = await OperationAsync(context, id, cancellationToken);
-			if (operation.State is "applying" or "completed") { return await ModelAsync(context, operation, cancellationToken); }
+			if (CatalogOperationLifecycle.IsSettledReplay(operation.State, CatalogOperationEvent.Approve)) { return await ModelAsync(context, operation, cancellationToken); }
 			RequireRevision(operation, expectedRevision);
-			NormalizationCatalogPolicy.RequireAction(operation.State, "approve");
+			// Fail before any lock or validation when the state does not allow an approval.
+			CatalogOperationLifecycle.Next(operation.State, CatalogOperationEvent.Approve);
 			await NormalizationWriteGuard.LockTargetsAsync(context, operation.TargetId is Guid existingTarget ? [existingTarget] : [], cancellationToken);
 			await ValidateTargetAsync(context, operation, cancellationToken);
 			await ValidateSuggestionAsync(context, actor, operation, cancellationToken);
@@ -53,7 +54,7 @@ public sealed partial class NormalizationCatalogService
 			};
 			context.NormalizationSourceMappings.Add(mapping);
 			operation.MappingId = mapping.Id;
-			operation.State = "applying";
+			operation.Transition(CatalogOperationEvent.Approve);
 			if (operation.SuggestionRunId is Guid runId)
 			{
 				var run = await context.NormalizationAiRuns.Include(run => run.Proposals).SingleAsync(run => run.Id == runId, cancellationToken);
@@ -85,13 +86,11 @@ public sealed partial class NormalizationCatalogService
 		{
 			await AuthorizeAsync(context, actor, cancellationToken);
 			var operation = await OperationAsync(context, id, cancellationToken);
-			NormalizationCatalogPolicy.RequireAction(operation.State, "resume");
-			if (operation.State == "paused") { operation.State = "applying"; }
-			if (operation.State == "undo_paused") { operation.State = "undoing"; }
+			if (CatalogOperationLifecycle.IsSettledReplay(operation.State, CatalogOperationEvent.Resume)) { return await ModelAsync(context, operation, cancellationToken); }
+			operation.Transition(CatalogOperationEvent.Resume);
 			operation.ErrorCode = null; operation.ErrorDetail = null;
-			if (operation.State == "applying") { await ApplyChunkAsync(context, operation, cancellationToken); }
-			else if (operation.State == "undoing") { await UndoChunkAsync(context, operation, cancellationToken); }
-			else if (operation.State is not ("completed" or "undone")) { throw Error(409, "operation_state", "This operation cannot be resumed."); }
+			if (operation.State == CatalogOperationState.Applying) { await ApplyChunkAsync(context, operation, cancellationToken); }
+			else { await UndoChunkAsync(context, operation, cancellationToken); }
 			await lease.CommitAsync(cancellationToken);
 			result = await ModelAsync(context, operation, cancellationToken);
 		}
@@ -121,8 +120,7 @@ public sealed partial class NormalizationCatalogService
 		await NormalizationWriteGuard.LockTargetsAsync(context, mapping.TargetId is Guid targetId ? [targetId] : [], ct);
 		if (mapping.TargetId != operation.TargetId || mapping.Exclude != operation.Exclude)
 		{
-			operation.State = "cancelled";
-			operation.Revision = Guid.NewGuid();
+			operation.Transition(CatalogOperationEvent.TargetChanged);
 			operation.ErrorCode = "target_changed";
 			operation.ErrorDetail = "The reusable mapping changed identity. Revoke the current mapping, then review a fresh preview before continuing historical work.";
 			await context.SaveChangesAsync(ct);
@@ -161,9 +159,8 @@ public sealed partial class NormalizationCatalogService
 		{
 			member.AppliedRevision = appliedRevisions[member.ItemId];
 		}
-		operation.State = await context.NormalizationCatalogMembers.AnyAsync(member => member.OperationId == operation.Id && member.State == "pending", ct)
-			? "applying" : "completed";
-		operation.Revision = Guid.NewGuid();
+		operation.Transition(await context.NormalizationCatalogMembers.AnyAsync(member => member.OperationId == operation.Id && member.State == "pending", ct)
+			? CatalogOperationEvent.ApplyProgressed : CatalogOperationEvent.ApplyFinished);
 		await context.SaveChangesAsync(ct);
 	}
 
@@ -173,11 +170,11 @@ public sealed partial class NormalizationCatalogService
 		await using NormalizationAiStoreLock lease = await NormalizationAiStoreLock.AcquireAsync(context, cancellationToken);
 		await AuthorizeAsync(context, actor, cancellationToken);
 		var operation = await OperationAsync(context, id, cancellationToken);
-		if (operation.State == "cancelled") { return await ModelAsync(context, operation, cancellationToken); }
+		if (CatalogOperationLifecycle.IsSettledReplay(operation.State, CatalogOperationEvent.Cancel)) { return await ModelAsync(context, operation, cancellationToken); }
 		RequireRevision(operation, expectedRevision);
-		NormalizationCatalogPolicy.RequireAction(operation.State, "cancel");
+		CatalogOperationLifecycle.Next(operation.State, CatalogOperationEvent.Cancel);
 		await RevokeOperationMappingAsync(context, operation, cancellationToken);
-		operation.State = "cancelled"; operation.Revision = Guid.NewGuid();
+		operation.Transition(CatalogOperationEvent.Cancel);
 		await context.SaveChangesAsync(cancellationToken);
 		await lease.CommitAsync(cancellationToken);
 		return await ModelAsync(context, operation, cancellationToken);
@@ -243,12 +240,12 @@ public sealed partial class NormalizationCatalogService
 		{
 			await AuthorizeAsync(context, actor, cancellationToken);
 			var operation = await OperationAsync(context, id, cancellationToken);
-			if (operation.State == "undone") { return await ModelAsync(context, operation, cancellationToken); }
+			if (CatalogOperationLifecycle.IsSettledReplay(operation.State, CatalogOperationEvent.Undo)) { return await ModelAsync(context, operation, cancellationToken); }
 			RequireRevision(operation, expectedRevision);
-			NormalizationCatalogPolicy.RequireAction(operation.State, "undo");
+			CatalogOperationLifecycle.Next(operation.State, CatalogOperationEvent.Undo);
 			if (operation.MappingId is null) { throw Error(409, "operation_state", "Only an approved operation can be undone."); }
 			await RevokeOperationMappingAsync(context, operation, cancellationToken);
-			operation.State = "undoing";
+			operation.Transition(CatalogOperationEvent.Undo);
 			await UndoChunkAsync(context, operation, cancellationToken);
 			await lease.CommitAsync(cancellationToken);
 			result = await ModelAsync(context, operation, cancellationToken);
@@ -288,9 +285,8 @@ public sealed partial class NormalizationCatalogService
 			member.State = "undone";
 		}
 		await context.SaveChangesAsync(ct);
-		operation.State = await context.NormalizationCatalogMembers.AnyAsync(member => member.OperationId == operation.Id && member.State == "applied", ct)
-			? "undoing" : "undone";
-		operation.Revision = Guid.NewGuid();
+		operation.Transition(await context.NormalizationCatalogMembers.AnyAsync(member => member.OperationId == operation.Id && member.State == "applied", ct)
+			? CatalogOperationEvent.UndoProgressed : CatalogOperationEvent.UndoFinished);
 		await context.SaveChangesAsync(ct);
 	}
 	private async Task PublishAsync()

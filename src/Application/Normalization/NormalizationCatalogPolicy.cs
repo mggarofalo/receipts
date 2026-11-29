@@ -44,25 +44,6 @@ public static class NormalizationCatalogPolicy
 			? new(facts.Origin, true, false) : new("reviewed", true, false);
 	}
 
-	/// <summary>
-	/// Every non-terminal operation state: the states a cancel, a backup-restore fence and a merge of
-	/// the approved target all end. One list, so adding a state cannot leave one of those fences open.
-	/// An array so EF Core translates <c>CancellableStates.Contains(operation.State)</c> to SQL.
-	/// </summary>
-	public static readonly string[] CancellableStates = ["preview", "applying", "paused", "undoing", "undo_paused"];
-
-	public static void RequireAction(string state, string action)
-	{
-		bool allowed = action switch
-		{
-			"approve" => state == "preview",
-			"resume" => state is "applying" or "paused" or "undoing" or "undo_paused" or "completed" or "undone",
-			"cancel" => CancellableStates.Contains(state),
-			"undo" => state is "applying" or "paused" or "completed" or "cancelled" or "undoing" or "undo_paused" or "undone",
-			_ => false
-		};
-		if (!allowed) { throw new NormalizationCatalogException(409, "operation_state", $"The {action} action is not available for this operation state."); }
-	}
 }
 
 public sealed class NormalizationCatalogException(int status, string code, string detail, IReadOnlyDictionary<string, object?>? extensions = null)
