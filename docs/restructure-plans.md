@@ -113,7 +113,14 @@ change back, or undo the later restructure, first. Undoing an application that w
 cancels it first.
 
 Category edits are refused while a restructure is being applied or undone, because the purchases
-still to move are pinned to one category revision.
+still to move are pinned to one category revision. Nothing moves them in the background, so an
+apply nobody has advanced for 30 minutes (`RestructureLease.IdleLimit`, counted from the capture or
+the last purchase it moved) counts as walked away from: the next category edit cancels it and goes
+ahead. The purchases it already moved stay moved, and it can still be undone. An unfinished undo
+never expires, because its categories are already back and it can always be finished; resume it
+from the list. A lease cancel leaves no row of its own in the audit log (taxonomy-namespace
+state is excluded there, like a manual cancel); it is attributable through the category edit that
+triggered it, whose revision records the actor, reason and time and commits in the same transaction.
 
 A plan ID can be applied again only after its previous application is undone, and only one
 application can be unfinished at a time. Every endpoint requires the admin role. A restructure
@@ -125,4 +132,5 @@ resume, cancel or undo it.
 Restructure assignments are ordinary classification history and are in portable backups. The
 application records, their ledger and the `RestructureV1` operation are local to the deployment
 and are not exported, so a restored deployment cannot undo a restructure applied before the
-backup.
+backup. Restoring cancels an unfinished apply, because the purchases and categories it
+captured are replaced, and is refused while an undo is unfinished; finish the undo first.

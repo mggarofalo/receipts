@@ -6,6 +6,7 @@ using Application.Taxonomy;
 using Common;
 using Domain.Taxonomy;
 using Infrastructure.Entities.Taxonomy;
+using Infrastructure.Utilities;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -30,6 +31,11 @@ public sealed class TaxonomyService(IDbContextFactory<ApplicationDbContext> fact
 			revision.Reason, revision.OperationId, nodes, revision.AffectedCount);
 	}
 
+	private const string RevisionSavepoint = "taxonomy_revision";
+
+	private static TaxonomyException RestructureStillRunning() =>
+		new(409, "A category restructure is still running. Finish or undo it before changing categories.");
+
 	// EF wraps the database's refusal (in DbUpdateException, and again in its execution strategy).
 	private static bool RestructureRunning(Exception? error)
 	{
@@ -50,6 +56,9 @@ public sealed class TaxonomyService(IDbContextFactory<ApplicationDbContext> fact
 		string hash = RequestHash(command);
 		await using ApplicationDbContext context = await factory.CreateDbContextAsync(cancellationToken);
 		await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+		// The lock order of every classification writer: write gate, then the taxonomy head. The gate also orders this
+		// edit against every restructure state change, so an idle restructure can be cancelled below.
+		await NormalizationWriteGuard.AcquireWriteGateAsync(context, cancellationToken);
 		// Global hierarchy lock always precedes any future assignment/item locks.
 		TaxonomyHeadEntity head = await context.TaxonomyHeads.FromSqlRaw("SELECT * FROM taxonomy.\"Head\" WHERE \"Id\" = 1 FOR UPDATE").SingleAsync(cancellationToken);
 		DateTimeOffset now = clock.GetUtcNow();
@@ -61,16 +70,19 @@ public sealed class TaxonomyService(IDbContextFactory<ApplicationDbContext> fact
 			TaxonomyRevision replay = (await ReadRevisionAsync(context, previous.RevisionId, cancellationToken))!;
 			return replay with { AffectedCount = previous.AffectedCount };
 		}
-		Guid resultId;
-		int affected;
-		try
-		{
-			(resultId, affected) = await AppendInTransactionAsync(context, head, actor, command, hash, now, cancellationToken);
-			await context.SaveChangesAsync(cancellationToken);
-		}
-		// The database refuses new revisions while a restructure is applied or undone (AddCategoryRestructure).
+		(Guid resultId, int affected) = await AppendInTransactionAsync(context, head, actor, command, hash, now, cancellationToken);
+		// The database refuses new revisions while a restructure is in Preview, Applying or Undoing (AddCategoryRestructure).
+		// Only that refusal reads the restructure lease, so an edit never depends on restructure columns otherwise.
+		await transaction.CreateSavepointAsync(RevisionSavepoint, cancellationToken);
+		try { await context.SaveChangesAsync(cancellationToken); }
 		catch (Exception error) when (RestructureRunning(error))
-		{ throw new TaxonomyException(409, "A category restructure is still running. Finish or undo it before changing categories."); }
+		{
+			await transaction.RollbackToSavepointAsync(RevisionSavepoint, cancellationToken);
+			if (await RestructureAbandonment.CancelIdleAsync(context, now, cancellationToken) == 0) { throw RestructureStillRunning(); }
+			// The revision is still pending in the change tracker, so the same save goes through once the apply is cancelled.
+			try { await context.SaveChangesAsync(cancellationToken); }
+			catch (Exception again) when (RestructureRunning(again)) { throw RestructureStillRunning(); }
+		}
 		await transaction.CommitAsync(cancellationToken);
 		if (affected != 0)
 		{

@@ -140,7 +140,7 @@ public sealed class RestructurePlanService(IDbContextFactory<ApplicationDbContex
 	public async Task<RestructureApplicationSummary> ApplyChunkAsync(string actor, Guid applicationId, int limit, CancellationToken ct = default)
 	{
 		HistoricalProgress progress = await historical.RunRestructureChunkAsync(actor, applicationId, null, limit,
-			Writer(await PlanIdAsync(applicationId, ct)), ct);
+			Writer(await PlanIdAsync(applicationId, ct)), ct: ct);
 		await PublishItemsAsync(progress, ct);
 		return await ReadAsync(applicationId, ct);
 	}
@@ -156,8 +156,7 @@ public sealed class RestructurePlanService(IDbContextFactory<ApplicationDbContex
 		if (limit is < 1 or > HistoricalReclassificationPolicy.MaximumChunkSize) { throw new ArgumentOutOfRangeException(nameof(limit)); }
 		Guid undoRevision = await BeginUndoAsync(actor, applicationId, ct);
 		HistoricalProgress progress = await historical.RunRestructureChunkAsync(actor, applicationId,
-			new(undoRevision, UndoReason), limit, Writer(await PlanIdAsync(applicationId, ct)), ct);
-		if (progress.State == HistoricalOperationState.Undone) { await FinishUndoAsync(applicationId, ct); }
+			new(undoRevision, UndoReason), limit, Writer(await PlanIdAsync(applicationId, ct)), FinishUndo(applicationId), ct);
 		await PublishItemsAsync(progress, ct);
 		return await ReadAsync(applicationId, ct);
 	}
@@ -345,10 +344,12 @@ public sealed class RestructurePlanService(IDbContextFactory<ApplicationDbContex
 		}
 	}
 
-	private async Task FinishUndoAsync(Guid applicationId, CancellationToken ct)
+	/// <summary>
+	/// Removes the occasions the plan created that no purchase carries any more and stamps <c>UndoneAt</c>, in the chunk
+	/// transaction that moves the operation to Undone. Idempotent.
+	/// </summary>
+	private HistoricalUndoneHook FinishUndo(Guid applicationId) => async (db, ct) =>
 	{
-		await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
-		await using var transaction = await db.Database.BeginTransactionAsync(ct);
 		RestructureApplicationEntity application = await db.RestructureApplications.SingleAsync(x => x.Id == applicationId, ct);
 		if (application.UndoneAt is not null) { return; }
 		foreach (RestructureChangeEntity change in await db.RestructureChanges
@@ -361,9 +362,7 @@ public sealed class RestructurePlanService(IDbContextFactory<ApplicationDbContex
 			change.UndoOutcome = used ? "in-use" : "removed";
 		}
 		application.UndoneAt = Truncate(clock.GetUtcNow());
-		await db.SaveChangesAsync(ct);
-		await transaction.CommitAsync(ct);
-	}
+	};
 
 	private static async Task ApplyDefaultsAsync(ApplicationDbContext db, IReadOnlyList<RestructureDefaultChange> defaults, DateTimeOffset now,
 		Action<RestructureChangeKind, Guid, Guid?, Guid?> record, CancellationToken ct)
