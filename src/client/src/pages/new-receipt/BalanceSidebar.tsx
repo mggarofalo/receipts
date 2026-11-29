@@ -74,7 +74,7 @@ export function BalanceSidebar({
         )}
       </div>
       <div className="flex items-center gap-2">
-        <Button variant="ghost" onClick={onCancel}>
+        <Button variant="ghost" onClick={onCancel} disabled={isSubmitting}>
           Cancel
         </Button>
         <Button onClick={onSubmit} disabled={isSubmitting || !isBalanced}>
