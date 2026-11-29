@@ -118,9 +118,11 @@ internal static partial class PortableTaxonomyArchive
 		{ operation.State = HistoricalOperationState.Cancelled; }
 	}
 
-	// Only after destination preflight, under the restore write gate and transaction.
-	internal static async Task AbandonDestinationAutomaticAsync(ApplicationDbContext db, CancellationToken ct)
+	// Only after destination preflight, under the restore write gate and transaction. Restructures are deployment-local and
+	// never archived, so only the destination holds them.
+	internal static async Task AbandonDestinationOperationsAsync(ApplicationDbContext db, CancellationToken ct)
 	{
+		await RestructureAbandonment.FenceForRestoreAsync(db, ct);
 		var operations = await db.HistoricalOperations.Where(h =>
 			h.Kind == HistoricalOperationKind.ApprovedMappingV1 &&
 			(h.State == HistoricalOperationState.Preview || h.State == HistoricalOperationState.Applying)).ToListAsync(ct);
