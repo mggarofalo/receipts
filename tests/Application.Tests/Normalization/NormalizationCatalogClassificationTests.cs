@@ -41,4 +41,23 @@ public sealed class NormalizationCatalogClassificationTests
 		Action replay = () => NormalizationCatalogPolicy.RequireAction("restored", action);
 		replay.Should().Throw<NormalizationCatalogException>().Which.Code.Should().Be("operation_state");
 	}
+
+	[Theory]
+	[InlineData("preview", true)]
+	[InlineData("applying", true)]
+	[InlineData("paused", true)]
+	[InlineData("undoing", true)]
+	[InlineData("undo_paused", true)]
+	[InlineData("completed", false)]
+	[InlineData("cancelled", false)]
+	[InlineData("undone", false)]
+	[InlineData("restored", false)]
+	public void CancellableStates_AreExactlyTheStatesACancelAccepts(string state, bool cancellable)
+	{
+		// Restore and merge fence the same list; a state missing here leaves both fences open (RECEIPTS-1163).
+		NormalizationCatalogPolicy.CancellableStates.Contains(state).Should().Be(cancellable);
+		Action cancel = () => NormalizationCatalogPolicy.RequireAction(state, "cancel");
+		if (cancellable) { cancel.Should().NotThrow(); }
+		else { cancel.Should().Throw<NormalizationCatalogException>().Which.Code.Should().Be("operation_state"); }
+	}
 }

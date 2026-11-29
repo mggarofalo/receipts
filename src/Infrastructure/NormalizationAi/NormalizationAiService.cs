@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Application.Interfaces.Services;
 using Application.Models.CommittedChanges;
+using Application.Normalization;
 using Application.NormalizationAi;
 using Common;
 using Domain.NormalizedDescriptions;
@@ -298,8 +299,7 @@ public sealed partial class NormalizationAiService(
 		var preference = await context.NormalizationAssistancePreferences.SingleOrDefaultAsync(cancellationToken);
 		if (preference is not null) { preference.Enabled = false; preference.Revision = Guid.NewGuid(); }
 		await Infrastructure.Services.NormalizationReviewInboxService.CancelOutstandingAsync(context, "context_changed", now, cancellationToken);
-		foreach (var operation in await context.NormalizationCatalogOperations.Where(operation => operation.State == "preview"
-			|| operation.State == "applying" || operation.State == "undoing" || operation.State == "paused" || operation.State == "undo_paused").ToListAsync(cancellationToken))
+		foreach (var operation in await context.NormalizationCatalogOperations.Where(operation => NormalizationCatalogPolicy.CancellableStates.Contains(operation.State)).ToListAsync(cancellationToken))
 		{
 			operation.State = "restored"; operation.Revision = Guid.NewGuid();
 			operation.ErrorCode = "context_changed"; operation.ErrorDetail = "A backup restore changed source observations. Create a new preview.";
