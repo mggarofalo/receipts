@@ -118,7 +118,9 @@ apply nobody has advanced for 30 minutes (`RestructureLease.IdleLimit`, counted 
 the last purchase it moved) counts as walked away from: the next category edit cancels it and goes
 ahead. The purchases it already moved stay moved, and it can still be undone. An unfinished undo
 never expires, because its categories are already back and it can always be finished; resume it
-from the list.
+from the list. A lease cancel leaves no row of its own in the audit log (taxonomy-namespace
+state is excluded there, like a manual cancel); it is attributable through the category edit that
+triggered it, whose revision records the actor, reason and time and commits in the same transaction.
 
 A plan ID can be applied again only after its previous application is undone, and only one
 application can be unfinished at a time. Every endpoint requires the admin role. A restructure

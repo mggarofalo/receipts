@@ -10,7 +10,7 @@ namespace Infrastructure.IntegrationTests.Services;
 
 /// <summary>
 /// RECEIPTS-1159: an unfinished restructure refuses category edits, so one nobody finishes must not refuse them forever,
-/// restore must not leave one running, and a finished undo records <c>UndoneAt</c> with its Undone state.
+/// restore must not leave one running, and an Undone restructure missing <c>UndoneAt</c> is repaired.
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Prerequisite", "Postgres")]
@@ -123,7 +123,7 @@ public sealed class RestructureAbandonmentTests(PostgresFixture server) : Restru
 	}
 
 	[Fact]
-	public async Task AnUndoneRestructureWhoseFinishNeverCommittedIsFinishedByTheNextUndoRequest()
+	public async Task AnUndoneRestructureMissingUndoneAtIsRepairedByTheNextUndoRequest()
 	{
 		// Arrange
 		Seed seed = await SeedAsync();
