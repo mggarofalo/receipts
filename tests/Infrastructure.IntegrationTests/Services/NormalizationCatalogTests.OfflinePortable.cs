@@ -35,15 +35,15 @@ public sealed partial class NormalizationCatalogTests
 			(await db.ReceiptItems.SingleAsync(x => x.Id == trashedId)).DeletedAt = deletedAt;
 			await db.SaveChangesAsync();
 		}
-		// Soft-delete already invalidates review state in PostgreSQL; stale authority still needs clearing.
+		// Soft-delete invalidates review state and its evidence; the stale mapping link still needs clearing.
 		await using (var db = fixture.CreateDbContext())
 		{
 			var afterTrash = await db.ReceiptItems.IgnoreQueryFilters().SingleAsync(x => x.Id == trashedId);
 			afterTrash.NormalizationReviewState.Should().Be(NormalizationReviewState.NeedsReview);
 			afterTrash.NormalizationReviewReason.Should().Be("unavailable");
 			afterTrash.NormalizationMappingId.Should().Be(beforeTrash.NormalizationMappingId);
-			afterTrash.NormalizationReviewDecisionId.Should().Be(beforeTrash.NormalizationReviewDecisionId);
-			afterTrash.ReviewedSourceHash.Should().Be(beforeTrash.ReviewedSourceHash);
+			afterTrash.NormalizationReviewDecisionId.Should().BeNull();
+			afterTrash.ReviewedSourceHash.Should().BeNull();
 		}
 		var liveIds = await ItemsAsync(Source with { Description = "Legacy live beef", ItemCode = "999" }, 1, "legacy_unknown", loser.Id);
 		Guid[] all = [trashedId, .. liveIds];
@@ -100,8 +100,8 @@ public sealed partial class NormalizationCatalogTests
 				changes.Should().Contain(x => x.FieldName == "NormalizedDescriptionId" && x.OldValue == loser.Id.ToString() && x.NewValue == survivor.Id.ToString());
 				changes.Should().Contain(x => x.FieldName == "NormalizationReviewReason" && x.OldValue == "unavailable" && x.NewValue == "legacy_unknown");
 				changes.Should().Contain(x => x.FieldName == "NormalizationMappingId" && x.OldValue == beforeTrash.NormalizationMappingId.ToString() && x.NewValue == null);
-				changes.Should().Contain(x => x.FieldName == "NormalizationReviewDecisionId" && x.OldValue == beforeTrash.NormalizationReviewDecisionId.ToString() && x.NewValue == null);
-				changes.Should().Contain(x => x.FieldName == "ReviewedSourceHash" && x.OldValue == beforeTrash.ReviewedSourceHash && x.NewValue == null);
+				// The decision id and reviewed source hash were already cleared when the purchase was trashed.
+				changes.Should().NotContain(x => x.FieldName == "NormalizationReviewDecisionId" || x.FieldName == "ReviewedSourceHash");
 				changes.Should().Contain(x => x.FieldName == "NormalizationOrigin" && x.OldValue == "mapped" && x.NewValue == "legacy_unknown");
 				trashed.DeletedAt = null;
 				await db.SaveChangesAsync();
