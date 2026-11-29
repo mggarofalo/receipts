@@ -253,6 +253,31 @@ public class UsersControllerTests
 		_apiKeyServiceMock.Verify(s => s.RevokeAllForUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 
+	[Theory]
+	[InlineData("disabled", true, 1)]
+	[InlineData("already-disabled", true, 0)]
+	[InlineData("re-enabled", false, 0)]
+	[InlineData("invalid", true, 0)]
+	public async Task UpdateUser_LogsAccountDisabled_ExactlyWhenTheChangeDisabledTheAccount(string outcome, bool isDisabled, int expectedLogs)
+	{
+		_roleManagementServiceMock.Setup(s => s.ChangeAsync("user-123", "admin-1", RoleChangeMode.Replace,
+			It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<UserProfileUpdate>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(Outcome(outcome));
+
+		await _controller.UpdateUser("user-123", new UpdateUserRequest
+		{
+			Email = "target@example.com",
+			Role = "User",
+			IsDisabled = isDisabled,
+		});
+
+		_authAuditServiceMock.Verify(s => s.LogAsync(
+			It.Is<Application.Interfaces.Services.AuthAuditEntryDto>(e => e.EventType == nameof(AuthEventType.AccountDisabled) && e.UserId == "user-123" && e.Username == "target@example.com"),
+			It.IsAny<CancellationToken>()), Times.Exactly(expectedLogs));
+		_authAuditServiceMock.Verify(s => s.LogAsync(
+			It.IsAny<Application.Interfaces.Services.AuthAuditEntryDto>(), It.IsAny<CancellationToken>()), Times.Exactly(expectedLogs));
+	}
+
 	// ── DeactivateUser ──────────────────────────────────────
 
 	// Disable side effects and policy are exercised with PostgreSQL in RoleManagementTests.
@@ -293,26 +318,33 @@ public class UsersControllerTests
 		}
 	}
 
-	[Fact]
-	public async Task DeactivateUser_LogsAccountDisabled_OnlyAfterSuccess()
+	[Theory]
+	[InlineData("disabled", 1)]
+	[InlineData("already-disabled", 0)]
+	[InlineData("invalid", 0)]
+	public async Task DeactivateUser_LogsAccountDisabled_ExactlyWhenTheAccountWasDisabled(string outcome, int expectedLogs)
 	{
 		ApplicationUser user = CreateTestUser("user-123", "target@example.com");
 		_userManagerMock.Setup(m => m.FindByIdAsync("user-123")).ReturnsAsync(user);
 		_roleManagementServiceMock.Setup(s => s.DeactivateAsync("user-123", "admin-1", It.IsAny<CancellationToken>()))
-			.ReturnsAsync(RoleChangeResult.Success);
-		_roleManagementServiceMock.Setup(s => s.DeactivateAsync("user-456", "admin-1", It.IsAny<CancellationToken>()))
-			.ReturnsAsync(RoleChangeResult.Invalid("Cannot disable the last enabled Admin."));
+			.ReturnsAsync(Outcome(outcome));
 
 		await _controller.DeactivateUser("user-123");
-		await _controller.DeactivateUser("user-456");
 
 		_authAuditServiceMock.Verify(s => s.LogAsync(
 			It.Is<Application.Interfaces.Services.AuthAuditEntryDto>(e => e.EventType == nameof(AuthEventType.AccountDisabled) && e.UserId == "user-123" && e.Username == "target@example.com"),
-			It.IsAny<CancellationToken>()), Times.Once);
+			It.IsAny<CancellationToken>()), Times.Exactly(expectedLogs));
 		_authAuditServiceMock.Verify(s => s.LogAsync(
-			It.Is<Application.Interfaces.Services.AuthAuditEntryDto>(e => e.UserId == "user-456"),
-			It.IsAny<CancellationToken>()), Times.Never);
+			It.IsAny<Application.Interfaces.Services.AuthAuditEntryDto>(), It.IsAny<CancellationToken>()), Times.Exactly(expectedLogs));
 	}
+
+	/// <summary>The service results a disable request can produce, by what happened to the account.</summary>
+	private static RoleChangeResult Outcome(string outcome) => outcome switch
+	{
+		"disabled" => RoleChangeResult.SuccessDisabledAccount,
+		"invalid" => RoleChangeResult.Invalid("Cannot disable the last enabled Admin."),
+		_ => RoleChangeResult.Success,
+	};
 
 	[Fact]
 	public async Task DeactivateUser_ReturnsBadRequest_WithoutCallingService_WhenActorMissing()

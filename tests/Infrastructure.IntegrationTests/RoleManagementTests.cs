@@ -331,10 +331,12 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 	}
 
 	[Fact]
-	public async Task ReEnable_OfEnabledUserWithTemporaryLockout_KeepsTheLockout()
+	public async Task ReEnable_OfEnabledUserWithTemporaryLockout_KeepsTheLockoutSessionKeysAndStamp()
 	{
 		ApplicationUser actor = await CreateUserAsync(AppRoles.Admin);
 		ApplicationUser target = await CreateUserAsync(AppRoles.User);
+		await SeedRefreshSessionAsync(target);
+		CreateApiKeyResult key = await CreateApiKeyAsync(target.Id);
 		DateTimeOffset lockoutEnd = await LockTemporarilyAsync(target);
 		using HttpClient client = Client(await MintAsync(actor.Id));
 
@@ -353,6 +355,102 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 		stored.LockoutEnabled.Should().BeTrue();
 		stored.LockoutEnd.Should().Be(lockoutEnd);
 		stored.SecurityStamp.Should().Be(target.SecurityStamp);
+		// An enabled account is not re-enabled, so nothing it holds is ended.
+		stored.RefreshToken.Should().Be(target.RefreshToken);
+		stored.RefreshTokenExpiresAt.Should().Be(target.RefreshTokenExpiresAt);
+		await AssertKeyRevokedAsync(key.Id, false);
+	}
+
+	[Fact]
+	public async Task ReEnable_OfLegacyDisabledUser_EndsTheSessionKeysAndJwtsTheOldDisableLeft()
+	{
+		ApplicationUser actor = await CreateUserAsync(AppRoles.Admin);
+		ApplicationUser target = await CreateUserAsync(AppRoles.User);
+		string refreshToken = await SeedRefreshSessionAsync(target);
+		CreateApiKeyResult key = await CreateApiKeyAsync(target.Id);
+		string oldToken = await MintAsync(target.Id);
+		// Older code disabled by lockout alone: the refresh session, keys and stamp survived it.
+		await using (ApplicationDbContext context = fixture.CreateDbContext())
+		{
+			await context.Users.Where(u => u.Id == target.Id).ExecuteUpdateAsync(update => update
+				.SetProperty(u => u.LockoutEnabled, true)
+				.SetProperty(u => u.LockoutEnd, ApplicationUser.DisabledLockoutEnd));
+		}
+		await AssertKeyRevokedAsync(key.Id, false);
+		using HttpClient client = Client(await MintAsync(actor.Id));
+
+		using HttpResponseMessage result = await client.PutAsJsonAsync($"/api/users/{target.Id}", new UpdateUserRequest
+		{
+			Email = target.Email!,
+			Role = AppRoles.User,
+			IsDisabled = false,
+		});
+
+		result.StatusCode.Should().Be(HttpStatusCode.NoContent, await result.Content.ReadAsStringAsync());
+		using HttpResponseMessage refresh = await RefreshAsync(refreshToken);
+		refresh.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+		await AssertKeyRevokedAsync(key.Id, true);
+		(await GetStatusAsync(key.RawKey, "/ordinary", apiKey: true)).Should().Be(HttpStatusCode.Unauthorized);
+		(await GetStatusAsync(oldToken, "/ordinary")).Should().Be(HttpStatusCode.Unauthorized);
+		await using (ApplicationDbContext context = fixture.CreateDbContext())
+		{
+			ApplicationUser stored = await context.Users.AsNoTracking().SingleAsync(u => u.Id == target.Id);
+			stored.IsDisabled.Should().BeFalse();
+			stored.LockoutEnd.Should().BeNull();
+			stored.RefreshToken.Should().BeNull();
+			stored.RefreshTokenExpiresAt.Should().BeNull();
+			stored.SecurityStamp.Should().NotBe(target.SecurityStamp);
+		}
+		(await GetStatusAsync(await MintAsync(target.Id), "/ordinary")).Should().Be(HttpStatusCode.OK, "the re-enabled account can sign in again");
+	}
+
+	[Fact]
+	public async Task PromoteAndDisable_OfANonAdmin_ByTheOnlyEnabledAdmin_Succeeds()
+	{
+		ApplicationUser actor = await CreateUserAsync(AppRoles.Admin);
+		ApplicationUser target = await CreateUserAsync(AppRoles.User);
+		string actorToken = await MintAsync(actor.Id);
+		using HttpClient client = Client(actorToken);
+
+		using HttpResponseMessage result = await client.PutAsJsonAsync($"/api/users/{target.Id}", new UpdateUserRequest
+		{
+			Email = target.Email!,
+			Role = AppRoles.Admin,
+			IsDisabled = true,
+		});
+
+		result.StatusCode.Should().Be(HttpStatusCode.NoContent, await result.Content.ReadAsStringAsync());
+		await using AsyncServiceScope scope = _app.Services.CreateAsyncScope();
+		UserManager<ApplicationUser> manager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+		ApplicationUser stored = (await manager.FindByIdAsync(target.Id))!;
+		stored.IsDisabled.Should().BeTrue();
+		(await manager.GetRolesAsync(stored)).Should().BeEquivalentTo([AppRoles.Admin]);
+		// The count of enabled Admins never dropped: the only one is still enabled and in charge.
+		ApplicationUser storedActor = (await manager.FindByIdAsync(actor.Id))!;
+		storedActor.IsDisabled.Should().BeFalse();
+		(await GetStatusAsync(actorToken, "/admin")).Should().Be(HttpStatusCode.OK);
+	}
+
+	[Fact]
+	public async Task DisabledAccount_IsReportedOnlyForTheEnabledToDisabledEdge()
+	{
+		ApplicationUser target = await CreateUserAsync(AppRoles.User);
+		ApplicationUser deactivated = await CreateUserAsync(AppRoles.User);
+		UserProfileUpdate Profile(bool disabled) => new(target.Email!, "Original", "Name", disabled);
+		Task<RoleChangeResult> Replace(string role, bool disabled) =>
+			ChangeAsync(target.Id, "another-actor", RoleChangeMode.Replace, [role], Profile(disabled));
+
+		RoleChangeResult plainEdit = await Replace(AppRoles.User, false);
+		RoleChangeResult firstDisable = await Replace(AppRoles.User, true);
+		RoleChangeResult repeatDisable = await Replace(AppRoles.User, true);
+		RoleChangeResult repeatDeactivate = await DeactivateAsync(target.Id, "another-actor");
+		RoleChangeResult reEnable = await Replace(AppRoles.User, false);
+		RoleChangeResult roleChange = await ChangeAsync(target.Id, "another-actor", RoleChangeMode.Add, [AppRoles.Admin]);
+		RoleChangeResult firstDeactivate = await DeactivateAsync(deactivated.Id, "another-actor");
+
+		RoleChangeResult[] all = [plainEdit, firstDisable, repeatDisable, repeatDeactivate, reEnable, roleChange, firstDeactivate];
+		all.Should().OnlyContain(r => r.Status == RoleChangeStatus.Success);
+		all.Select(r => r.DisabledAccount).Should().Equal(false, true, false, false, false, false, true);
 	}
 
 	[Fact]

@@ -133,7 +133,7 @@ public class UsersController(
 			RoleChangeMode.Replace, [request.Role],
 			new UserProfileUpdate(request.Email, request.FirstName, request.LastName, request.IsDisabled),
 			HttpContext.RequestAborted);
-		if (result.Status == RoleChangeStatus.Success && request.IsDisabled)
+		if (result.DisabledAccount)
 		{
 			await LogAuthEventAsync(nameof(AuthEventType.AccountDisabled), userId, request.Email);
 		}
@@ -152,7 +152,7 @@ public class UsersController(
 
 		// Same transition, and so the same side effects, as disabling through UpdateUser.
 		RoleChangeResult result = await roleManagementService.DeactivateAsync(userId, actorId, HttpContext.RequestAborted);
-		if (result.Status == RoleChangeStatus.Success)
+		if (result.DisabledAccount)
 		{
 			ApplicationUser? user = await userManager.FindByIdAsync(userId);
 			await LogAuthEventAsync(nameof(AuthEventType.AccountDisabled), userId, user?.Email);
