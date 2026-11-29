@@ -7,6 +7,7 @@ import {
 } from "@/lib/problem-details";
 import { Button } from "@/components/ui/button";
 import { assistanceFailureMessage } from "@/lib/assistance-failure";
+import { suggestionsAvailable } from "@/lib/category-assistance-status";
 import { useAuth } from "@/hooks/useAuth";
 import {
   useCategoryAssistanceStatus,
@@ -165,11 +166,7 @@ function HistoricalAssistanceForActor({
   // Wait for that read before restoring Jev-only request controls.
   const canReviewRequests =
     !status.isPending && status.data?.capability !== "unavailable";
-  const available =
-    !status.isError &&
-    status.data?.capability === "ready" &&
-    status.data.consentEnabled === true &&
-    status.data.suggestionsAvailable === true;
+  const available = !status.isError && suggestionsAvailable(status.data);
   const hasLocalOperation = !!(
     savedIntent ||
     storedIntent.error ||

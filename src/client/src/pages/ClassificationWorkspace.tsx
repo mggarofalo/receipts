@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useReducer, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import type { components } from "@/generated/api";
@@ -11,15 +11,30 @@ import {
   useSaveSuggestionReviewPreference,
   useSuggestionEligibleItems,
   useSuggestionReviewPreference,
+  type SuggestionDecision,
 } from "@/hooks/useCategoryAssistance";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePermission } from "@/hooks/usePermission";
 import { useAuth } from "@/hooks/useAuth";
 import { queryKeys } from "@/lib/query-invalidation";
 import { extractErrorMessage } from "@/lib/problem-details";
-import { categoryPaths, type CategoryChoice } from "@/lib/category-paths";
+import { suggestionsAvailable } from "@/lib/category-assistance-status";
+import { categoryPaths } from "@/lib/category-paths";
 import { CategoryPathPicker } from "@/components/categories/CategoryPathPicker";
 import { assistanceSuggestions } from "@/lib/assistance-candidates";
+import {
+  canChangeReview,
+  canRefresh,
+  canRetryReview,
+  canStartDecision,
+  decisionInputsLocked,
+  initialSuggestionCardState,
+  isDecided,
+  retryableDecision,
+  retryableReview,
+  suggestionCardReducer,
+  type Notice,
+} from "@/lib/suggestion-card-state";
 import { formatCurrency, formatDateTime } from "@/lib/format";
 import { RememberCategoryControl } from "@/components/categories/RememberCategory";
 import { AutomaticClassificationActivity } from "@/components/categories/AutomaticClassificationActivity";
@@ -27,11 +42,8 @@ import { PageHead } from "@/components/primitives";
 import { Button } from "@/components/ui/button";
 
 type Suggestion = components["schemas"]["CategoryAssistanceSuggestionRead"];
-type Decision = components["schemas"]["CategoryAssistanceDecisionRequest"];
 type ReviewPreference =
   components["schemas"]["CategoryAssistanceReviewPreference"];
-type ReviewRequest =
-  components["schemas"]["CategoryAssistanceReviewPreferenceRequest"];
 type ReviewState = ReviewPreference["state"];
 type ReviewFilter = ReviewState | "all";
 type PendingRemember = {
@@ -127,10 +139,9 @@ export function ClassificationWorkspace() {
     );
   }
   const status = useCategoryAssistanceStatus();
-  const available =
-    status.data?.capability === "ready" &&
-    status.data.suggestionsAvailable === true &&
-    status.data.consentEnabled === true;
+  // A failed background refetch keeps cached-ready cards mounted, so an
+  // unconfirmed decision keeps its operation for retry.
+  const available = suggestionsAvailable(status.data);
   const suggestions = useCategoryAssistanceSuggestions({
     userId,
     review,
@@ -354,21 +365,13 @@ function SuggestionCard({
   const cache = useQueryClient();
   const [open, setOpen] = useState(initiallyOpen);
   const [offset, setOffset] = useState(0);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [excludedSelected, setExcludedSelected] = useState<string[]>([]);
-  const [choice, setChoice] = useState<CategoryChoice>();
-  const [pending, setPending] = useState<{
-    kind: "accept" | "dismiss";
-    body: Decision | { operationId: string };
-  }>();
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string>();
-  const [stale, setStale] = useState(false);
-  const [appliedCategoryId, setAppliedCategoryId] = useState<string>();
-  const [reviewPending, setReviewPending] = useState<ReviewRequest>();
-  const [reviewBusy, setReviewBusy] = useState(false);
-  const [reviewStale, setReviewStale] = useState(false);
-  const [reviewMessage, setReviewMessage] = useState<string>();
+  const [state, dispatch] = useReducer(
+    suggestionCardReducer,
+    initialSuggestionCardState,
+  );
+  const { selected, excludedSelected, choice, decision, review } = state;
+  const inputsLocked = decisionInputsLocked(state);
+  const reviewLocked = !canChangeReview(state);
   const preference = useSuggestionReviewPreference(
     item.attemptId,
     userId,
@@ -403,25 +406,25 @@ function SuggestionCard({
           path: proposed.path,
         }
       : undefined);
+  const retryDecision = retryableDecision(state);
   const canAccept =
     item.isCurrent &&
-    !stale &&
-    !reviewStale &&
-    !reviewPending &&
-    !reviewBusy &&
+    canStartDecision(state, "accept") &&
+    review.phase === "idle" &&
     preference.isSuccess &&
-    selected.length > 0 &&
-    selected.length <= 100 &&
-    (pending?.kind === "accept" ||
-      selected.every((id) =>
-        eligible.data?.items.some((receiptItem) => receiptItem.id === id),
-      )) &&
-    !!selectedChoice?.categoryId &&
-    selectedChoice.taxonomyRevisionId === taxonomy.data?.id;
+    (retryDecision?.kind === "accept" ||
+      (selected.length > 0 &&
+        selected.length <= 100 &&
+        selected.every((id) =>
+          eligible.data?.items.some((receiptItem) => receiptItem.id === id),
+        ) &&
+        !!selectedChoice?.categoryId &&
+        selectedChoice.taxonomyRevisionId === taxonomy.data?.id));
+  const canDismiss = canStartDecision(state, "dismiss");
 
   async function refreshReview() {
-    setBusy(true);
-    setMessage(undefined);
+    if (!canRefresh(state)) return;
+    dispatch({ type: "refreshStarted" });
     try {
       await cache.refetchQueries(
         {
@@ -434,17 +437,12 @@ function SuggestionCard({
       await eligible.refetch({ throwOnError: true });
       await preference.refetch({ throwOnError: true });
       await taxonomy.refetch({ throwOnError: true });
-      setPending(undefined);
-      setSelected([]);
-      setExcludedSelected([]);
-      setChoice(undefined);
-      setStale(false);
-      setReviewStale(false);
-      setReviewPending(undefined);
+      dispatch({ type: "refreshSucceeded" });
     } catch (error) {
-      setMessage(extractErrorMessage(error) ?? "Could not refresh. Try again.");
-    } finally {
-      setBusy(false);
+      dispatch({
+        type: "refreshFailed",
+        text: extractErrorMessage(error) ?? "Could not refresh. Try again.",
+      });
     }
   }
 
@@ -452,27 +450,35 @@ function SuggestionCard({
     state: ReviewState;
     excludedItemIds: string[];
   }) {
-    if (
-      reviewBusy ||
-      !preference.data ||
-      reviewStale ||
-      (!next && !reviewPending)
-    )
-      return;
-    const request = reviewPending ?? {
-      operationId: crypto.randomUUID(),
-      expectedRevision: preference.data.revision,
-      state: next!.state,
-      excludedItemIds: next!.excludedItemIds,
-    };
-    setReviewPending(request);
-    setReviewBusy(true);
-    setReviewMessage(undefined);
+    const retry = retryableReview(state);
+    if (!preference.data) return;
+    // A new choice starts a new operation; no choice means resend the
+    // unconfirmed one unchanged.
+    const request = next
+      ? canChangeReview(state)
+        ? {
+            operationId: crypto.randomUUID(),
+            expectedRevision: preference.data.revision,
+            state: next.state,
+            excludedItemIds: next.excludedItemIds,
+          }
+        : undefined
+      : canRetryReview(state)
+        ? retry
+        : undefined;
+    if (!request) return;
+    dispatch({ type: "reviewStarted", request });
     try {
       const result = await saveReviewPreference.mutateAsync(request);
       if (result.error || !result.data) {
-        if (result.response.status === 409) setReviewStale(true);
-        throw result.error ?? new Error("Review preference was not saved");
+        dispatch({
+          type: "reviewFailed",
+          conflict: result.response.status === 409,
+          text:
+            extractErrorMessage(result.error) ??
+            "Could not confirm review preference. Retry uses the same operation.",
+        });
+        return;
       }
       // A replay may return an older response. Read the actual current state.
       await preference.refetch({ throwOnError: true });
@@ -485,90 +491,85 @@ function SuggestionCard({
       await cache.invalidateQueries({
         queryKey: queryKeys.categoryAssistanceItems(item.attemptId),
       });
-      setSelected([]);
-      setExcludedSelected([]);
-      setReviewPending(undefined);
-      setReviewMessage("Review preference saved.");
+      dispatch({ type: "reviewSucceeded" });
     } catch (error) {
-      setReviewMessage(
-        extractErrorMessage(error) ??
+      dispatch({
+        type: "reviewFailed",
+        conflict: false,
+        text:
+          extractErrorMessage(error) ??
           "Could not confirm review preference. Retry uses the same operation.",
-      );
-    } finally {
-      setReviewBusy(false);
+      });
     }
   }
 
-  async function decide(kind: "accept" | "dismiss") {
-    if (busy || (kind === "accept" && !canAccept)) return;
-    const request =
-      pending?.kind === kind
-        ? pending
+  async function decide(kind: SuggestionDecision["kind"]) {
+    if (kind === "accept" ? !canAccept : !canDismiss) return;
+    const request: SuggestionDecision =
+      retryDecision ??
+      (kind === "dismiss"
+        ? { kind, body: { operationId: crypto.randomUUID() } }
         : {
             kind,
-            body:
-              kind === "dismiss"
-                ? { operationId: crypto.randomUUID() }
-                : {
-                    operationId: crypto.randomUUID(),
-                    expectedTaxonomyRevision: taxonomy.data!.id,
-                    itemIds: selected,
-                    categoryId: selectedChoice!.categoryId,
-                  },
-          };
-    setPending(request);
-    setBusy(true);
-    setMessage(undefined);
+            body: {
+              operationId: crypto.randomUUID(),
+              expectedTaxonomyRevision: taxonomy.data!.id,
+              itemIds: selected,
+              categoryId: selectedChoice!.categoryId,
+            },
+          });
+    dispatch({ type: "decisionStarted", request });
+    let saved: { affectedItemIds: string[]; categoryId?: string | null };
     try {
-      const result = await decideSuggestion.mutateAsync(
-        kind === "accept"
-          ? { kind, body: request.body as Decision }
-          : { kind, body: request.body as { operationId: string } },
-      );
+      const result = await decideSuggestion.mutateAsync(request);
       if (result.error || !result.data) {
-        if (result.response.status === 409) setStale(true);
-        throw result.error ?? new Error("Decision was not saved");
-      }
-      setPending(undefined);
-      if (kind === "accept" && result.data.categoryId) {
-        setAppliedCategoryId(result.data.categoryId);
-        onAccepted({
-          attemptId: item.attemptId,
-          source: item.source,
-          categoryId: result.data.categoryId,
-          affectedItemCount: result.data.affectedItemIds.length,
-          savedAt: new Date().toISOString(),
+        dispatch({
+          type: "decisionFailed",
+          conflict: result.response.status === 409,
+          text:
+            extractErrorMessage(result.error) ??
+            "Decision could not be saved. Retry uses the same operation.",
         });
+        return;
       }
-      setMessage(
-        kind === "accept"
-          ? `${result.data.affectedItemIds.length} item(s) classified.`
-          : "Suggestion dismissed.",
-      );
-      if (kind === "dismiss") {
-        await cache.invalidateQueries({
-          queryKey: queryKeys.categoryAssistanceSuggestionLists,
-        });
-      }
-      if (kind === "accept") {
-        await cache.invalidateQueries({
-          queryKey: queryKeys.categoryAssistanceSuggestionLists,
-        });
-        await cache.invalidateQueries({
-          queryKey: queryKeys.categoryAssistanceSuggestion(item.attemptId),
-        });
-      }
-      await cache.invalidateQueries({
-        queryKey: queryKeys.categoryAssistanceItems(item.attemptId),
-      });
+      saved = result.data;
     } catch (error) {
-      setMessage(
-        extractErrorMessage(error) ??
+      dispatch({
+        type: "decisionFailed",
+        conflict: false,
+        text:
+          extractErrorMessage(error) ??
           "Decision could not be saved. Retry uses the same operation.",
-      );
-    } finally {
-      setBusy(false);
+      });
+      return;
     }
+    // The decision is durable from here; cache refreshes cannot undo it.
+    dispatch({
+      type: "decisionSucceeded",
+      kind: request.kind,
+      categoryId: saved.categoryId,
+      affectedItemCount: saved.affectedItemIds.length,
+    });
+    if (request.kind === "accept" && saved.categoryId) {
+      onAccepted({
+        attemptId: item.attemptId,
+        source: item.source,
+        categoryId: saved.categoryId,
+        affectedItemCount: saved.affectedItemIds.length,
+        savedAt: new Date().toISOString(),
+      });
+    }
+    await cache.invalidateQueries({
+      queryKey: queryKeys.categoryAssistanceSuggestionLists,
+    });
+    if (request.kind === "accept") {
+      await cache.invalidateQueries({
+        queryKey: queryKeys.categoryAssistanceSuggestion(item.attemptId),
+      });
+    }
+    await cache.invalidateQueries({
+      queryKey: queryKeys.categoryAssistanceItems(item.attemptId),
+    });
   }
 
   return (
@@ -640,21 +641,22 @@ function SuggestionCard({
                     : preference.data.state}
                   . {preference.data.excludedItemIds.length} excluded item(s).
                 </p>
-                {reviewStale && (
-                  <p role="alert">
+                {review.phase === "stale" && (
+                  <p>
                     Review preference changed. Refresh before saving again.{" "}
                     <Button
                       variant="outline"
+                      disabled={!canRefresh(state)}
                       onClick={() => void refreshReview()}
                     >
                       Refresh suggestions
                     </Button>
                   </p>
                 )}
-                {reviewPending && !reviewStale && (
+                {review.phase === "unconfirmed" && (
                   <Button
                     variant="outline"
-                    disabled={reviewBusy}
+                    disabled={!canRetryReview(state)}
                     onClick={() => void saveReview()}
                   >
                     Retry preference save
@@ -663,12 +665,7 @@ function SuggestionCard({
                 <div className="flex flex-wrap gap-2">
                   <Button
                     variant="outline"
-                    disabled={
-                      reviewBusy ||
-                      !!reviewPending ||
-                      reviewStale ||
-                      preference.data.state === "later"
-                    }
+                    disabled={reviewLocked || preference.data.state === "later"}
                     onClick={() =>
                       void saveReview({
                         state: "later",
@@ -681,10 +678,7 @@ function SuggestionCard({
                   <Button
                     variant="outline"
                     disabled={
-                      reviewBusy ||
-                      !!reviewPending ||
-                      reviewStale ||
-                      preference.data.state === "left_as_is"
+                      reviewLocked || preference.data.state === "left_as_is"
                     }
                     onClick={() =>
                       void saveReview({
@@ -698,10 +692,7 @@ function SuggestionCard({
                   <Button
                     variant="outline"
                     disabled={
-                      reviewBusy ||
-                      !!reviewPending ||
-                      reviewStale ||
-                      preference.data.state === "active"
+                      reviewLocked || preference.data.state === "active"
                     }
                     onClick={() =>
                       void saveReview({
@@ -717,9 +708,7 @@ function SuggestionCard({
                   <Button
                     variant="outline"
                     disabled={
-                      reviewBusy ||
-                      !!reviewPending ||
-                      reviewStale ||
+                      reviewLocked ||
                       preference.data.excludedItemIds.length +
                         selected.filter(
                           (id) => !preference.data.excludedItemIds.includes(id),
@@ -744,12 +733,7 @@ function SuggestionCard({
                 {preference.data.excludedItemIds.length > 0 && (
                   <Button
                     variant="outline"
-                    disabled={
-                      reviewBusy ||
-                      !!reviewPending ||
-                      reviewStale ||
-                      excludedSelected.length === 0
-                    }
+                    disabled={reviewLocked || excludedSelected.length === 0}
                     onClick={() =>
                       void saveReview({
                         state: preference.data.state,
@@ -770,15 +754,16 @@ function SuggestionCard({
                           <input
                             type="checkbox"
                             checked={excludedSelected.includes(id)}
-                            disabled={reviewBusy || !!reviewPending}
+                            disabled={reviewLocked}
                             onChange={(event) =>
-                              setExcludedSelected(
-                                event.target.checked
+                              dispatch({
+                                type: "excludedSelectionChanged",
+                                excludedSelected: event.target.checked
                                   ? [...excludedSelected, id]
                                   : excludedSelected.filter(
                                       (value) => value !== id,
                                     ),
-                              )
+                              })
                             }
                           />{" "}
                           Excluded item {id}
@@ -794,9 +779,9 @@ function SuggestionCard({
                 )}
               </>
             )}
-            {reviewMessage && (
-              <p role={reviewPending ? "alert" : "status"}>{reviewMessage}</p>
-            )}
+            <NoticeLine
+              notice={review.phase === "saving" ? undefined : review.notice}
+            />
           </section>
           <p className="text-sm">
             Source: {item.source.description} at {item.source.location}.{" "}
@@ -815,13 +800,13 @@ function SuggestionCard({
               suggestions.
             </p>
           )}
-          {stale && (
-            <p role="alert">
+          {decision.phase === "stale" && (
+            <p>
               The suggestion or selected items changed. Refresh before reviewing
               again.{" "}
               <Button
                 variant="outline"
-                disabled={busy}
+                disabled={!canRefresh(state)}
                 onClick={() => void refreshReview()}
               >
                 Refresh suggestions
@@ -857,22 +842,21 @@ function SuggestionCard({
                       aria-label={`Select ${receiptItem.description}`}
                       checked={selected.includes(receiptItem.id)}
                       disabled={
-                        busy ||
-                        !!pending ||
-                        !!appliedCategoryId ||
+                        inputsLocked ||
+                        isDecided(state) ||
                         (!selected.includes(receiptItem.id) &&
                           selected.length >= 100)
                       }
-                      onChange={(event) => {
-                        setPending(undefined);
-                        setSelected(
-                          event.target.checked
+                      onChange={(event) =>
+                        dispatch({
+                          type: "selectionChanged",
+                          selected: event.target.checked
                             ? [...selected, receiptItem.id]
                             : selected.filter(
                                 (value) => value !== receiptItem.id,
                               ),
-                        );
-                      }}
+                        })
+                      }
                     />
                     <span>
                       <span className="font-medium">
@@ -905,9 +889,9 @@ function SuggestionCard({
                   <div className="flex gap-2">
                     <Button
                       variant="outline"
-                      disabled={offset === 0 || busy || !!pending}
+                      disabled={offset === 0 || inputsLocked}
                       onClick={() => {
-                        setSelected([]);
+                        dispatch({ type: "selectionChanged", selected: [] });
                         setOffset(Math.max(0, offset - 100));
                       }}
                     >
@@ -916,10 +900,10 @@ function SuggestionCard({
                     <Button
                       variant="outline"
                       disabled={
-                        offset + 100 >= eligible.data.total || busy || !!pending
+                        offset + 100 >= eligible.data.total || inputsLocked
                       }
                       onClick={() => {
-                        setSelected([]);
+                        dispatch({ type: "selectionChanged", selected: [] });
                         setOffset(offset + 100);
                       }}
                     >
@@ -936,13 +920,12 @@ function SuggestionCard({
                   revision={taxonomy.data}
                   suggestions={suggestions}
                   value={selectedChoice}
-                  onValueChange={(next) => {
-                    setChoice(next);
-                    setPending(undefined);
-                  }}
+                  onValueChange={(next) =>
+                    dispatch({ type: "choiceChanged", choice: next })
+                  }
                   loading={taxonomy.isPending}
                   error={taxonomy.isError}
-                  disabled={busy || !!pending}
+                  disabled={inputsLocked}
                 />
               </div>
               {taxonomy.isError && (
@@ -962,14 +945,14 @@ function SuggestionCard({
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button
-                  disabled={!canAccept || busy || !!appliedCategoryId}
+                  disabled={!canAccept}
                   onClick={() => void decide("accept")}
                 >
                   Apply to selected
                 </Button>
                 <Button
                   variant="outline"
-                  disabled={busy || stale || !!appliedCategoryId}
+                  disabled={!canDismiss}
                   onClick={() => void decide("dismiss")}
                 >
                   Dismiss suggestion
@@ -980,11 +963,41 @@ function SuggestionCard({
               </div>
             </>
           )}
-          {message && (
-            <p role={stale || pending ? "alert" : "status"}>{message}</p>
+          <NoticeLine
+            notice={
+              decision.phase === "submitting" ? undefined : decision.notice
+            }
+          />
+          {decision.phase === "unconfirmed" && (
+            <p className="text-sm">
+              Retrying sends the same{" "}
+              {decision.request.kind === "accept"
+                ? "classification"
+                : "dismissal"}{" "}
+              again. To start over instead, refresh first.{" "}
+              <Button
+                variant="outline"
+                disabled={!canRefresh(state)}
+                onClick={() => void refreshReview()}
+              >
+                Refresh suggestions
+              </Button>
+            </p>
           )}
+          <NoticeLine
+            notice={
+              state.refresh.phase === "idle" ? state.refresh.notice : undefined
+            }
+          />
         </div>
       )}
     </article>
+  );
+}
+
+function NoticeLine({ notice }: { notice?: Notice }) {
+  if (!notice) return null;
+  return (
+    <p role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</p>
   );
 }

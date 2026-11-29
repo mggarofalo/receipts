@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import { MoreHorizontal, Plus } from "lucide-react";
 import type { components } from "@/generated/api";
 import { extractErrorMessage } from "@/lib/problem-details";
+import { suggestionsAvailable } from "@/lib/category-assistance-status";
 import {
   useRefetchCurrentTaxonomy,
   useTaxonomyRevision,
@@ -324,11 +325,8 @@ export function Taxonomy() {
   const newCategoryButton = useRef<HTMLButtonElement>(null);
   const query = useTaxonomyRevision(historicalId);
   const assistanceStatus = useCategoryAssistanceStatus();
-  const suggestionsAvailable =
-    !assistanceStatus.isError &&
-    assistanceStatus.data?.capability === "ready" &&
-    assistanceStatus.data.suggestionsAvailable === true &&
-    assistanceStatus.data.consentEnabled === true;
+  const assistanceAvailable =
+    !assistanceStatus.isError && suggestionsAvailable(assistanceStatus.data);
   const editable = isAdmin() && !historicalId;
   return (
     <>
@@ -336,7 +334,7 @@ export function Taxonomy() {
         aria-label="Classification workspace"
         className="mb-4 flex flex-wrap gap-3 text-sm"
       >
-        {suggestionsAvailable && (
+        {assistanceAvailable && (
           <Link className="underline" to="/classification">
             Suggestions
           </Link>
