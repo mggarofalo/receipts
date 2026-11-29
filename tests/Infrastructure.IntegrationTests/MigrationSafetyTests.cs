@@ -518,6 +518,18 @@ public class MigrationSafetyTests(PostgresFixture fixture) : IClassFixture<Postg
 		tombstoned.DeletedAt = updatedAt;
 		YnabSyncRecordEntity present = MemoRecord(transaction.Id, "budget-present", YnabSyncStatus.Synced, originalSyncedAt, updatedAt);
 		YnabSyncRecordEntity failed = MemoRecord(transaction.Id, "budget-failed", YnabSyncStatus.Failed, null, updatedAt);
+		// A completed push: unclaimed, with the full immutable request snapshot the
+		// push-snapshot constraint requires, and a remote id from the confirmed create.
+		YnabSyncRecordEntity push = MemoRecord(transaction.Id, "budget-push", YnabSyncStatus.Synced, null, updatedAt);
+		push.SyncType = YnabSyncType.TransactionPush;
+		push.YnabTransactionId = "remote-push";
+		push.YnabAccountId = "account-push";
+		push.ImportId = "YNAB:-1000:2026-11-01:1";
+		push.RequestPayloadJson = "{}";
+		push.PayloadHash = "hash-push";
+		push.SourceVersion = "source-push";
+		push.AttemptCount = 1;
+		push.LastAttemptAtUtc = updatedAt;
 
 		await using MigrationDatabase database = await MigrationDatabase.CreateAsync(fixture, priorMigration);
 		await using (ApplicationDbContext seed = database.CreateDbContext())
@@ -526,7 +538,7 @@ public class MigrationSafetyTests(PostgresFixture fixture) : IClassFixture<Postg
 			await seed.SaveChangesAsync();
 			seed.Transactions.Add(transaction);
 			await seed.SaveChangesAsync();
-			seed.YnabSyncRecords.AddRange(missing, tombstoned, present, failed);
+			seed.YnabSyncRecords.AddRange(missing, tombstoned, present, failed, push);
 			await seed.SaveChangesAsync();
 		}
 
@@ -541,6 +553,7 @@ public class MigrationSafetyTests(PostgresFixture fixture) : IClassFixture<Postg
 		syncedAt[tombstoned.Id].Should().Be(updatedAt);
 		syncedAt[present.Id].Should().Be(originalSyncedAt);
 		syncedAt[failed.Id].Should().BeNull();
+		syncedAt[push.Id].Should().Be(updatedAt);
 	}
 
 	private static YnabSyncRecordEntity MemoRecord(

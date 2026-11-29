@@ -202,8 +202,44 @@ public class YnabSyncRecordService(
 			return null;
 		}
 
-		await PublishChangeAsync(syncRecordId, CommittedChangeType.Updated);
+		try
+		{
+			await PublishChangeAsync(syncRecordId, CommittedChangeType.Updated);
+		}
+		catch (Exception)
+		{
+			// The caller never receives the token, so release the claim here rather
+			// than leaving it held for the lease. The publish failure is the error to report.
+			await ReleaseMemoUpdateClaimIgnoringErrorsAsync(syncRecordId, claimToken);
+			throw;
+		}
+
 		return claimToken;
+	}
+
+	public async Task<bool> ReleaseMemoUpdateClaimAsync(Guid syncRecordId, Guid claimToken)
+	{
+		bool released = await repository.ReleaseMemoUpdateClaimAsync(
+			syncRecordId, claimToken, timeProvider.GetUtcNow(), CancellationToken.None);
+		if (released)
+		{
+			await PublishChangeAsync(syncRecordId, CommittedChangeType.Updated);
+		}
+
+		return released;
+	}
+
+	private async Task ReleaseMemoUpdateClaimIgnoringErrorsAsync(Guid syncRecordId, Guid claimToken)
+	{
+		try
+		{
+			await repository.ReleaseMemoUpdateClaimAsync(
+				syncRecordId, claimToken, timeProvider.GetUtcNow(), CancellationToken.None);
+		}
+		catch (Exception)
+		{
+			// The claim lapses with its lease; the caller's original error takes precedence.
+		}
 	}
 
 	public async Task<bool> CompleteMemoUpdateAsync(

@@ -390,8 +390,11 @@ public class YnabMemoMatchingOwnershipTests
 				fixture.OnRead?.Invoke();
 				List<YnabTransaction> remote = [new("remote-payment", new(2025, 1, 1), -10000, fixture.RemoteMemo, fixture.ClearedStatus, true, fixture.RemoteAccount, null, fixture.RemotePayee), .. fixture.ExtraTransactions];
 				var rows = remote.Select(row => new { id = row.Id, date = row.Date.ToString("yyyy-MM-dd"), amount = row.Amount, memo = row.Memo, cleared = row.ClearedStatus, approved = true, account_id = row.AccountId, payee_name = row.PayeeName, deleted = false }).ToList();
-				return request.RequestUri!.AbsolutePath.EndsWith("/transactions/remote-payment", StringComparison.Ordinal)
-					? new(HttpStatusCode.OK) { Content = JsonContent.Create(new { data = new { transaction = rows[0] } }) }
+				// A single-transaction read answers for whichever row it names, as YNAB does.
+				string path = request.RequestUri!.AbsolutePath;
+				int single = remote.FindIndex(row => path.EndsWith("/transactions/" + row.Id, StringComparison.Ordinal));
+				return single >= 0
+					? new(HttpStatusCode.OK) { Content = JsonContent.Create(new { data = new { transaction = rows[single] } }) }
 					: new(HttpStatusCode.OK) { Content = JsonContent.Create(new { data = new { transactions = rows, server_knowledge = 1 } }) };
 			}
 			if (request.Method == HttpMethod.Patch)

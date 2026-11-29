@@ -176,6 +176,92 @@ public class YnabSyncRecordServiceTests
 		VerifyPublished(CommittedChangeType.Updated, id, Times.Never());
 	}
 
+	[Fact]
+	public async Task TryClaimMemoUpdateAsync_PublishThrowsAfterClaim_ReleasesThatClaimAndRethrows()
+	{
+		// Arrange
+		Guid id = Guid.NewGuid();
+		Guid? claimedToken = null;
+		_repositoryMock.Setup(r => r.TryClaimMemoUpdateAsync(
+				id, It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+			.Callback((Guid _, Guid token, DateTimeOffset _, DateTimeOffset _, CancellationToken _) => claimedToken = token)
+			.ReturnsAsync(true);
+		InvalidOperationException publishFailure = new("publisher unavailable");
+		_publisherMock.Setup(p => p.PublishAsync(It.IsAny<CommittedEntityChange>())).ThrowsAsync(publishFailure);
+		_repositoryMock.Setup(r => r.ReleaseMemoUpdateClaimAsync(
+				id, It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(true);
+
+		// Act
+		Func<Task> act = () => _service.TryClaimMemoUpdateAsync(id, CancellationToken.None);
+
+		// Assert
+		(await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(publishFailure);
+		claimedToken.Should().NotBeNull();
+		_repositoryMock.Verify(r => r.ReleaseMemoUpdateClaimAsync(
+			id, claimedToken!.Value, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Once);
+	}
+
+	[Fact]
+	public async Task TryClaimMemoUpdateAsync_PublishAndReleaseBothThrow_RethrowsPublishFailure()
+	{
+		// Arrange
+		Guid id = Guid.NewGuid();
+		_repositoryMock.Setup(r => r.TryClaimMemoUpdateAsync(
+				id, It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(true);
+		InvalidOperationException publishFailure = new("publisher unavailable");
+		_publisherMock.Setup(p => p.PublishAsync(It.IsAny<CommittedEntityChange>())).ThrowsAsync(publishFailure);
+		_repositoryMock.Setup(r => r.ReleaseMemoUpdateClaimAsync(
+				id, It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+			.ThrowsAsync(new TimeoutException("database unavailable"));
+
+		// Act
+		Func<Task> act = () => _service.TryClaimMemoUpdateAsync(id, CancellationToken.None);
+
+		// Assert
+		(await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(publishFailure);
+	}
+
+	[Fact]
+	public async Task TryClaimMemoUpdateAsync_ClaimPublished_DoesNotRelease()
+	{
+		// Arrange
+		Guid id = Guid.NewGuid();
+		_repositoryMock.Setup(r => r.TryClaimMemoUpdateAsync(
+				id, It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(true);
+
+		// Act
+		await _service.TryClaimMemoUpdateAsync(id, CancellationToken.None);
+
+		// Assert
+		_repositoryMock.Verify(r => r.ReleaseMemoUpdateClaimAsync(
+			It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ReleaseMemoUpdateClaimAsync_PublishesOnlyWhenRepositoryReleased(bool released)
+	{
+		// Arrange
+		Guid id = Guid.NewGuid();
+		Guid token = Guid.NewGuid();
+		_repositoryMock.Setup(r => r.ReleaseMemoUpdateClaimAsync(
+				id, token, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(released);
+
+		// Act
+		bool result = await _service.ReleaseMemoUpdateClaimAsync(id, token);
+
+		// Assert
+		result.Should().Be(released);
+		_repositoryMock.Verify(r => r.ReleaseMemoUpdateClaimAsync(
+			id, token, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Once);
+		VerifyPublished(CommittedChangeType.Updated, id, released ? Times.Once() : Times.Never());
+	}
+
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]

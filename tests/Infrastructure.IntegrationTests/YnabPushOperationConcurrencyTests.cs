@@ -366,6 +366,61 @@ public class YnabPushOperationConcurrencyTests(PostgresFixture fixture) : IClass
 	}
 
 	[Fact]
+	public async Task ReleaseMemoUpdateClaim_MatchingToken_ClearsClaimAndKeepsRecordedOutcome()
+	{
+		Guid transactionId = await SeedTransactionAsync();
+		YnabSyncRecordEntity row = Memo(transactionId);
+		row.SyncStatus = YnabSyncStatus.Failed;
+		row.LastError = "earlier failure";
+		row.YnabTransactionId = "remote-1";
+		YnabSyncRecordEntity memo = await InsertAsync(row);
+		DateTimeOffset now = DateTimeOffset.UtcNow;
+		Guid token = Guid.NewGuid();
+		(await Repository().TryClaimMemoUpdateAsync(memo.Id, token, now, now.AddMinutes(-2), CancellationToken.None))
+			.Should().BeTrue();
+
+		bool released = await Repository().ReleaseMemoUpdateClaimAsync(memo.Id, token, now.AddSeconds(1), CancellationToken.None);
+
+		released.Should().BeTrue();
+		YnabSyncRecordEntity stored = await ReadAsync(memo.Id);
+		stored.ClaimToken.Should().BeNull();
+		stored.ClaimedAtUtc.Should().BeNull();
+		stored.SyncStatus.Should().Be(YnabSyncStatus.Failed);
+		stored.LastError.Should().Be("earlier failure");
+		stored.YnabTransactionId.Should().Be("remote-1");
+		stored.SyncedAtUtc.Should().BeNull();
+		stored.AttemptCount.Should().Be(1);
+		stored.UpdatedAt.Should().BeCloseTo(now.AddSeconds(1), TimeSpan.FromMilliseconds(1));
+		(await Repository().TryClaimMemoUpdateAsync(
+			memo.Id, Guid.NewGuid(), now.AddSeconds(2), now.AddMinutes(-2), CancellationToken.None))
+			.Should().BeTrue("a released claim does not hold its lease");
+	}
+
+	[Fact]
+	public async Task ReleaseMemoUpdateClaim_WrongToken_ChangesNothing()
+	{
+		Guid transactionId = await SeedTransactionAsync();
+		YnabSyncRecordEntity memo = await InsertAsync(Memo(transactionId));
+		DateTimeOffset now = DateTimeOffset.UtcNow;
+		Guid token = Guid.NewGuid();
+		(await Repository().TryClaimMemoUpdateAsync(memo.Id, token, now, now.AddMinutes(-2), CancellationToken.None))
+			.Should().BeTrue();
+		YnabSyncRecordEntity claimed = await ReadAsync(memo.Id);
+
+		bool released = await Repository().ReleaseMemoUpdateClaimAsync(memo.Id, Guid.NewGuid(), now.AddSeconds(1), CancellationToken.None);
+
+		released.Should().BeFalse();
+		YnabSyncRecordEntity stored = await ReadAsync(memo.Id);
+		stored.ClaimToken.Should().Be(token);
+		stored.ClaimedAtUtc.Should().Be(claimed.ClaimedAtUtc);
+		stored.UpdatedAt.Should().Be(claimed.UpdatedAt);
+		stored.SyncStatus.Should().Be(claimed.SyncStatus);
+		(await Repository().TryClaimMemoUpdateAsync(
+			memo.Id, Guid.NewGuid(), now.AddSeconds(2), now.AddMinutes(-2), CancellationToken.None))
+			.Should().BeFalse("the original claim is still held");
+	}
+
+	[Fact]
 	public async Task GetOrCreate_ConcurrentSameMemoIdentity_BothReturnOneRow()
 	{
 		Guid transactionId = await SeedTransactionAsync();

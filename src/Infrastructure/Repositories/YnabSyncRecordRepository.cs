@@ -205,6 +205,22 @@ public class YnabSyncRecordRepository(IDbContextFactory<ApplicationDbContext> co
 				cancellationToken) == 1;
 	}
 
+	public async Task<bool> ReleaseMemoUpdateClaimAsync(Guid id, Guid claimToken, DateTimeOffset now, CancellationToken cancellationToken)
+	{
+		using ApplicationDbContext context = contextFactory.CreateDbContext();
+		// Releasing leaves the outcome untouched: an attempt that ends without a
+		// recordable result only gives up its claim.
+		return await context.YnabSyncRecords
+			.Where(e => e.Id == id &&
+				e.SyncType == YnabSyncType.MemoUpdate &&
+				e.ClaimToken == claimToken)
+			.ExecuteUpdateAsync(setters => setters
+				.SetProperty(e => e.ClaimToken, (Guid?)null)
+				.SetProperty(e => e.ClaimedAtUtc, (DateTimeOffset?)null)
+				.SetProperty(e => e.UpdatedAt, now),
+				cancellationToken) == 1;
+	}
+
 	public async Task DeleteAsync(Guid id, CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();

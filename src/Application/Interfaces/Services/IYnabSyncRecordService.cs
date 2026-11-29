@@ -14,6 +14,7 @@ public interface IYnabSyncRecordService
 	Task<bool> CompletePushOperationAsync(Guid syncRecordId, Guid claimToken, YnabSyncStatus status, string? ynabTransactionId, string? lastError, CancellationToken cancellationToken);
 	Task<Guid?> TryClaimMemoUpdateAsync(Guid syncRecordId, CancellationToken cancellationToken);
 	Task<bool> CompleteMemoUpdateAsync(Guid syncRecordId, Guid claimToken, YnabSyncStatus status, string? ynabTransactionId, string? lastError, CancellationToken cancellationToken);
+	Task<bool> ReleaseMemoUpdateClaimAsync(Guid syncRecordId, Guid claimToken);
 	Task<List<ReceiptYnabSyncStatusDto>> GetSyncStatusesByReceiptIdsAndBudgetAsync(List<Guid> receiptIds, string ynabBudgetId, CancellationToken cancellationToken);
 	Task<DateTimeOffset?> GetLatestSuccessfulSyncTimestampAsync(string ynabBudgetId, CancellationToken cancellationToken);
 }
