@@ -129,9 +129,14 @@ until the receipt total and the transaction total agree to within $0.01.
      ```
 
 3. Pick **Category** (optional category-path combobox):
-   - Click the Category combobox, snapshot, and click the first available path
-     (paths read like "Food / Dairy")
-   - If no paths exist, leave it empty; the item still saves
+   - Click the Category combobox and snapshot. The picker opens on a browse view:
+     **Unclassified** first, then top-level categories. A category with children reads
+     "<name>, N subcategories", and clicking it opens that level instead of selecting it.
+   - Do not pick **Unclassified**; it skips path selection. Type a few letters into the
+     "Search category paths" box and click a full path result (paths read like
+     "Food / Dairy"), or open a top-level category and pick a child.
+   - Snapshot and check that the picker now shows the chosen path
+   - If no categories exist beyond Unclassified, leave it empty; the item still saves
 
 4. Check **Qty** (required). It defaults to `1`; if not, fill `1`.
 
@@ -382,9 +387,12 @@ Test admin-only features.
    ```
    Look for "Location is required" and "Date is required". The URL is still `/receipts/new`.
 
-6. Optional: fill a valid header (Location, a past Date) and submit again with no
-   transactions. Expect the toast "Add at least one transaction." Add a transaction but no
-   item, and expect "Add at least one line item."
+6. Optional: fill a valid header (Location, a past Date, Tax Amount `0`) and submit again
+   with no transactions. Everything is $0.00, so the form is balanced, and you should see
+   the toast "Add at least one transaction." Then set Tax Amount to `1.50` and add a $1.50
+   transaction but no item. Tax alone now matches the transaction, so **Submit Receipt**
+   is enabled; submit and expect "Add at least one line item." (A transaction that tax or
+   items don't cover leaves the button disabled, and the toast can't appear.)
 
 7. Record: **Form Validation — PASS/FAIL**
 
