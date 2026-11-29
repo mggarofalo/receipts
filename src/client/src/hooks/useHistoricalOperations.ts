@@ -4,6 +4,10 @@ import type { components } from "@/generated/api";
 import { localErrorPolicy, failFastOffline } from "@/lib/request-error-policy";
 import { queryKeys } from "@/lib/query-invalidation";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
+import {
+  ACTIVE_OPERATION_POLL_MS,
+  historicalOperationPhase,
+} from "@/lib/historical-operation-state";
 
 type S = components["schemas"];
 
@@ -86,10 +90,15 @@ export function useHistoricalOperations() {
 }
 
 export function useHistoricalOperation(operationId: string | null) {
-  return useQuery({
+  return useQuery<S["HistoricalProgress"]>({
     ...localErrorPolicy.query,
     queryKey: queryKeys.historicalOperation(operationId),
     enabled: !!operationId,
+    // Background workers and other tabs advance an active operation; a settled one waits for a decision here.
+    refetchInterval: (query) =>
+      query.state.data && historicalOperationPhase(query.state.data.state).active
+        ? ACTIVE_OPERATION_POLL_MS
+        : false,
     queryFn: async ({ signal }) => {
       const { data, error: requestError } = await client.GET(
         "/api/historical-reclassifications/{id}",

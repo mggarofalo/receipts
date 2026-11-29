@@ -23,6 +23,7 @@ import { HistoricalAssistance } from "@/components/categories/HistoricalAssistan
 import type { CategoryChoice } from "@/lib/category-paths";
 import { categoryPaths } from "@/lib/category-paths";
 import { formatCurrency } from "@/lib/format";
+import { historicalOperationPhase } from "@/lib/historical-operation-state";
 import { PageHead } from "@/components/primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -377,8 +378,8 @@ export function HistoricalCleanup() {
                 </details>
               )}
               <div className="flex flex-wrap gap-2">
-                {(operation.data.state === "preview" ||
-                  operation.data.state === "applying") && (
+                {historicalOperationPhase(operation.data.state).next ===
+                  "apply" && (
                   <>
                     <Button
                       disabled={
@@ -399,9 +400,8 @@ export function HistoricalCleanup() {
                     </Button>
                   </>
                 )}
-                {(operation.data.state === "completed" ||
-                  operation.data.state === "cancelled" ||
-                  operation.data.state === "undoing") && (
+                {historicalOperationPhase(operation.data.state).next ===
+                  "undo" && (
                   <div className="flex flex-wrap items-end gap-2">
                     <div>
                       <Label htmlFor="undo-reason">Undo reason</Label>
@@ -425,6 +425,13 @@ export function HistoricalCleanup() {
                       Undo next 100 conditionally
                     </Button>
                   </div>
+                )}
+                {historicalOperationPhase(operation.data.state).next ===
+                  "none" && (
+                  <p className="text-sm text-muted-foreground">
+                    This operation is fully undone. Nothing is left to apply
+                    or undo.
+                  </p>
                 )}
                 <Button
                   variant="ghost"

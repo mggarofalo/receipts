@@ -397,3 +397,74 @@ it("keeps manual historical category selection and preview without configured Je
   );
   expect(mockClient.POST).toHaveBeenCalledTimes(1);
 });
+
+describe("current operation controls by state", () => {
+  function openOperation(state: string, pending: number) {
+    const original = mockClient.GET.getMockImplementation()!;
+    mockClient.GET.mockImplementation((path: string, options: unknown) => {
+      if (path === "/api/historical-reclassifications/{id}")
+        return Promise.resolve(success(progress(state, pending)));
+      if (path === "/api/historical-reclassifications/{id}/summary")
+        return Promise.resolve(success(summary(state, pending)));
+      return original(path, options);
+    });
+    renderWithQueryClient(<HistoricalCleanup />, {
+      route: "/categories/cleanup?operation=op-1",
+    });
+    return screen.findByRole("region", { name: "Current operation" });
+  }
+
+  it("says a fully undone operation has nothing left and offers neither apply nor undo", async () => {
+    const current = within(await openOperation("undone", 0));
+    expect(
+      await current.findByText(
+        "This operation is fully undone. Nothing is left to apply or undo.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      current.queryByRole("button", { name: "Apply next 100" }),
+    ).not.toBeInTheDocument();
+    expect(
+      current.queryByRole("button", { name: "Cancel remaining" }),
+    ).not.toBeInTheDocument();
+    expect(
+      current.queryByRole("button", { name: "Undo next 100 conditionally" }),
+    ).not.toBeInTheDocument();
+    expect(
+      current.getByRole("button", { name: "Refresh progress" }),
+    ).toBeInTheDocument();
+  });
+
+  it.each(["completed", "cancelled", "undoing"])(
+    "offers undo, not apply, for a %s operation",
+    async (state) => {
+      const current = within(await openOperation(state, 0));
+      expect(
+        await current.findByRole("button", {
+          name: "Undo next 100 conditionally",
+        }),
+      ).toBeInTheDocument();
+      expect(
+        current.queryByRole("button", { name: "Apply next 100" }),
+      ).not.toBeInTheDocument();
+      expect(current.queryByText(/fully undone/)).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(["preview", "applying"])(
+    "offers apply and cancel, not undo, for a %s operation",
+    async (state) => {
+      const current = within(await openOperation(state, 2));
+      expect(
+        await current.findByRole("button", { name: "Apply next 100" }),
+      ).toBeInTheDocument();
+      expect(
+        current.getByRole("button", { name: "Cancel remaining" }),
+      ).toBeInTheDocument();
+      expect(
+        current.queryByRole("button", { name: "Undo next 100 conditionally" }),
+      ).not.toBeInTheDocument();
+      expect(current.queryByText(/fully undone/)).not.toBeInTheDocument();
+    },
+  );
+});

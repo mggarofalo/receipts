@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { localErrorPolicy, failFastOffline } from "@/lib/request-error-policy";
@@ -218,9 +218,15 @@ export type SuggestionDecision =
 
 /** Resolves with the raw result: a 409 marks the caller's suggestion stale. */
 export function useDecideSuggestion(attemptId: string) {
+  const queryClient = useQueryClient();
   return useSessionMutation({
     ...localErrorPolicy.mutation,
     ...failFastOffline,
+    // Any decision, even a refused one, may change a historical request's group states.
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.historicalAssistanceRequestPrefix,
+      }),
     mutationFn: (decision: SuggestionDecision) =>
       decision.kind === "accept"
         ? client.POST(
@@ -317,6 +323,42 @@ export function useHistoricalAssistanceRecovery(
   });
 }
 
+/**
+ * Attempt states nothing on the server moves without a person: a decision, a settings change or a
+ * new save. `indeterminate` is never resent (CategoryAssistanceDispatcher). `suggested` and
+ * `applied` are not here because CategoryAssistanceWorker's 30s pass runs the auto-writer, which
+ * moves them between each other. An unknown state keeps polling.
+ */
+const settledAttemptStates = new Set([
+  "abstained",
+  "accepted",
+  "dismissed",
+  "stale",
+  "failed",
+  "indeterminate",
+]);
+
+/**
+ * A pending request is still dispatching. A finished one polls slowly while the auto-writer may
+ * still apply or revert one of its suggestions; decisions made here invalidate it directly.
+ */
+function requestPollInterval(
+  progress: S["CategoryAssistanceHistoricalProgress"],
+): number | false {
+  switch (progress.state) {
+    case "pending":
+      return 5_000;
+    case "ready":
+    case "partial":
+    case "failed":
+      return progress.groups.every((group) =>
+        group.states.every((state) => settledAttemptStates.has(state)),
+      )
+        ? false
+        : 15_000;
+  }
+}
+
 export function useHistoricalAssistanceRequest(
   actor: string,
   operationId: string | undefined,
@@ -327,7 +369,7 @@ export function useHistoricalAssistanceRequest(
     queryKey: queryKeys.historicalAssistanceRequest(actor, operationId),
     enabled,
     refetchInterval: (query) =>
-      query.state.data?.state === "pending" ? 5_000 : 15_000,
+      query.state.data ? requestPollInterval(query.state.data) : false,
     queryFn: ({ signal }) =>
       fetchHistoricalAssistanceRequest(operationId!, signal),
   });

@@ -1,10 +1,11 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import type {
   RestructureApplication,
   RestructurePreview,
   RestructureReport,
+  RestructureRun,
 } from "@/hooks/useRestructurePlans";
 import { RestructureCategories } from "./RestructureCategories";
 
@@ -55,6 +56,11 @@ beforeEach(() => {
   hooks.run = { mutate: runMutate, isPending: false, isError: false, error: null };
   hooks.applications = { data: [], isPending: false, isError: false };
 });
+
+/** What each run was started with, whatever mutate options came alongside. */
+function runVariables() {
+  return runMutate.mock.calls.map(([variables]) => variables as RestructureRun);
+}
 
 async function upload(content: string) {
   const user = userEvent.setup();
@@ -120,9 +126,9 @@ it("lists applied plans with undo, and resume for an interrupted one", async () 
 
   expect(screen.getAllByText("Item types, not envelopes")).toHaveLength(2);
   await user.click(screen.getAllByRole("button", { name: "Undo" })[0]);
-  expect(runMutate).toHaveBeenCalledWith(expect.objectContaining({ kind: "undo", id: "app-1" }));
+  expect(runVariables()).toContainEqual(expect.objectContaining({ kind: "undo", id: "app-1" }));
   await user.click(screen.getByRole("button", { name: "Resume" }));
-  expect(runMutate).toHaveBeenCalledWith(expect.objectContaining({ kind: "resume", id: "app-2" }));
+  expect(runVariables()).toContainEqual(expect.objectContaining({ kind: "resume", id: "app-2" }));
 });
 
 it("reports a failed run and keeps completed work resumable", () => {
@@ -148,6 +154,51 @@ it("offers to continue an undo whose categories are put back but purchases are n
   renderWithProviders(<RestructureCategories />);
 
   await user.click(screen.getByRole("button", { name: "Continue undo" }));
-  expect(runMutate).toHaveBeenCalledWith(expect.objectContaining({ kind: "undo", id: "app-1" }));
+  expect(runVariables()).toContainEqual(expect.objectContaining({ kind: "undo", id: "app-1" }));
   expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+});
+
+it("aborts the running chunk loop when the page unmounts", async () => {
+  const user = userEvent.setup();
+  hooks.applications = { data: [{ ...application("applying"), id: "app-2" }], isPending: false, isError: false };
+  const { unmount } = renderWithProviders(<RestructureCategories />);
+
+  await user.click(screen.getByRole("button", { name: "Resume" }));
+  const [variables] = runVariables();
+  expect(variables.signal?.aborted).toBe(false);
+
+  unmount();
+  expect(variables.signal?.aborted).toBe(true);
+});
+
+it("starts each run without the previous run's progress", async () => {
+  const user = userEvent.setup();
+  hooks.applications = {
+    data: [application("completed"), { ...application("applying"), id: "app-2" }],
+    isPending: false,
+    isError: false,
+  };
+  const idle = hooks.run;
+  const { rerender } = renderWithProviders(<RestructureCategories />);
+
+  // The first run reports progress, then finishes.
+  runMutate.mockImplementationOnce((variables: RestructureRun) => {
+    hooks.run = { ...idle, isPending: true };
+    const progress = application("undoing");
+    variables.onProgress?.({ ...progress, progress: { ...progress.progress, applied: 100, undone: 37 } });
+  });
+  await user.click(screen.getAllByRole("button", { name: "Undo" })[0]);
+  expect(await screen.findByText("37 of 100 purchases put back")).toBeInTheDocument();
+  hooks.run = idle;
+  rerender(<RestructureCategories />);
+  expect(screen.queryByText("37 of 100 purchases put back")).not.toBeInTheDocument();
+
+  // The second run has not reported anything yet.
+  runMutate.mockImplementationOnce(() => {
+    hooks.run = { ...idle, isPending: true };
+  });
+  await user.click(screen.getByRole("button", { name: "Resume" }));
+  act(() => rerender(<RestructureCategories />));
+  expect(screen.getByText("Applying category changes…")).toBeInTheDocument();
+  expect(screen.queryByText("37 of 100 purchases put back")).not.toBeInTheDocument();
 });
