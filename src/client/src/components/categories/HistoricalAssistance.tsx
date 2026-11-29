@@ -166,7 +166,7 @@ function HistoricalAssistanceForActor({
   // Wait for that read before restoring Jev-only request controls.
   const canReviewRequests =
     !status.isPending && status.data?.capability !== "unavailable";
-  const available = suggestionsAvailable(status);
+  const available = !status.isError && suggestionsAvailable(status.data);
   const hasLocalOperation = !!(
     savedIntent ||
     storedIntent.error ||

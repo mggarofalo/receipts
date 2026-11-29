@@ -15,13 +15,16 @@ export type Notice = { kind: "success" | "error"; text: string };
  * step is to resend the same request (same operation ID), or to refresh and
  * re-read the server's state. `stale` means the server refused the decision
  * with a conflict, so the card must be refreshed before deciding again.
+ * `applied` and `dismissed` are terminal: the server refuses a second
+ * decision on the same suggestion.
  */
 export type DecisionFlow =
   | { phase: "idle"; notice?: Notice }
   | { phase: "submitting"; request: SuggestionDecision }
   | { phase: "unconfirmed"; request: SuggestionDecision; notice: Notice }
   | { phase: "stale"; notice: Notice }
-  | { phase: "applied"; categoryId: string; notice: Notice };
+  | { phase: "applied"; categoryId: string; notice: Notice }
+  | { phase: "dismissed"; notice: Notice };
 
 /** Saving the actor's review preference (later / left as is / exclusions). */
 export type ReviewFlow =
@@ -70,6 +73,13 @@ export const initialSuggestionCardState: SuggestionCardState = {
   selected: [],
   excludedSelected: [],
 };
+
+/** The suggestion has a durable decision; no further decision is possible. */
+export function isDecided(state: SuggestionCardState) {
+  return (
+    state.decision.phase === "applied" || state.decision.phase === "dismissed"
+  );
+}
 
 export function isRefreshing(state: SuggestionCardState) {
   return state.refresh.phase === "refreshing";
@@ -157,6 +167,8 @@ export function suggestionCardReducer(
       return {
         ...state,
         decision: { phase: "submitting", request: action.request },
+        // An older refresh error no longer describes the card.
+        refresh: { phase: "idle" },
       };
     case "decisionSucceeded": {
       if (state.decision.phase !== "submitting") return state;
@@ -170,9 +182,11 @@ export function suggestionCardReducer(
       return {
         ...state,
         decision:
-          action.kind === "accept" && action.categoryId
-            ? { phase: "applied", categoryId: action.categoryId, notice }
-            : { phase: "idle", notice },
+          action.kind === "dismiss"
+            ? { phase: "dismissed", notice }
+            : action.categoryId
+              ? { phase: "applied", categoryId: action.categoryId, notice }
+              : { phase: "idle", notice },
       };
     }
     case "decisionFailed": {
@@ -197,7 +211,11 @@ export function suggestionCardReducer(
           retry.operationId === action.request.operationId
         : canChangeReview(state);
       if (!allowed) return state;
-      return { ...state, review: { phase: "saving", request: action.request } };
+      return {
+        ...state,
+        review: { phase: "saving", request: action.request },
+        refresh: { phase: "idle" },
+      };
     }
     case "reviewSucceeded":
       if (state.review.phase !== "saving") return state;
@@ -229,11 +247,8 @@ export function suggestionCardReducer(
       if (!isRefreshing(state)) return state;
       return {
         ...initialSuggestionCardState,
-        // A refresh re-reads the server; it does not undo an applied decision.
-        decision:
-          state.decision.phase === "applied"
-            ? state.decision
-            : { phase: "idle" },
+        // A refresh re-reads the server; it does not undo a durable decision.
+        decision: isDecided(state) ? state.decision : { phase: "idle" },
       };
     case "refreshFailed":
       if (!isRefreshing(state)) return state;

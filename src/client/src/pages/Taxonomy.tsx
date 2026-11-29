@@ -325,7 +325,8 @@ export function Taxonomy() {
   const newCategoryButton = useRef<HTMLButtonElement>(null);
   const query = useTaxonomyRevision(historicalId);
   const assistanceStatus = useCategoryAssistanceStatus();
-  const assistanceAvailable = suggestionsAvailable(assistanceStatus);
+  const assistanceAvailable =
+    !assistanceStatus.isError && suggestionsAvailable(assistanceStatus.data);
   const editable = isAdmin() && !historicalId;
   return (
     <>

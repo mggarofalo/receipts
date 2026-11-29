@@ -12,7 +12,7 @@ const ready = {
 
 describe("suggestionsAvailable", () => {
   it("is true only when ready, enabled and consented", () => {
-    expect(suggestionsAvailable({ data: ready, isError: false })).toBe(true);
+    expect(suggestionsAvailable(ready)).toBe(true);
   });
 
   it.each([
@@ -21,20 +21,11 @@ describe("suggestionsAvailable", () => {
     ["consent is missing", { consentEnabled: false }],
   ])("is false when %s", (_label, change) => {
     expect(
-      suggestionsAvailable({
-        data: { ...ready, ...change } as AssistanceStatus,
-        isError: false,
-      }),
+      suggestionsAvailable({ ...ready, ...change } as AssistanceStatus),
     ).toBe(false);
   });
 
   it("is false while the status has not loaded", () => {
-    expect(suggestionsAvailable({ data: undefined, isError: false })).toBe(
-      false,
-    );
-  });
-
-  it("is false when the latest status read failed, even with cached data", () => {
-    expect(suggestionsAvailable({ data: ready, isError: true })).toBe(false);
+    expect(suggestionsAvailable(undefined)).toBe(false);
   });
 });

@@ -1,6 +1,12 @@
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { renderWithQueryClient } from "@/test/test-utils";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createQueryClient,
+  renderWithProviders,
+  renderWithQueryClient,
+} from "@/test/test-utils";
+import { queryKeys } from "@/lib/query-invalidation";
 import { mockClient, resetMockClient } from "@/test/mock-api-client";
 import { ClassificationWorkspace } from "./ClassificationWorkspace";
 
@@ -1121,4 +1127,99 @@ it("announces a successful accept as a status", async () => {
     "role",
     "status",
   );
+});
+
+it("keeps an unconfirmed accept's operation when a later status refetch fails", async () => {
+  mockClient.POST.mockResolvedValueOnce(fail(503, "Temporary failure"));
+  const queryClient = createQueryClient();
+  renderWithProviders(
+    <QueryClientProvider client={queryClient}>
+      <ClassificationWorkspace />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Review details" }),
+  );
+  await screen.findByText("Low Fat Milk");
+  await userEvent.click(
+    screen.getByRole("checkbox", { name: /Select Whole Milk/i }),
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Apply to selected" }),
+  );
+  await screen.findByText("Temporary failure");
+  const get = mockClient.GET.getMockImplementation()!;
+  mockClient.GET.mockImplementation(async (path: string, options: unknown) =>
+    path.endsWith("/status") ? fail(503, "Status down") : get(path, options),
+  );
+
+  await queryClient.refetchQueries({
+    queryKey: queryKeys.categoryAssistanceStatus,
+  });
+
+  expect(
+    await screen.findByText(/status could not be loaded/),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Temporary failure")).toBeInTheDocument();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Apply to selected" }),
+  );
+  await waitFor(() => expect(mockClient.POST).toHaveBeenCalledTimes(2));
+  expect(mockClient.POST.mock.calls[1][1].body.operationId).toBe(
+    mockClient.POST.mock.calls[0][1].body.operationId,
+  );
+});
+
+it("blocks further decisions after a successful dismissal", async () => {
+  mockClient.GET.mockImplementation(async (path: string) => {
+    if (path.endsWith("/status")) return ok(status);
+    if (path.endsWith("/review-preference"))
+      return ok({
+        attemptId,
+        state: "active",
+        revision: zeroRevision,
+        excludedItemIds: [],
+      });
+    if (path === "/api/category-assistance/suggestions/{attemptId}")
+      return ok(suggestion);
+    if (path.endsWith("/items"))
+      return ok({
+        total: 2,
+        offset: 0,
+        limit: 100,
+        itemIds: [itemA, itemB],
+        items: eligibleItems,
+      });
+    if (path === "/api/taxonomy") return ok(revision);
+    throw new Error(path);
+  });
+  mockClient.POST.mockResolvedValue(
+    ok({ attemptId, decision: "dismissed", affectedItemIds: [] }),
+  );
+  renderWithQueryClient(<ClassificationWorkspace />, {
+    route: `/classification?attempt=${attemptId}`,
+  });
+  await screen.findByText("Low Fat Milk");
+  await screen.findByText(/Current choice: active/);
+  await userEvent.click(
+    screen.getByRole("checkbox", { name: /Select Whole Milk/i }),
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Dismiss suggestion" }),
+  );
+
+  expect(await screen.findByText("Suggestion dismissed.")).toHaveAttribute(
+    "role",
+    "status",
+  );
+  expect(
+    screen.getByRole("button", { name: "Dismiss suggestion" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Apply to selected" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole("checkbox", { name: /Select Low Fat Milk/i }),
+  ).toBeDisabled();
+  expect(mockClient.POST).toHaveBeenCalledTimes(1);
 });

@@ -29,6 +29,7 @@ import {
   canStartDecision,
   decisionInputsLocked,
   initialSuggestionCardState,
+  isDecided,
   retryableDecision,
   retryableReview,
   suggestionCardReducer,
@@ -138,7 +139,9 @@ export function ClassificationWorkspace() {
     );
   }
   const status = useCategoryAssistanceStatus();
-  const available = suggestionsAvailable(status);
+  // A failed background refetch keeps cached-ready cards mounted, so an
+  // unconfirmed decision keeps its operation for retry.
+  const available = suggestionsAvailable(status.data);
   const suggestions = useCategoryAssistanceSuggestions({
     userId,
     review,
@@ -840,7 +843,7 @@ function SuggestionCard({
                       checked={selected.includes(receiptItem.id)}
                       disabled={
                         inputsLocked ||
-                        decision.phase === "applied" ||
+                        isDecided(state) ||
                         (!selected.includes(receiptItem.id) &&
                           selected.length >= 100)
                       }

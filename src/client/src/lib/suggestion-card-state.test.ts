@@ -58,15 +58,17 @@ describe("decision flow", () => {
     expect(canStartDecision(state, "dismiss")).toBe(false);
   });
 
-  it("returns to idle with a success notice after a dismissal", () => {
+  it("records a dismissal with a success notice and stops further decisions", () => {
     const state = run(
       { type: "decisionStarted", request: dismiss },
       { type: "decisionSucceeded", kind: "dismiss", affectedItemCount: 0 },
     );
     expect(state.decision).toEqual({
-      phase: "idle",
+      phase: "dismissed",
       notice: { kind: "success", text: "Suggestion dismissed." },
     });
+    expect(canStartDecision(state, "accept")).toBe(false);
+    expect(canStartDecision(state, "dismiss")).toBe(false);
   });
 
   it("ignores a second decision while one is submitting", () => {
@@ -223,6 +225,44 @@ describe("refresh flow", () => {
       { type: "refreshSucceeded" },
     );
     expect(state.decision.phase).toBe("applied");
+  });
+
+  it("keeps a dismissal across a refresh", () => {
+    const state = run(
+      { type: "decisionStarted", request: dismiss },
+      { type: "decisionSucceeded", kind: "dismiss", affectedItemCount: 0 },
+      { type: "refreshStarted" },
+      { type: "refreshSucceeded" },
+    );
+    expect(state.decision.phase).toBe("dismissed");
+    expect(canStartDecision(state, "accept")).toBe(false);
+    expect(canStartDecision(state, "dismiss")).toBe(false);
+  });
+
+  it.each([
+    [
+      "a decision",
+      { type: "decisionStarted", request: dismiss } as SuggestionCardAction,
+    ],
+    [
+      "a review save",
+      {
+        type: "reviewStarted",
+        request: reviewRequest,
+      } as SuggestionCardAction,
+    ],
+  ])("clears an old refresh error when %s starts", (_label, start) => {
+    const failed = run(
+      { type: "refreshStarted" },
+      { type: "refreshFailed", text: "Offline" },
+    );
+    expect(failed.refresh).toEqual({
+      phase: "idle",
+      notice: { kind: "error", text: "Offline" },
+    });
+    expect(suggestionCardReducer(failed, start).refresh).toEqual({
+      phase: "idle",
+    });
   });
 
   it("keeps the card's state and reports an error when it fails", () => {
