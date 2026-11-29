@@ -1,10 +1,4 @@
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import { mockMutationResult, mockQueryResult } from "@/test/mock-hooks";
@@ -818,6 +812,35 @@ describe("NewReceiptPage", () => {
     expect(mockBlocker.proceed).toHaveBeenCalled();
   });
 
+  it("releases the blocked navigation when Continue editing is chosen", async () => {
+    const user = userEvent.setup();
+    mockBlocker.state = "blocked";
+    renderWithProviders(<NewReceiptPage />);
+
+    await user.click(screen.getByText("Continue editing"));
+    expect(mockBlocker.reset).toHaveBeenCalledTimes(1);
+    expect(mockBlocker.proceed).not.toHaveBeenCalled();
+    expect(screen.queryByText("Discard receipt?")).not.toBeInTheDocument();
+  });
+
+  it("keeps one dialog open when a second navigation is blocked while it is showing", async () => {
+    const { toast } = await import("sonner");
+    mockBlocker.state = "blocked";
+    const view = renderWithProviders(<NewReceiptPage />);
+    expect(screen.getAllByText("Discard receipt?")).toHaveLength(1);
+
+    // A second blocked navigation (e.g. browser back): the router hands back a
+    // new blocked object, so the page's effect runs again.
+    lastBlocker = undefined;
+    view.rerender(<NewReceiptPage />);
+
+    expect(screen.getAllByText("Discard receipt?")).toHaveLength(1);
+    expect(mockBlocker.reset).not.toHaveBeenCalled();
+    expect(mockBlocker.proceed).not.toHaveBeenCalled();
+    // Accepted as a repeat request, not refused as if a save were running.
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
   it("lets unknown items remain ordinary receipt entries without a review nag", async () => {
     const user = userEvent.setup();
     renderWithProviders(<NewReceiptPage />);
@@ -917,17 +940,19 @@ describe("NewReceiptPage", () => {
       });
     }
 
-    it("starts only one save when Submit is clicked twice before it resolves", async () => {
+    it("starts only one save when Submit is invoked twice before it resolves", async () => {
       const save = deferSave();
       const user = userEvent.setup();
       renderWithProviders(<NewReceiptPage />);
       await fillValidForm(user);
 
-      // Two clicks in the same frame, before React re-renders the button as
-      // disabled — the page itself must refuse the second.
-      const submit = screen.getByRole("button", { name: "Submit Receipt" });
-      fireEvent.click(submit);
-      fireEvent.click(submit);
+      // Two submits with no render between them, so the button's disabled
+      // state cannot help — only the lifecycle can refuse the second.
+      const submit = capturedOnSubmit!;
+      act(() => {
+        submit();
+        submit();
+      });
 
       await vi.waitFor(() => {
         expect(mockCreateCompleteReceiptAsync).toHaveBeenCalled();
@@ -965,14 +990,10 @@ describe("NewReceiptPage", () => {
       expect(mockNavigate).not.toHaveBeenCalledWith("/receipts");
     });
 
-    it("releases a navigation blocked while saving without asking to discard", async () => {
-      const save = deferSave();
-      const user = userEvent.setup();
-      const view = renderWithProviders(<NewReceiptPage />);
-      await fillValidForm(user);
-      await startSave(user);
-
-      // A sidebar link or browser back arrives mid-save.
+    // A sidebar link or browser back arrives mid-save and is blocked.
+    function blockNavigationDuringSave(
+      view: ReturnType<typeof renderWithProviders>,
+    ) {
       expect(
         capturedShouldBlock!({
           currentLocation: { pathname: "/receipts/new" },
@@ -981,21 +1002,103 @@ describe("NewReceiptPage", () => {
       ).toBe(true);
       mockBlocker.state = "blocked";
       view.rerender(<NewReceiptPage />);
+    }
 
-      expect(mockBlocker.reset).toHaveBeenCalledTimes(1);
+    it("holds a navigation blocked while saving and takes it once the save succeeds", async () => {
+      const { toast } = await import("sonner");
+      const save = deferSave();
+      const user = userEvent.setup();
+      const view = renderWithProviders(<NewReceiptPage />);
+      await fillValidForm(user);
+      await startSave(user);
+
+      blockNavigationDuringSave(view);
+
+      // Held: not released, not asked about, but the user is told why.
+      expect(mockBlocker.reset).not.toHaveBeenCalled();
       expect(mockBlocker.proceed).not.toHaveBeenCalled();
       expect(screen.queryByText("Discard receipt?")).not.toBeInTheDocument();
+      expect(toast.info).toHaveBeenCalledWith(
+        "Saving the receipt first. You'll leave once it's saved.",
+      );
 
-      // The router releases the block; the save then completes as normal.
-      mockBlocker.state = "unblocked";
-      view.rerender(<NewReceiptPage />);
       await act(async () => {
         save.resolve();
       });
       await vi.waitFor(() => {
-        expect(mockNavigate).toHaveBeenCalledWith("/receipts/receipt-123");
+        expect(mockBlocker.proceed).toHaveBeenCalledTimes(1);
       });
+      expect(toast.success).toHaveBeenCalledWith("Receipt saved");
+      expect(mockNavigate).not.toHaveBeenCalledWith("/receipts/receipt-123");
+      expect(mockBlocker.reset).not.toHaveBeenCalled();
       expect(screen.queryByText("Discard receipt?")).not.toBeInTheDocument();
+    });
+
+    it("asks to discard a held navigation when the save fails, and Discard lets it go", async () => {
+      const save = deferSave();
+      const user = userEvent.setup();
+      const view = renderWithProviders(<NewReceiptPage />);
+      await fillValidForm(user);
+      await startSave(user);
+      blockNavigationDuringSave(view);
+
+      await act(async () => {
+        save.reject(new Error("Server error"));
+      });
+      expect(await screen.findByText("Discard receipt?")).toBeInTheDocument();
+      expect(mockBlocker.proceed).not.toHaveBeenCalled();
+
+      await user.click(screen.getByText("Discard"));
+      expect(mockBlocker.proceed).toHaveBeenCalledTimes(1);
+      expect(mockBlocker.reset).not.toHaveBeenCalled();
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it("asks to discard a held navigation when the save fails, and Continue editing releases it", async () => {
+      const save = deferSave();
+      const user = userEvent.setup();
+      const view = renderWithProviders(<NewReceiptPage />);
+      await fillValidForm(user);
+      await startSave(user);
+      blockNavigationDuringSave(view);
+
+      await act(async () => {
+        save.reject(new Error("Server error"));
+      });
+      expect(await screen.findByText("Discard receipt?")).toBeInTheDocument();
+
+      await user.click(screen.getByText("Continue editing"));
+      expect(mockBlocker.reset).toHaveBeenCalledTimes(1);
+      expect(mockBlocker.proceed).not.toHaveBeenCalled();
+      expect(screen.queryByText("Discard receipt?")).not.toBeInTheDocument();
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it("never blocks the redirect to /login once the session ends mid-save", async () => {
+      deferSave();
+      const user = userEvent.setup();
+      renderWithProviders(<NewReceiptPage />);
+      await fillValidForm(user);
+      await startSave(user);
+
+      const toLogin = {
+        currentLocation: { pathname: "/receipts/new" },
+        nextLocation: { pathname: "/login" },
+      };
+      // Same page, same save: blocked while the session it opened in lasts...
+      expect(capturedShouldBlock!(toLogin)).toBe(true);
+
+      // ...and let through once logout ends that session.
+      act(() => {
+        clearTokens();
+      });
+      expect(capturedShouldBlock!(toLogin)).toBe(false);
+      expect(
+        capturedShouldBlock!({
+          currentLocation: { pathname: "/receipts/new" },
+          nextLocation: { pathname: "/dashboard" },
+        }),
+      ).toBe(false);
     });
 
     it("returns to editing after a failed save, so Cancel asks to discard again", async () => {

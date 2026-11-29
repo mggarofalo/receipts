@@ -110,6 +110,10 @@ export function NewReceiptPage() {
   const [saveError, setSaveError] = useState<unknown>();
   const errorSummaryId = useId();
   const saveAttempt = useRef<{ fingerprint: string; id: string } | null>(null);
+  // The session this page was opened in. A navigation made after it ends
+  // (logout, credentials replaced in another tab) is an auth redirect, not the
+  // user leaving their draft, so it is never blocked.
+  const [openedInSession] = useState(getSessionVersion);
 
   const { mutateAsync: createCompleteReceiptAsync } =
     useCreateCompleteReceipt();
@@ -150,7 +154,8 @@ export function NewReceiptPage() {
   // Intercept in-app navigation (sidebar links, the g>r chord, browser
   // back/forward) whenever there's unsaved data, so a long manual entry isn't
   // silently destroyed. Inert when the form is empty or once the page has
-  // decided to leave (saved or discarded). RECEIPTS-785, RECEIPTS-1166.
+  // decided to leave (saved or discarded), and never for an auth redirect.
+  // RECEIPTS-785, RECEIPTS-1166.
   const blocker = useBlocker(
     useCallback(
       ({
@@ -162,16 +167,30 @@ export function NewReceiptPage() {
       }) =>
         hasData &&
         !isLeaving(getPhase()) &&
+        getSessionVersion() === openedInSession &&
         currentLocation.pathname !== nextLocation.pathname,
-      [hasData, getPhase],
+      [hasData, getPhase, openedInSession],
     ),
   );
 
-  // A blocked navigation asks to discard. While a save is in flight the
-  // lifecycle refuses, so the navigation is released and the user stays.
+  // The latest blocker, for handleSubmit to read once its save settles (its
+  // own closure holds the blocker from the click).
+  const blockerRef = useRef(blocker);
+
+  // useBlocker reports a blocked navigation only as router state, not as an
+  // event we can handle, so reacting to it needs an Effect (docs/react/
+  // effects.md: syncing with an external system). A blocked navigation asks
+  // to discard. While a save is in flight the lifecycle refuses; the
+  // navigation is held, and handleSubmit settles it when the save finishes.
+  // `phase` is deliberately not a dependency: react-router commits reset() as
+  // a transition, so a render can show "editing" while this blocker is still
+  // "blocked", and re-running then would reopen a dismissed dialog.
   useEffect(() => {
+    blockerRef.current = blocker;
     if (blocker.state !== "blocked") return;
-    if (!send("discardRequested")) blocker.reset();
+    if (!send("discardRequested")) {
+      toast.info("Saving the receipt first. You'll leave once it's saved.");
+    }
   }, [blocker, send]);
 
   // Warn on hard exits the in-app blocker can't see: refresh, tab/window close,
@@ -331,7 +350,12 @@ export function NewReceiptPage() {
     } finally {
       // An unexpected throw (e.g. from validation) must not strand the page
       // in "submitting" with Cancel disabled and navigation held.
-      if (receiptId === null) send("submitFailed");
+      if (receiptId === null) {
+        send("submitFailed");
+        // A navigation held during the save now gets the usual question:
+        // Discard lets it go, Continue editing releases it.
+        if (blockerRef.current.state === "blocked") send("discardRequested");
+      }
     }
     if (receiptId === null) {
       return;
@@ -340,7 +364,13 @@ export function NewReceiptPage() {
     // blocker lets the success redirect through (RECEIPTS-785).
     send("submitSucceeded");
     toast.success("Receipt saved");
-    navigate(`/receipts/${receiptId}`);
+    const held = blockerRef.current;
+    if (held.state === "blocked") {
+      // The user asked to go somewhere during the save; take them there.
+      held.proceed();
+    } else {
+      navigate(`/receipts/${receiptId}`);
+    }
   }, [saveReceipt, send, navigate]);
 
   return (
