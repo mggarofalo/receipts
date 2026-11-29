@@ -323,13 +323,24 @@ export function useHistoricalAssistanceRecovery(
   });
 }
 
-// Attempt states nothing moves on its own: a person decided, or the worker gave up for good.
-const settledAttemptStates = new Set(["accepted", "dismissed", "stale", "failed"]);
+/**
+ * Attempt states nothing on the server moves without a person: a decision, a settings change or a
+ * new save. `indeterminate` is never resent (CategoryAssistanceDispatcher). `suggested` and
+ * `applied` are not here because CategoryAssistanceWorker's 30s pass runs the auto-writer, which
+ * moves them between each other. An unknown state keeps polling.
+ */
+const settledAttemptStates = new Set([
+  "abstained",
+  "accepted",
+  "dismissed",
+  "stale",
+  "failed",
+  "indeterminate",
+]);
 
 /**
- * A pending request is still dispatching. A finished one keeps changing while any attempt can:
- * the auto-writer applies or reverts suggestions, a settings change makes them stale, and an
- * indeterminate dispatch is retried. Only when every attempt is settled does polling stop.
+ * A pending request is still dispatching. A finished one polls slowly while the auto-writer may
+ * still apply or revert one of its suggestions; decisions made here invalidate it directly.
  */
 function requestPollInterval(
   progress: S["CategoryAssistanceHistoricalProgress"],

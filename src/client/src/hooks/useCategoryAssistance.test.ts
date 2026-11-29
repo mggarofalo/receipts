@@ -282,7 +282,21 @@ describe("useHistoricalAssistanceRequest", () => {
         await intervalFor(state, [
           ["accepted", "dismissed"],
           ["stale", "failed"],
+          ["abstained", "indeterminate"],
         ]),
+      ).toBe(false);
+    },
+  );
+
+  it.each<[RequestState, string]>([
+    ["partial", "abstained"],
+    ["failed", "indeterminate"],
+    ["ready", "indeterminate"],
+  ])(
+    "stops polling a %s request whose remaining attempt is %s",
+    async (state, settled) => {
+      expect(
+        await intervalFor(state, [["accepted"], ["dismissed", settled]]),
       ).toBe(false);
     },
   );
@@ -293,9 +307,8 @@ describe("useHistoricalAssistanceRequest", () => {
 
   it.each<[RequestState, string]>([
     ["ready", "suggested"],
-    ["partial", "abstained"],
-    ["ready", "applied"],
-    ["failed", "indeterminate"],
+    ["partial", "applied"],
+    ["failed", "suggested"],
     ["ready", "some-future-state"],
   ])(
     "keeps polling a %s request every 15 seconds while an attempt is %s",
