@@ -192,7 +192,8 @@ internal static partial class PortableCatalogArchive
 		{
 			item.NormalizationReviewState = evidence.State;
 			item.NormalizationReviewReason = evidence.Reason;
-			item.NormalizationExclusionReason = evidence.ExclusionReason;
+			// Only Excluded evidence carries a reason; older archives can hold a leftover on Verified rows.
+			item.NormalizationExclusionReason = evidence.State == NormalizationReviewState.Excluded ? evidence.ExclusionReason : null;
 			item.NormalizationReviewDecisionId = evidence.DecisionId;
 			item.ReviewedTargetId = evidence.TargetId;
 			item.ReviewedSourceHash = evidence.SourceHash;

@@ -95,6 +95,45 @@ public sealed partial class NormalizationCatalogTests
 		planted.NormalizationExclusionReason.Should().Be("Coupon");
 		planted.ReviewedBy.Should().Be(Actor);
 
+		await ExportAndRestoreAsync();
+
+		var restored = (await ReadAsync([id])).Single();
+		restored.NormalizationReviewState.Should().Be(NormalizationReviewState.NeedsReview);
+		restored.NormalizationReviewReason.Should().Be(planted.NormalizationReviewReason);
+		AssertNoReviewEvidence(restored);
+	}
+
+	[Fact]
+	public async Task ReviewEvidence_BackupRestoreDropsLeftoverExclusionReasonOnVerifiedPurchase()
+	{
+		await ResetAsync();
+		var saved = await EntryWriter().CreateAsync(EntryReceipt(), [], [EntryItem(new(ReceiptNormalizationIntentKind.ConfirmNew, Guid.NewGuid(),
+			NormalizationCatalogPolicy.Hash(Source), NewName: "Reviewed product"))], [], CancellationToken.None);
+		Guid id;
+		await using (var db = fixture.CreateDbContext())
+		{
+			id = (await db.ReceiptItems.AsNoTracking().SingleAsync(x => x.ReceiptId == saved.Receipt.Id)).Id;
+			// The leftover an older split/relink could persist on a Verified row.
+			await db.Database.ExecuteSqlInterpolatedAsync($"""
+				UPDATE receipts."ReceiptItems" SET "NormalizationExclusionReason" = 'Coupon' WHERE "Id" = {id}
+				""");
+		}
+		var planted = (await ReadAsync([id])).Single();
+		planted.NormalizationReviewState.Should().Be(NormalizationReviewState.Verified);
+		planted.NormalizationExclusionReason.Should().Be("Coupon");
+
+		await ExportAndRestoreAsync();
+
+		var restored = (await ReadAsync([id])).Single();
+		restored.NormalizationReviewState.Should().Be(NormalizationReviewState.Verified, "an old archive is normalised, not rejected");
+		restored.NormalizationReviewReason.Should().Be("purchase_review");
+		restored.NormalizationExclusionReason.Should().BeNull("a verified purchase is not excluded");
+		restored.NormalizationReviewDecisionId.Should().Be(planted.NormalizationReviewDecisionId);
+		restored.ReviewedBy.Should().Be(planted.ReviewedBy);
+	}
+
+	private async Task ExportAndRestoreAsync()
+	{
 		string backup = await new BackupService(new Factory(fixture), Microsoft.Extensions.Logging.Abstractions.NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
@@ -103,11 +142,6 @@ public sealed partial class NormalizationCatalogTests
 				.ImportFromSqliteAsync(stream, CancellationToken.None);
 		}
 		finally { File.Delete(backup); }
-
-		var restored = (await ReadAsync([id])).Single();
-		restored.NormalizationReviewState.Should().Be(NormalizationReviewState.NeedsReview);
-		restored.NormalizationReviewReason.Should().Be(planted.NormalizationReviewReason);
-		AssertNoReviewEvidence(restored);
 	}
 
 	private async Task<Guid> ExcludedPurchaseAsync(bool rememberSource)
