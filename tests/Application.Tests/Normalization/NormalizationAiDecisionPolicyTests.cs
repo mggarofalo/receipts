@@ -58,15 +58,15 @@ public class NormalizationAiDecisionPolicyTests
 	}
 
 	[Theory]
-	[InlineData("queued", false)]
 	[InlineData("running", false)]
 	[InlineData("applied", false)]
 	[InlineData("expired", false)]
+	[InlineData("queued", true)]
 	[InlineData("ready", true)]
 	[InlineData("unknown", true)]
 	[InlineData("failed", true)]
 	[InlineData("cancelled", true)]
-	public void RetentionSweep_NeverFinalizesWorkerOwnedOrFinalRuns(string state, bool sweepable)
+	public void RetentionSweep_NeverFinalizesRunningOrFinalRuns(string state, bool sweepable)
 	{
 		NormalizationAiDecisionPolicy.RetentionSweepStates.Contains(state).Should().Be(sweepable);
 	}

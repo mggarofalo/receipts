@@ -314,28 +314,20 @@ public sealed partial class NormalizationAiWorkflowTests(PostgresFixture server)
 	}
 
 	[Fact]
-	public async Task Retention_LeavesWorkerOwnedRunsPastTheCutoffUntouched()
+	public async Task Retention_LeavesARunningRunPastTheCutoffUntouched()
 	{
 		await SeedAsync();
 		var service = Service();
 		var running = await StartSourcesAsync(service, sources: [new(Milk, false)]);
-		var queued = await StartSourcesAsync(service, sources: [new(Bread, false)]);
 		Guid claim = Guid.NewGuid();
-		DateTimeOffset lease = DateTimeOffset.UtcNow.AddMinutes(10);
+		Guid revision;
 		await using (var db = fixture.CreateDbContext())
 		{
-			foreach (var run in await db.NormalizationAiRuns.ToListAsync())
-			{
-				run.CreatedAt = DateTimeOffset.UtcNow.AddDays(-31);
-				if (run.Id == running.Id) { run.State = "running"; run.ClaimToken = claim; run.LeaseExpiresAt = lease; }
-			}
-
+			var run = await db.NormalizationAiRuns.SingleAsync(x => x.Id == running.Id);
+			run.CreatedAt = DateTimeOffset.UtcNow.AddDays(-31);
+			run.State = "running"; run.ClaimToken = claim; run.LeaseExpiresAt = DateTimeOffset.UtcNow.AddMinutes(10);
 			await db.SaveChangesAsync();
-		}
-		Dictionary<Guid, Guid> revisions;
-		await using (var db = fixture.CreateDbContext())
-		{
-			revisions = await db.NormalizationAiRuns.ToDictionaryAsync(x => x.Id, x => x.Revision);
+			revision = run.Revision;
 		}
 
 		await service.RecoverExpiredAsync(CancellationToken.None);
@@ -346,14 +338,53 @@ public sealed partial class NormalizationAiWorkflowTests(PostgresFixture server)
 			inFlight.State.Should().Be("running");
 			inFlight.ClaimToken.Should().Be(claim);
 			inFlight.CompletedAt.Should().BeNull();
-			inFlight.Revision.Should().Be(revisions[running.Id]);
+			inFlight.Revision.Should().Be(revision);
 			inFlight.Proposals.Should().ContainSingle();
-			var waiting = await db.NormalizationAiRuns.Include(x => x.Proposals).SingleAsync(x => x.Id == queued.Id);
-			waiting.State.Should().Be("queued");
-			waiting.CompletedAt.Should().BeNull();
-			waiting.Revision.Should().Be(revisions[queued.Id]);
-			waiting.Proposals.Should().ContainSingle();
 		}
+	}
+
+	[Fact]
+	public async Task Retention_ExpiresAQueuedRunPastTheCutoffInsteadOfDispatchingIt()
+	{
+		await SeedAsync();
+		var service = Service();
+		var queued = await StartSourcesAsync(service, sources: [new(Milk, false)]);
+		await using (var db = fixture.CreateDbContext())
+		{
+			var run = await db.NormalizationAiRuns.SingleAsync(x => x.Id == queued.Id);
+			run.CreatedAt = DateTimeOffset.UtcNow.AddDays(-31);
+			await db.SaveChangesAsync();
+		}
+
+		(await service.ProcessNextAsync(CancellationToken.None)).Should().BeFalse();
+
+		var expired = (await service.GetRunAsync(Owner, queued.Id, CancellationToken.None))!;
+		expired.State.Should().Be("expired");
+		expired.Proposals.Should().BeEmpty();
+		runner.Verify(x => x.InferAsync(It.IsAny<ChatGptInferenceRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task Retention_ExpiresARecoveredLeaseInTheSamePass()
+	{
+		await SeedAsync();
+		var service = Service();
+		var interrupted = await StartSourcesAsync(service, sources: [new(Milk, false)]);
+		await using (var db = fixture.CreateDbContext())
+		{
+			var run = await db.NormalizationAiRuns.SingleAsync(x => x.Id == interrupted.Id);
+			run.CreatedAt = DateTimeOffset.UtcNow.AddDays(-31);
+			run.State = "running"; run.ClaimToken = Guid.NewGuid(); run.LeaseExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+			await db.SaveChangesAsync();
+		}
+
+		await service.RecoverExpiredAsync(CancellationToken.None);
+
+		var expired = (await service.GetRunAsync(Owner, interrupted.Id, CancellationToken.None))!;
+		expired.State.Should().Be("expired");
+		expired.Proposals.Should().BeEmpty();
+		Func<Task> retry = () => service.RetryAsync(Owner, interrupted.Id, Guid.NewGuid(), CancellationToken.None);
+		(await retry.Should().ThrowAsync<NormalizationAiException>()).Which.Code.Should().Be("run_conflict");
 	}
 
 	[Fact]

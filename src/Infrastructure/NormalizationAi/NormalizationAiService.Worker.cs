@@ -14,6 +14,8 @@ public sealed partial class NormalizationAiService
 		DateTimeOffset now = timeProvider.GetUtcNow();
 		foreach (NormalizationAiRunEntity run in await context.NormalizationAiRuns.Where(run => run.State == "running" && run.LeaseExpiresAt <= now).ToListAsync(cancellationToken))
 		{ Finish(run, "unknown", "unknown_outcome", "The worker stopped before a durable result. Usage may have occurred; retry only deliberately."); }
+		// Flush the recovered states inside the lock so the retention query sees them as unknown in this pass.
+		await context.SaveChangesAsync(cancellationToken);
 		await ExpireUnacceptedAsync(context, cancellationToken);
 		await context.SaveChangesAsync(cancellationToken);
 		await lease.CommitAsync(cancellationToken);
