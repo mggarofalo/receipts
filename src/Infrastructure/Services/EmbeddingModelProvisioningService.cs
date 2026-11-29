@@ -27,6 +27,7 @@ public sealed class EmbeddingModelProvisioningService(
 
 	private static readonly TimeSpan InitialRetryDelay = TimeSpan.FromSeconds(15);
 	private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromMinutes(30);
+	internal static readonly TimeSpan StagedFilesPollInterval = TimeSpan.FromMinutes(1);
 	private const int CopyBufferSize = 128 * 1024;
 
 	private readonly EmbeddingModelOptions _options = options.Value;
@@ -46,10 +47,7 @@ public sealed class EmbeddingModelProvisioningService(
 
 		if (!_options.AutoDownload)
 		{
-			await VerifyLocalFilesWithoutDownloadAsync(
-				directory,
-				EmbeddingModelOptions.Files,
-				stoppingToken);
+			await WaitForStagedFilesAsync(directory, EmbeddingModelOptions.Files, stoppingToken);
 			return;
 		}
 
@@ -94,7 +92,65 @@ public sealed class EmbeddingModelProvisioningService(
 		}
 	}
 
-	internal async Task VerifyLocalFilesWithoutDownloadAsync(
+	/// <summary>
+	/// With automatic download disabled, an operator stages the files by hand, possibly long after
+	/// startup. Keep watching until a staged set verifies, so the marker appears without a restart.
+	/// The 1.34 GB digest check runs only when the files' sizes match and their size/timestamp
+	/// fingerprint differs from the set that last failed, so an unchanged bad copy is never re-hashed.
+	/// </summary>
+	internal async Task WaitForStagedFilesAsync(
+		string directory,
+		IReadOnlyList<EmbeddingModelFile> files,
+		CancellationToken stoppingToken)
+	{
+		string? rejected = StagedFingerprint(directory, files);
+		if (await VerifyLocalFilesWithoutDownloadAsync(directory, files, stoppingToken))
+		{
+			return;
+		}
+
+		while (await PollingDelay.WaitAsync(clock, StagedFilesPollInterval, stoppingToken))
+		{
+			if (IsProvisioned(directory, files))
+			{
+				return;
+			}
+
+			string? staged = StagedFingerprint(directory, files);
+			if (staged is null || staged == rejected)
+			{
+				continue;
+			}
+
+			rejected = staged;
+			if (await VerifyLocalFilesWithoutDownloadAsync(directory, files, stoppingToken))
+			{
+				return;
+			}
+		}
+	}
+
+	/// <summary>Size and write time of every file, or null while any is missing or the wrong size.</summary>
+	private static string? StagedFingerprint(string directory, IReadOnlyList<EmbeddingModelFile> files)
+	{
+		System.Text.StringBuilder fingerprint = new();
+		foreach (EmbeddingModelFile file in files)
+		{
+			FileInfo info = new(Path.Combine(directory, file.FileName));
+			if (!info.Exists || info.Length != file.SizeBytes)
+			{
+				return null;
+			}
+
+			fingerprint.Append(file.FileName).Append('|').Append(info.Length).Append('|')
+				.Append(info.LastWriteTimeUtc.Ticks).Append(';');
+		}
+
+		return fingerprint.ToString();
+	}
+
+	/// <returns>True when the staged set verified and the marker was published.</returns>
+	internal async Task<bool> VerifyLocalFilesWithoutDownloadAsync(
 		string directory,
 		IReadOnlyList<EmbeddingModelFile> files,
 		CancellationToken cancellationToken)
@@ -106,12 +162,12 @@ public sealed class EmbeddingModelProvisioningService(
 				logger.LogInformation(
 					"Verified the existing embedding model at {Directory} and upgraded its provenance marker",
 					directory);
-				return;
+				return true;
 			}
 		}
 		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 		{
-			return;
+			return false;
 		}
 		catch (Exception ex)
 		{
@@ -120,13 +176,15 @@ public sealed class EmbeddingModelProvisioningService(
 				"Failed to verify the locally staged embedding model in {Directory}. " +
 				"Automatic download is disabled, so semantic features remain unavailable.",
 				directory);
-			return;
+			return false;
 		}
 
 		logger.LogWarning(
 			"Embedding model is missing or failed verification in {Directory}, and automatic download is disabled. " +
-			"Semantic features stay disabled until the files are staged in manually.",
-			directory);
+			"Semantic features stay disabled until the files are staged in manually; staged files are re-checked every {Interval}.",
+			directory,
+			StagedFilesPollInterval);
+		return false;
 	}
 
 	/// <summary>

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Application.Interfaces.Services;
 using Application.Models.CommittedChanges;
 using Application.NormalizationAi;
@@ -96,6 +97,87 @@ public sealed class ChatGptConnectionRecoveryTests : IDisposable
 		(await Service().RecoverConnectionChangeAsync(default)).Should().BeTrue("OS-confirmed child exit permits safe reconciliation");
 		File.Exists(Path.Combine(home, ".permit-" + permit)).Should().BeFalse("a delayed orphan may never reuse an old launch permit");
 	}
+
+	[Fact]
+	public async Task AliveProtocolMarkerFromACrashedContainerIsRecovered()
+	{
+		// A crash on a persisted volume: the recreated container has a new hostname and PID namespace.
+		await Service().BeginConnectionChangeAsync(default);
+		string path = Path.Combine(home, ".node.lock");
+		File.WriteAllText(path, "old-container|pid:[4026531836]|4242|alive");
+		(await Service().RecoverConnectionChangeAsync(default)).Should().BeTrue("no process holds the alive lock, so the owner has exited");
+		File.Exists(path).Should().BeFalse();
+	}
+
+	[Fact]
+	public async Task HeldAliveLockKeepsAForeignMarkerBusy()
+	{
+		await Service().BeginConnectionChangeAsync(default);
+		string path = Path.Combine(home, ".node.lock");
+		File.WriteAllText(path, "other-container|pid:[4026531836]|4242|alive");
+		using (new FileStream(Path.Combine(home, ChatGptRunnerIdleLease.AliveLockName), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+		{
+			(await Service().RecoverConnectionChangeAsync(default)).Should().BeFalse("a live owner on another host still holds the lock");
+			File.Exists(path).Should().BeTrue();
+		}
+		(await Service().RecoverConnectionChangeAsync(default)).Should().BeTrue();
+	}
+
+	[Fact]
+	public async Task LegacyMarkerFromAnotherHostStillFailsClosed()
+	{
+		// Without the alive stamp there is no kernel proof the old owner is gone.
+		await Service().BeginConnectionChangeAsync(default);
+		string path = Path.Combine(home, ".node.lock");
+		File.WriteAllText(path, "old-container|pid:[4026531836]|4242");
+		(await Service().RecoverConnectionChangeAsync(default)).Should().BeFalse();
+		File.Exists(path).Should().BeTrue();
+	}
+
+	[Fact]
+	public async Task OrphanHoldingInheritedAliveLockBlocksRecoveryAfterItsApiCrashes()
+	{
+		if (OperatingSystem.IsWindows()) { return; }
+		await Service().BeginConnectionChangeAsync(default);
+		string permit = Guid.NewGuid().ToString("N");
+		File.WriteAllText(Path.Combine(home, ".permit-" + permit), "");
+		FileStream alive = new(Path.Combine(home, ChatGptRunnerIdleLease.AliveLockName), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+		using Process child = await StartLockedNodeAsync(permit, alive);
+		try
+		{
+			// Simulate the API dying: its descriptor closes without the unlock a graceful dispose performs.
+			int own = (int)alive.SafeFileHandle.DangerousGetHandle();
+			alive.SafeFileHandle.SetHandleAsInvalid();
+			close(own).Should().Be(0);
+			File.ReadAllText(Path.Combine(home, ".node.lock")).Should().EndWith("|alive");
+			(await Service().RecoverConnectionChangeAsync(default)).Should().BeFalse("the orphan still holds its inherited share of the lock");
+		}
+		finally { child.Kill(entireProcessTree: true); await child.WaitForExitAsync(); }
+		(await Service().RecoverConnectionChangeAsync(default)).Should().BeTrue("the kernel released the lock when the orphan exited");
+		File.Exists(Path.Combine(home, ".node.lock")).Should().BeFalse();
+	}
+
+	private async Task<Process> StartLockedNodeAsync(string permit, FileStream alive)
+	{
+		string root = Directory.GetCurrentDirectory();
+		while (!File.Exists(Path.Combine(root, "runner", "lifetime-lock.mjs"))) { root = Directory.GetParent(root)!.FullName; }
+		string module = new Uri(Path.Combine(root, "runner", "lifetime-lock.mjs")).AbsoluteUri;
+		var start = new ProcessStartInfo("node") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+		start.ArgumentList.Add("--input-type=module"); start.ArgumentList.Add("-e");
+		start.ArgumentList.Add($"import {{ acquireLifetimeLock }} from '{module}'; acquireLifetimeLock(process.argv[1], process.argv[2], process.argv[3]); console.log('locked'); setInterval(()=>{{}},1000);");
+		start.ArgumentList.Add(home); start.ArgumentList.Add(permit);
+		Process child;
+		using (InheritableDescriptor inherited = InheritableDescriptor.Duplicate(alive.SafeFileHandle))
+		{
+			start.ArgumentList.Add(inherited.Number.ToString(System.Globalization.CultureInfo.InvariantCulture));
+			child = Process.Start(start)!;
+		}
+		(await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10))).Should().Be("locked");
+		return child;
+	}
+
+	[DllImport("libc", SetLastError = true)]
+	private static extern int close(int descriptor);
 
 	[Fact]
 	public async Task UnknownChildIdentityFailsClosedWithoutAgeBasedStealing()

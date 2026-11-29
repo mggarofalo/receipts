@@ -75,7 +75,7 @@ Two settings control this:
 | `Embeddings__ModelPath` | `/data/models/BgeLargeEnV15` | Where the model is stored |
 | `Embeddings__AutoDownload` | `true` | Set `false` for air-gapped hosts |
 
-For an air-gapped deployment, run `dotnet run scripts/download-onnx-model.cs` on a connected machine, copy the resulting directory into the `app-data` volume at `/data/models/BgeLargeEnV15`, and set `Embeddings__AutoDownload=false`.
+For an air-gapped deployment, run `dotnet run scripts/download-onnx-model.cs` on a connected machine, copy the resulting directory into the `app-data` volume at `/data/models/BgeLargeEnV15`, and set `Embeddings__AutoDownload=false`. The files can be copied in before or after the app starts: it re-checks the directory every minute, verifies a newly staged set against the pinned digests, and enables semantic features without a restart. A copy that fails verification is not re-hashed until its files change.
 
 ## Configuration
 

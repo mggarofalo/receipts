@@ -926,6 +926,25 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 	}
 
 	[Fact]
+	public async Task ReconcilingKeepsACurrentGenerationAndRebindsAParkedOne()
+	{
+		var seed = await SeedAsync("parked binding " + Guid.NewGuid());
+		try
+		{
+			var current = await Connection().ReconcileAsync(Binding());
+			(await Connection().ReconcileAsync(Binding())).Should().Be(current, "an unchanged transport keeps its generation");
+
+			await Connection().InvalidateAsync();
+			var rebound = await Connection().ReconcileAsync(Binding());
+			rebound.Should().NotBe(current);
+			(await Connection().IsCurrentAsync(Binding(), rebound)).Should().BeTrue();
+			await using var db = fixture.CreateDbContext();
+			(await db.CategoryAssistanceConnection.AsNoTracking().SingleAsync()).Changing.Should().BeFalse();
+		}
+		finally { await DisableAsync(seed.Actor); await Connection().InvalidateAsync(); }
+	}
+
+	[Fact]
 	public async Task ConcurrentTransportRotationsLeaveOnlyOneCurrentGeneration()
 	{
 		var seed = await SeedAsync("concurrent transport rotation " + Guid.NewGuid());
