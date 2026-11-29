@@ -24,8 +24,10 @@ public sealed class NormalizationAiRunEntity
 	public DateTimeOffset CreatedAt { get; set; }
 	public DateTimeOffset? CompletedAt { get; private set; }
 	public Guid? ClaimToken { get; private set; }
-	/// <summary>While running: when the claiming worker's lease lapses. While queued: the earliest dispatch time.</summary>
+	/// <summary>When the claiming worker's lease lapses. Set exactly while running, with <see cref="ClaimToken"/>.</summary>
 	public DateTimeOffset? LeaseExpiresAt { get; private set; }
+	/// <summary>The earliest dispatch time of a queued run that backed off after local contention. Null otherwise.</summary>
+	public DateTimeOffset? NotBefore { get; private set; }
 	public string? ErrorCode { get; private set; }
 	public string? ErrorDetail { get; private set; }
 	public string? UsageJson { get; set; }
@@ -35,14 +37,14 @@ public sealed class NormalizationAiRunEntity
 	public void Claim(Guid claimToken, DateTimeOffset leaseExpiresAt)
 	{
 		Move(NormalizationAiRunState.Running);
-		ClaimToken = claimToken; LeaseExpiresAt = leaseExpiresAt; ErrorCode = null; ErrorDetail = null;
+		ClaimToken = claimToken; LeaseExpiresAt = leaseExpiresAt; NotBefore = null; ErrorCode = null; ErrorDetail = null;
 	}
 
 	/// <summary>Running → queued after confirmed local contention. No inference started; dispatch waits until <paramref name="notBefore"/>.</summary>
 	public void Requeue(DateTimeOffset notBefore, string code, string detail)
 	{
 		Move(NormalizationAiRunState.Queued);
-		ClaimToken = null; LeaseExpiresAt = notBefore; CompletedAt = null; ErrorCode = code; ErrorDetail = detail;
+		ClaimToken = null; LeaseExpiresAt = null; NotBefore = notBefore; CompletedAt = null; ErrorCode = code; ErrorDetail = detail;
 	}
 
 	/// <summary>Any move that releases the run: a published result, a refusal, a cancel or a retention sweep.</summary>
@@ -51,7 +53,7 @@ public sealed class NormalizationAiRunEntity
 		if (state is NormalizationAiRunState.Running or NormalizationAiRunState.Queued)
 		{ throw new InvalidOperationException($"Use {nameof(Claim)} or {nameof(Requeue)} to move a run to {state}."); }
 		Move(state);
-		ClaimToken = null; LeaseExpiresAt = null; CompletedAt = now; ErrorCode = code; ErrorDetail = detail;
+		ClaimToken = null; LeaseExpiresAt = null; NotBefore = null; CompletedAt = now; ErrorCode = code; ErrorDetail = detail;
 	}
 
 	/// <summary>Ready → applied once a reviewer has decided every proposal.</summary>

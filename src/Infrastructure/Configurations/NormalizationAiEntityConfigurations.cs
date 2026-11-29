@@ -19,7 +19,14 @@ public sealed class NormalizationAiRunConfiguration : IEntityTypeConfiguration<N
 {
 	public void Configure(EntityTypeBuilder<NormalizationAiRunEntity> builder)
 	{
-		builder.ToTable("NormalizationAiRuns", "matching");
+		builder.ToTable("NormalizationAiRuns", "matching", table =>
+		{
+			table.HasCheckConstraint("CK_NormalizationAiRuns_State", NormalizationAiLifecycles.Run.CheckSql("State"));
+			// A claim and its lease exist exactly while running; only a queued run waits on NotBefore.
+			table.HasCheckConstraint("CK_NormalizationAiRuns_Lease",
+				"(\"State\" = 'running') = (\"ClaimToken\" IS NOT NULL) AND (\"State\" = 'running') = (\"LeaseExpiresAt\" IS NOT NULL)");
+			table.HasCheckConstraint("CK_NormalizationAiRuns_NotBefore", "\"NotBefore\" IS NULL OR \"State\" = 'queued'");
+		});
 		builder.HasKey(e => e.Id);
 		builder.HasIndex(e => new { e.OwnerUserId, e.ClientRequestId }).IsUnique();
 		builder.HasIndex(e => new { e.State, e.CreatedAt });
@@ -35,7 +42,8 @@ public sealed class NormalizationAiProposalConfiguration : IEntityTypeConfigurat
 {
 	public void Configure(EntityTypeBuilder<NormalizationAiProposalEntity> builder)
 	{
-		builder.ToTable("NormalizationAiProposals", "matching");
+		builder.ToTable("NormalizationAiProposals", "matching", table =>
+			table.HasCheckConstraint("CK_NormalizationAiProposals_State", NormalizationAiLifecycles.Proposal.CheckSql("State")));
 		builder.HasKey(e => e.Id);
 		builder.HasIndex(e => new { e.RunId, e.ReceiptItemId }).IsUnique();
 		builder.HasIndex(e => e.ReceiptItemId);

@@ -53,9 +53,10 @@ public static class NormalizationAiDecisionPolicy
 		{ throw new NormalizationAiException(409, "run_conflict", "Only a failed or unknown run can be retried explicitly."); }
 	}
 
+	/// <summary>A run the lifecycle lets move to cancelled, or one already cancelled (a repeat cancel is a no-op).</summary>
 	public static void RequireCancellable(NormalizationAiRunState state)
 	{
-		if (state == NormalizationAiRunState.Applied)
-		{ throw new NormalizationAiException(409, "run_conflict", "An applied run cannot be cancelled."); }
+		if (state != NormalizationAiRunState.Cancelled && !NormalizationAiLifecycles.Run.CanMove(state, NormalizationAiRunState.Cancelled))
+		{ throw new NormalizationAiException(409, "run_conflict", "An applied or expired run cannot be cancelled."); }
 	}
 }

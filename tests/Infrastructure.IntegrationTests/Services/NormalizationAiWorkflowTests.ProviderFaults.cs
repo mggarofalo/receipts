@@ -27,7 +27,7 @@ public sealed partial class NormalizationAiWorkflowTests
 		await using (var db = fixture.CreateDbContext())
 		{
 			var saved = await db.NormalizationAiRuns.FindAsync(run.Id);
-			db.Force(saved!, x => x.LeaseExpiresAt, DateTimeOffset.UtcNow.AddSeconds(-1));
+			db.Force(saved!, x => x.NotBefore, DateTimeOffset.UtcNow.AddSeconds(-1));
 			await db.SaveChangesAsync();
 		}
 
@@ -79,7 +79,7 @@ public sealed partial class NormalizationAiWorkflowTests
 		await using (var db = fixture.CreateDbContext())
 		{
 			var saved = await db.NormalizationAiRuns.FindAsync(run.Id);
-			db.Force(saved!, x => x.LeaseExpiresAt, DateTimeOffset.UtcNow.AddSeconds(-1));
+			db.Force(saved!, x => x.NotBefore, DateTimeOffset.UtcNow.AddSeconds(-1));
 			await db.SaveChangesAsync();
 		}
 		await Service().ProcessNextAsync(CancellationToken.None);

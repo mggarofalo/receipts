@@ -58,9 +58,9 @@ public sealed partial class NormalizationAiService
 			// One bounded inference at a time per deployment/connection, even with API replicas.
 			if (await context.NormalizationAiRuns.AnyAsync(run => run.State == NormalizationAiRunState.Running, cancellationToken)) { return false; }
 			DateTimeOffset now = timeProvider.GetUtcNow();
-			// Queued leases are durable not-before times after confirmed local contention.
+			// NotBefore is a durable back-off after confirmed local contention.
 			claimed = await context.NormalizationAiRuns.Include(run => run.Proposals)
-				.Where(run => run.State == NormalizationAiRunState.Queued && (run.LeaseExpiresAt == null || run.LeaseExpiresAt <= now))
+				.Where(run => run.State == NormalizationAiRunState.Queued && (run.NotBefore == null || run.NotBefore <= now))
 				.OrderBy(run => run.CreatedAt).FirstOrDefaultAsync(cancellationToken);
 			if (claimed is null) { return false; }
 			if (IsPerPurchase(claimed))

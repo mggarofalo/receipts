@@ -58,6 +58,30 @@ public class NormalizationAiDecisionPolicyTests
 	}
 
 	[Theory]
+	[InlineData("applied", false)]
+	[InlineData("expired", false)]
+	[InlineData("queued", true)]
+	[InlineData("running", true)]
+	[InlineData("ready", true)]
+	[InlineData("unknown", true)]
+	[InlineData("failed", true)]
+	[InlineData("cancelled", true)]
+	public void Cancel_RefusesOnlyFinalRunsAndRepeatsAsANoOp(string state, bool allowed)
+	{
+		Action cancel = () => NormalizationAiDecisionPolicy.RequireCancellable(NormalizationAiLifecycles.Run.FromWire(state));
+		if (allowed)
+		{
+			cancel.Should().NotThrow();
+		}
+		else
+		{
+			var refused = cancel.Should().Throw<NormalizationAiException>().Which;
+			refused.Code.Should().Be("run_conflict");
+			refused.Status.Should().Be(409);
+		}
+	}
+
+	[Theory]
 	[InlineData("running", false)]
 	[InlineData("applied", false)]
 	[InlineData("expired", false)]

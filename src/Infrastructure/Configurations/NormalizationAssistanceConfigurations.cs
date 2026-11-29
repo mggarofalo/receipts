@@ -20,7 +20,11 @@ public sealed class NormalizationAssistanceAttemptConfiguration : IEntityTypeCon
 {
 	public void Configure(EntityTypeBuilder<NormalizationAssistanceAttemptEntity> builder)
 	{
-		builder.ToTable("NormalizationAssistanceAttempts", "matching");
+		builder.ToTable("NormalizationAssistanceAttempts", "matching", table =>
+		{
+			table.HasCheckConstraint("CK_NormalizationAssistanceAttempts_State", NormalizationAiLifecycles.Attempt.CheckSql("State"));
+			table.HasCheckConstraint("CK_NormalizationAssistanceAttempts_Lease", "\"LeaseExpiresAt\" IS NULL OR \"State\" = 'admitting'");
+		});
 		builder.HasKey(value => value.Id);
 		builder.Property(value => value.OwnerUserId).HasMaxLength(450);
 		builder.Property(value => value.SourceHash).HasMaxLength(64);

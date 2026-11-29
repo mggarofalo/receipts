@@ -35,6 +35,10 @@ public sealed class NormalizationAiLifecycle<TState> where TState : struct, Enum
 	}
 
 	public IReadOnlyCollection<string> WireNames => wire.Values.ToArray();
+
+	/// <summary>A SQL check-constraint body limiting <paramref name="column"/> to this lifecycle's wire names.</summary>
+	public string CheckSql(string column)
+		=> $"\"{column}\" IN ({string.Join(", ", Enum.GetValues<TState>().Select(state => $"'{wire[state]}'"))})";
 	public IReadOnlyList<TState> MovesFrom(TState state) => moves[state];
 	public bool CanMove(TState from, TState to) => moves[from].Contains(to);
 
@@ -72,8 +76,7 @@ public static class NormalizationAiLifecycles
 			// A cancelled ready run may keep proposals accepted before the cancel, so the sweep can mark it applied.
 			[NormalizationAiRunState.Cancelled] = [NormalizationAiRunState.Applied, NormalizationAiRunState.Expired],
 			[NormalizationAiRunState.Applied] = [],
-			// Legacy: cancel refused only applied runs, so an expired run could still be cancelled.
-			[NormalizationAiRunState.Expired] = [NormalizationAiRunState.Cancelled],
+			[NormalizationAiRunState.Expired] = [],
 		},
 		new Dictionary<NormalizationAiRunState, string>
 		{
