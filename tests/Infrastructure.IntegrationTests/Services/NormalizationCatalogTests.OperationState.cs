@@ -1,5 +1,6 @@
 using Application.Normalization;
 using FluentAssertions;
+using Infrastructure.Entities.Audit;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -49,5 +50,29 @@ public sealed partial class NormalizationCatalogTests
 		var stored = await verify.NormalizationCatalogOperations.AsNoTracking().SingleAsync(x => x.Id == preview.Id);
 		stored.State.Should().Be(CatalogOperationState.Cancelled);
 		stored.Revision.Should().Be(firstRow.Revision);
+	}
+
+	[Fact]
+	public async Task OperationState_AuditLogRecordsWireNamesWithoutJsonQuotes()
+	{
+		// RECEIPTS-1168: State is an enum now; the automatic audit must keep storing the bare wire name, not "\"applying\"".
+		await ResetAsync();
+		var target = await CanonicalAsync("Beef franks");
+		await ItemsAsync(Source, 1);
+		var preview = await Service().PreviewAsync(Actor, Request(target), CancellationToken.None);
+		await Service().ApproveAsync(Actor, preview.Id, preview.Revision, CancellationToken.None);
+
+		await using var read = fixture.CreateDbContext();
+		List<AuditLogEntity> audits = await read.AuditLogs.AsNoTracking()
+			.Where(row => row.EntityType == "NormalizationCatalogOperation" && row.EntityId == preview.Id.ToString())
+			.ToListAsync();
+		audits.Single(row => row.Action == AuditAction.Create).GetChanges()
+			.Should().ContainSingle(change => change.FieldName == "State")
+			.Which.NewValue.Should().Be("preview");
+		List<FieldChange> stateChanges = [.. audits.Where(row => row.Action == AuditAction.Update)
+			.SelectMany(row => row.GetChanges())
+			.Where(change => change.FieldName == "State")];
+		stateChanges.Should().Contain(change => change.OldValue == "preview" && change.NewValue == "applying");
+		stateChanges.Should().OnlyContain(change => !change.OldValue!.Contains('"') && !change.NewValue!.Contains('"'));
 	}
 }
