@@ -33,7 +33,7 @@ public sealed partial class NormalizationAiService
 			accepted.Revision = Guid.NewGuid();
 		}
 		foreach (NormalizationAiRunEntity run in await context.NormalizationAiRuns.Include(run => run.Proposals)
-			.Where(run => run.State != "applied" && run.State != "expired" && run.CreatedAt < cutoff).ToListAsync(cancellationToken))
+			.Where(run => NormalizationAiDecisionPolicy.RetentionSweepStates.Contains(run.State) && run.CreatedAt < cutoff).ToListAsync(cancellationToken))
 		{
 			// Keep the non-payload request tombstone so a delayed retry of an old HTTP request
 			// cannot incur usage again after its source text and candidates have been purged.

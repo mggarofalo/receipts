@@ -56,4 +56,18 @@ public class NormalizationAiDecisionPolicyTests
 			retry.Should().Throw<NormalizationAiException>().Which.Code.Should().Be("run_conflict");
 		}
 	}
+
+	[Theory]
+	[InlineData("queued", false)]
+	[InlineData("running", false)]
+	[InlineData("applied", false)]
+	[InlineData("expired", false)]
+	[InlineData("ready", true)]
+	[InlineData("unknown", true)]
+	[InlineData("failed", true)]
+	[InlineData("cancelled", true)]
+	public void RetentionSweep_NeverFinalizesWorkerOwnedOrFinalRuns(string state, bool sweepable)
+	{
+		NormalizationAiDecisionPolicy.RetentionSweepStates.Contains(state).Should().Be(sweepable);
+	}
 }

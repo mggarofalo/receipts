@@ -271,6 +271,8 @@ conflict means finish or discard earlier runs before starting another request.
 removes unaccepted proposal payloads and releases their reservations, retaining a
 minimal request/idempotency record and applied provenance. An expired request needs
 a fresh selection and request ID; it is never automatically retried.
+Only ready, unknown, failed and cancelled runs expire. Queued and running runs
+belong to the worker, so expiry leaves them alone however old they are.
 
 Expiry also removes discarded proposals from partially accepted runs; accepted
 proposal provenance remains. These are local admission/retention controls, not a
