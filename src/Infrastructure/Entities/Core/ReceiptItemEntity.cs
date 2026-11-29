@@ -50,4 +50,23 @@ public class ReceiptItemEntity : ISoftDeletable, IOwnedBy<ReceiptEntity>
 	public string? DeletedByUserId { get; set; }
 	public Guid? DeletedByApiKeyId { get; set; }
 	public Guid? CascadeDeletedByParentId { get; set; }
+
+	/// <summary>
+	/// Moves this purchase to <see cref="NormalizationReviewState.NeedsReview"/>. An item awaiting review
+	/// carries no review evidence, so every decision, exclusion and reviewer field is cleared with the state;
+	/// a later Verified or Excluded write records a complete new set. The assignment (target, origin,
+	/// mapping, assignment id) is not review evidence and stays as the caller left it.
+	/// </summary>
+	internal void RequireReview(string reason)
+	{
+		NormalizationReviewState = NormalizationReviewState.NeedsReview;
+		NormalizationReviewReason = reason;
+		NormalizationExclusionReason = null;
+		NormalizationReviewDecisionId = null;
+		ReviewedTargetId = null;
+		ReviewedSourceHash = null;
+		ReviewedBy = null;
+		ReviewedAt = null;
+		ReviewMappingRevision = null;
+	}
 }
