@@ -573,6 +573,10 @@ export const queryKeys = {
     ["category-assistance", "historical-requests", actor] as const,
   historicalAssistanceRecovery: (actor: unknown, operationId: unknown) =>
     ["category-assistance", "historical-recovery", actor, operationId] as const,
+  historicalAssistanceRequestDetails: [
+    "category-assistance",
+    "historical-request",
+  ],
   historicalAssistanceRequest: (actor: unknown, operationId: unknown) =>
     ["category-assistance", "historical-request", actor, operationId] as const,
   historicalGroups: ["historical-groups"],

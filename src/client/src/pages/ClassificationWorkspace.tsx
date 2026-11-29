@@ -561,6 +561,10 @@ function SuggestionCard({
       await cache.invalidateQueries({
         queryKey: queryKeys.categoryAssistanceItems(item.attemptId),
       });
+      // A settled request stops polling, so its group states change only through this.
+      await cache.invalidateQueries({
+        queryKey: queryKeys.historicalAssistanceRequestDetails,
+      });
     } catch (error) {
       setMessage(
         extractErrorMessage(error) ??

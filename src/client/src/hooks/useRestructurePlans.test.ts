@@ -163,3 +163,150 @@ it("does not loop on a cancelled restructure", async () => {
 
   expect(apply).not.toHaveBeenCalled();
 });
+
+describe("undo termination", () => {
+  it("fails instead of looping when a chunk leaves the restructure short of undoing", async () => {
+    let calls = 0;
+    server.use(
+      http.get("*/api/restructure-plans/:id", () => HttpResponse.json(application("completed", 250))),
+      http.post("*/api/restructure-plans/:id/undo", () => {
+        calls++;
+        // Bounded so a loop that ignores the state still ends; the run must stop after the first.
+        return HttpResponse.json(application(calls > 3 ? "undone" : "completed", 250));
+      }),
+    );
+
+    const { result } = renderHook(() => useRestructureRun(), { wrapper: Wrapper });
+    await act(async () => {
+      await expect(result.current.mutateAsync({ kind: "undo", id: "app-1" })).rejects.toThrow(
+        /Undo left this restructure completed/,
+      );
+    });
+    expect(calls).toBe(1);
+  });
+
+  it("posts one chunk to finish an undone restructure whose tree was not put back", async () => {
+    let calls = 0;
+    server.use(
+      http.get("*/api/restructure-plans/:id", () => HttpResponse.json(application("undone", 250, 250))),
+      http.post("*/api/restructure-plans/:id/undo", () => {
+        calls++;
+        // Still no undoneAt: posting again would repeat the same chunk.
+        return HttpResponse.json(application("undone", 250, 250));
+      }),
+    );
+
+    const { result } = renderHook(() => useRestructureRun(), { wrapper: Wrapper });
+    const final = await act(() => result.current.mutateAsync({ kind: "undo", id: "app-1" }));
+
+    expect(calls).toBe(1);
+    expect(final.state).toBe("undone");
+  });
+
+  it("posts nothing for a restructure that is fully undone", async () => {
+    const undo = vi.fn();
+    server.use(
+      http.get("*/api/restructure-plans/:id", () =>
+        HttpResponse.json({ ...application("undone", 250, 250), undoneAt: "2026-10-31T00:00:00Z" }),
+      ),
+      http.post("*/api/restructure-plans/:id/undo", () => {
+        undo();
+        return HttpResponse.json(application("undone", 250, 250));
+      }),
+    );
+
+    const { result } = renderHook(() => useRestructureRun(), { wrapper: Wrapper });
+    const final = await act(() => result.current.mutateAsync({ kind: "undo", id: "app-1" }));
+
+    expect(undo).not.toHaveBeenCalled();
+    expect(final.undoneAt).toBe("2026-10-31T00:00:00Z");
+  });
+});
+
+describe("apply termination", () => {
+  it.each(["undoing", "undone"] as const)("stops applying once the server reports %s", async (state) => {
+    let calls = 0;
+    server.use(
+      http.get("*/api/restructure-plans/:id", () => HttpResponse.json(application("applying", 100))),
+      http.post("*/api/restructure-plans/:id/apply", () => {
+        calls++;
+        return HttpResponse.json(application(calls > 3 ? "completed" : state, 100));
+      }),
+    );
+
+    const { result } = renderHook(() => useRestructureRun(), { wrapper: Wrapper });
+    const final = await act(() => result.current.mutateAsync({ kind: "resume", id: "app-1" }));
+
+    expect(calls).toBe(1);
+    expect(final.state).toBe(state);
+  });
+
+  it("does not apply chunks to a restructure that is already undone", async () => {
+    const apply = vi.fn();
+    server.use(
+      http.post("*/api/restructure-plans", () => HttpResponse.json(application("undone", 250, 250))),
+      http.post("*/api/restructure-plans/:id/apply", () => {
+        apply();
+        return HttpResponse.json(application("undone", 250, 250));
+      }),
+    );
+
+    const { result } = renderHook(() => useRestructureRun(), { wrapper: Wrapper });
+    await act(() => result.current.mutateAsync({ kind: "apply", applicationId: "app-1", plan }));
+
+    expect(apply).not.toHaveBeenCalled();
+  });
+});
+
+describe("abort", () => {
+  it("stops between chunks once the signal aborts", async () => {
+    let calls = 0;
+    server.use(
+      http.get("*/api/restructure-plans/:id", () => HttpResponse.json(application("applying", 0))),
+      http.post("*/api/restructure-plans/:id/apply", () => {
+        calls++;
+        return HttpResponse.json(application(calls >= 3 ? "completed" : "applying", calls * 100));
+      }),
+    );
+    const controller = new AbortController();
+
+    const { result } = renderHook(() => useRestructureRun(), { wrapper: Wrapper });
+    await act(async () => {
+      await expect(
+        result.current.mutateAsync({
+          kind: "resume",
+          id: "app-1",
+          signal: controller.signal,
+          onProgress: () => controller.abort(),
+        }),
+      ).rejects.toMatchObject({ name: "AbortError" });
+    });
+
+    expect(calls).toBe(1);
+  });
+
+  it("sends nothing after the signal has already aborted", async () => {
+    const requests = vi.fn();
+    server.use(
+      http.get("*/api/restructure-plans/:id", () => {
+        requests();
+        return HttpResponse.json(application("applying", 0));
+      }),
+      http.post("*/api/restructure-plans/:id/apply", () => {
+        requests();
+        return HttpResponse.json(application("completed", 250));
+      }),
+    );
+    const controller = new AbortController();
+    controller.abort();
+
+    const { result } = renderHook(() => useRestructureRun(), { wrapper: Wrapper });
+    await act(async () => {
+      await expect(
+        result.current.mutateAsync({ kind: "resume", id: "app-1", signal: controller.signal }),
+      ).rejects.toBeDefined();
+    });
+
+    expect(requests).not.toHaveBeenCalled();
+  });
+});

@@ -1,5 +1,7 @@
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient } from "@tanstack/react-query";
+import { onTestFinished } from "vitest";
 import { renderWithQueryClient } from "@/test/test-utils";
 import { mockClient, resetMockClient } from "@/test/mock-api-client";
 import { ClassificationWorkspace } from "./ClassificationWorkspace";
@@ -461,6 +463,27 @@ it("reviews and applies only checked eligible items with a pinned category revis
         }),
       }),
     ),
+  );
+});
+
+it("refreshes historical request details after a decision, since settled requests do not poll", async () => {
+  const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+  onTestFinished(() => invalidate.mockRestore());
+  renderWithQueryClient(<ClassificationWorkspace />);
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Review details" }),
+  );
+  await screen.findByText("Low Fat Milk");
+  await userEvent.click(
+    screen.getByRole("checkbox", { name: /Select Whole Milk/i }),
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Apply to selected" }),
+  );
+  await waitFor(() =>
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ["category-assistance", "historical-request"],
+    }),
   );
 });
 

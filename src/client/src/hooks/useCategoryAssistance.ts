@@ -317,6 +317,15 @@ export function useHistoricalAssistanceRecovery(
   });
 }
 
+/**
+ * Only a pending request changes on the server by itself: ready, partial and failed are what the
+ * worker finished with. A review decision changes its group states; it invalidates this query instead.
+ */
+const requestPollInterval: Record<
+  S["CategoryAssistanceHistoricalProgress"]["state"],
+  number | false
+> = { pending: 5_000, ready: false, partial: false, failed: false };
+
 export function useHistoricalAssistanceRequest(
   actor: string,
   operationId: string | undefined,
@@ -327,7 +336,7 @@ export function useHistoricalAssistanceRequest(
     queryKey: queryKeys.historicalAssistanceRequest(actor, operationId),
     enabled,
     refetchInterval: (query) =>
-      query.state.data?.state === "pending" ? 5_000 : 15_000,
+      query.state.data ? requestPollInterval[query.state.data.state] : false,
     queryFn: ({ signal }) =>
       fetchHistoricalAssistanceRequest(operationId!, signal),
   });

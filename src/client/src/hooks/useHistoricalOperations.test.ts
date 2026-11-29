@@ -4,16 +4,21 @@ import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "@/test/test-utils";
 import { mockClient, resetMockClient } from "@/test/mock-api-client";
 import { queryKeys } from "@/lib/query-invalidation";
+import type { components } from "@/generated/api";
 import {
   useApplyHistoricalOperation,
   useAutomaticClassificationActivity,
   useHistoricalGroups,
+  useHistoricalOperation,
   useHistoricalOperationItems,
   useSetHistoricalDisposition,
   useUndoHistoricalOperation,
 } from "./useHistoricalOperations";
 
 vi.mock("@/lib/api-client", () => ({ client: mockClient }));
+
+type HistoricalOperationState =
+  components["schemas"]["HistoricalOperationState"];
 
 let cache: ReturnType<typeof createQueryClient>;
 function wrapper({ children }: { children: ReactNode }) {
@@ -176,5 +181,53 @@ describe("historical writes", () => {
     await waitFor(() => expect(mockClient.POST).toHaveBeenCalledTimes(1));
     await expect(pending).resolves.toBe(progress);
     expect(result.current.isPaused).toBe(false);
+  });
+});
+
+describe("useHistoricalOperation", () => {
+  /** The interval the hook's observer asks for, given the query as it now stands. */
+  function pollInterval(operationId: string) {
+    const query = cache
+      .getQueryCache()
+      .find({ queryKey: queryKeys.historicalOperation(operationId) })!;
+    const option = query.observers[0].options.refetchInterval;
+    return typeof option === "function"
+      ? option(query as Parameters<typeof option>[0])
+      : option;
+  }
+
+  const progress = (state: HistoricalOperationState) => ({
+    operationId: "op-1",
+    state,
+    total: 3,
+    applied: 1,
+    conflicted: 0,
+    skipped: 0,
+    pending: 2,
+    undone: 0,
+    undoConflicted: 0,
+    undoSkipped: 0,
+  });
+
+  it("does not poll before the operation loads", () => {
+    mockClient.GET.mockReturnValue(new Promise(() => {}));
+    renderHook(() => useHistoricalOperation("op-1"), { wrapper });
+    expect(pollInterval("op-1")).toBe(false);
+  });
+
+  it.each<[HistoricalOperationState, number | false]>([
+    ["preview", 5_000],
+    ["applying", 5_000],
+    ["undoing", 5_000],
+    ["completed", false],
+    ["cancelled", false],
+    ["undone", false],
+  ])("for a %s operation polls every %s", async (state, interval) => {
+    mockClient.GET.mockResolvedValue({ data: progress(state), error: undefined });
+    const { result } = renderHook(() => useHistoricalOperation("op-1"), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(pollInterval("op-1")).toBe(interval);
   });
 });

@@ -426,6 +426,13 @@ export function HistoricalCleanup() {
                     </Button>
                   </div>
                 )}
+                {historicalOperationPhase(operation.data.state).next ===
+                  "none" && (
+                  <p className="text-sm text-muted-foreground">
+                    This operation is fully undone. Nothing is left to apply
+                    or undo.
+                  </p>
+                )}
                 <Button
                   variant="ghost"
                   disabled={!!busy}

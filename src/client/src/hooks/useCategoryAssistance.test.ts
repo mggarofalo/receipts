@@ -10,6 +10,7 @@ import {
   useCategoryAssistanceSuggestions,
   useDecideSuggestion,
   useHistoricalAssistanceRecovery,
+  useHistoricalAssistanceRequest,
   useSaveCategoryAssistanceSettings,
 } from "./useCategoryAssistance";
 
@@ -177,5 +178,52 @@ describe("useHistoricalAssistanceRecovery", () => {
     expect(
       cache.getQueryData(queryKeys.historicalAssistanceRecovery("actor", "op")),
     ).toEqual(result.current.data);
+  });
+});
+
+describe("useHistoricalAssistanceRequest", () => {
+  type RequestState =
+    components["schemas"]["CategoryAssistanceHistoricalProgress"]["state"];
+
+  function pollInterval() {
+    const query = cache
+      .getQueryCache()
+      .find({ queryKey: queryKeys.historicalAssistanceRequest("actor", "op") })!;
+    const option = query.observers[0].options.refetchInterval;
+    return typeof option === "function"
+      ? option(query as Parameters<typeof option>[0])
+      : option;
+  }
+
+  it("does not poll before the request loads", () => {
+    mockClient.GET.mockReturnValue(new Promise(() => {}));
+    renderHook(() => useHistoricalAssistanceRequest("actor", "op", true), {
+      wrapper,
+    });
+    expect(pollInterval()).toBe(false);
+  });
+
+  it.each<[RequestState, number | false]>([
+    ["pending", 5_000],
+    ["ready", false],
+    ["partial", false],
+    ["failed", false],
+  ])("for a %s request polls every %s", async (state, interval) => {
+    const progress = {
+      operationId: "op",
+      createdAt: "2026-11-01T00:00:00Z",
+      groupCount: 1,
+      itemCount: 2,
+      state,
+      groups: [],
+    };
+    mockClient.GET.mockResolvedValue({ data: progress, error: undefined });
+    const { result } = renderHook(
+      () => useHistoricalAssistanceRequest("actor", "op", true),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual(progress);
+    expect(pollInterval()).toBe(interval);
   });
 });
