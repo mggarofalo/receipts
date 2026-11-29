@@ -466,7 +466,7 @@ it("reviews and applies only checked eligible items with a pinned category revis
   );
 });
 
-it("refreshes historical request details after a decision, since settled requests do not poll", async () => {
+it("refreshes historical request details after a decision", async () => {
   const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
   onTestFinished(() => invalidate.mockRestore());
   renderWithQueryClient(<ClassificationWorkspace />);
