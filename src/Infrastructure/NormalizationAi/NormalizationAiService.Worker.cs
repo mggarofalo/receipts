@@ -75,7 +75,12 @@ public sealed partial class NormalizationAiService
 			}
 			if (!await EnsureBoundAsync(context, await ConnectionAsync(context, cancellationToken), cancellationToken) || claimed.OwnerUserId != Settings.OwnerUserId || await ConnectionUnavailableAsync(context, claimed.ConnectionGeneration, cancellationToken)
 				|| !await OwnerAuthorizedAsync(context, claimed.OwnerUserId, cancellationToken))
-			{ Finish(claimed, NormalizationAiRunState.Cancelled, "connection_changed", "The connection owner or generation changed."); await context.SaveChangesAsync(cancellationToken); await lease.CommitAsync(cancellationToken); return true; }
+			{
+				// A binding mismatch runs the fence in this context, which has already cancelled the tracked run.
+				if (claimed.State == NormalizationAiRunState.Queued)
+				{ Finish(claimed, NormalizationAiRunState.Cancelled, "connection_changed", "The connection owner or generation changed."); }
+				await context.SaveChangesAsync(cancellationToken); await lease.CommitAsync(cancellationToken); return true;
+			}
 			if (await context.NormalizationAssistanceAttempts.AnyAsync(attempt => attempt.RunId == claimed.Id, cancellationToken))
 			{
 				bool stale = false;

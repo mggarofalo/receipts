@@ -174,6 +174,37 @@ public sealed partial class NormalizationAiWorkflowTests
 		(await unowned.RecoverConnectionChangeAsync(CancellationToken.None)).Should().BeTrue("a settled connection needs no recovery");
 	}
 
+	// The binding mismatch fences in the worker's own context, which cancels the run it has already loaded. The
+	// worker must not then cancel that run a second time, or the whole fence rolls back.
+	[Fact]
+	public async Task Worker_BindingMismatchFencesAQueuedRunWithoutThrowing()
+	{
+		await SeedAsync();
+		var service = Service();
+		var run = await StartSourcesAsync(service);
+		Guid generation;
+		await using (var db = fixture.CreateDbContext())
+		{
+			db.NormalizationAssistancePreferences.Add(new() { OwnerUserId = Owner, Enabled = true, Model = "test-model" });
+			await db.SaveChangesAsync();
+			generation = (await db.NormalizationAiConnection.SingleAsync()).Generation;
+		}
+		new ChatGptCredentialBinding(bindingOptions.Value).Publish("another-owner", generation, DateTimeOffset.UtcNow);
+		runner.Invocations.Clear();
+
+		Func<Task<bool>> process = () => Service().ProcessNextAsync(CancellationToken.None);
+
+		(await process.Should().NotThrowAsync()).Subject.Should().BeTrue();
+		await using var check = fixture.CreateDbContext();
+		var fenced = await check.NormalizationAiRuns.AsNoTracking().SingleAsync(x => x.Id == run.Id);
+		fenced.State.Should().Be(NormalizationAiRunState.Cancelled);
+		fenced.ErrorCode.Should().Be("context_changed");
+		fenced.ErrorDetail.Should().Be(ContextChangedDetail);
+		(await check.NormalizationAssistancePreferences.SingleAsync()).Enabled.Should().BeFalse();
+		(await check.NormalizationAiConnection.SingleAsync()).Generation.Should().NotBe(generation);
+		runner.VerifyNoOtherCalls();
+	}
+
 	[Fact]
 	public async Task ConnectionChange_KeepsTheCancelledRunsContextChangedReason()
 	{
