@@ -137,6 +137,10 @@ public class UsersController(
 		{
 			await LogAuthEventAsync(nameof(AuthEventType.AccountDisabled), userId, request.Email);
 		}
+		else if (result.EnabledAccount)
+		{
+			await LogAuthEventAsync(nameof(AuthEventType.AccountEnabled), userId, request.Email);
+		}
 		return RoleChangeResponse.From(result);
 	}
 

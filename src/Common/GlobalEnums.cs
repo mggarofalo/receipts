@@ -29,6 +29,7 @@ public enum AuthEventType
 	AccountDisabled,
 	TokenRevoked,
 	RateLimitExceeded,
+	AccountEnabled,
 }
 
 public enum YnabSyncType

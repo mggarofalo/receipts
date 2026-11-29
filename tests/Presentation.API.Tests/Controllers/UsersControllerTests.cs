@@ -254,11 +254,13 @@ public class UsersControllerTests
 	}
 
 	[Theory]
-	[InlineData("disabled", true, 1)]
-	[InlineData("already-disabled", true, 0)]
-	[InlineData("re-enabled", false, 0)]
-	[InlineData("invalid", true, 0)]
-	public async Task UpdateUser_LogsAccountDisabled_ExactlyWhenTheChangeDisabledTheAccount(string outcome, bool isDisabled, int expectedLogs)
+	[InlineData("disabled", true, 1, 0)]
+	[InlineData("already-disabled", true, 0, 0)]
+	[InlineData("enabled", false, 0, 1)]
+	[InlineData("already-enabled", false, 0, 0)]
+	[InlineData("invalid", true, 0, 0)]
+	[InlineData("invalid", false, 0, 0)]
+	public async Task UpdateUser_LogsAccountDisabledOrEnabled_ExactlyForTheEdgeTheChangeCrossed(string outcome, bool isDisabled, int expectedDisabledLogs, int expectedEnabledLogs)
 	{
 		_roleManagementServiceMock.Setup(s => s.ChangeAsync("user-123", "admin-1", RoleChangeMode.Replace,
 			It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<UserProfileUpdate>(), It.IsAny<CancellationToken>()))
@@ -273,9 +275,12 @@ public class UsersControllerTests
 
 		_authAuditServiceMock.Verify(s => s.LogAsync(
 			It.Is<Application.Interfaces.Services.AuthAuditEntryDto>(e => e.EventType == nameof(AuthEventType.AccountDisabled) && e.UserId == "user-123" && e.Username == "target@example.com"),
-			It.IsAny<CancellationToken>()), Times.Exactly(expectedLogs));
+			It.IsAny<CancellationToken>()), Times.Exactly(expectedDisabledLogs));
 		_authAuditServiceMock.Verify(s => s.LogAsync(
-			It.IsAny<Application.Interfaces.Services.AuthAuditEntryDto>(), It.IsAny<CancellationToken>()), Times.Exactly(expectedLogs));
+			It.Is<Application.Interfaces.Services.AuthAuditEntryDto>(e => e.EventType == nameof(AuthEventType.AccountEnabled) && e.UserId == "user-123" && e.Username == "target@example.com"),
+			It.IsAny<CancellationToken>()), Times.Exactly(expectedEnabledLogs));
+		_authAuditServiceMock.Verify(s => s.LogAsync(
+			It.IsAny<Application.Interfaces.Services.AuthAuditEntryDto>(), It.IsAny<CancellationToken>()), Times.Exactly(expectedDisabledLogs + expectedEnabledLogs));
 	}
 
 	// ── DeactivateUser ──────────────────────────────────────
@@ -338,10 +343,11 @@ public class UsersControllerTests
 			It.IsAny<Application.Interfaces.Services.AuthAuditEntryDto>(), It.IsAny<CancellationToken>()), Times.Exactly(expectedLogs));
 	}
 
-	/// <summary>The service results a disable request can produce, by what happened to the account.</summary>
+	/// <summary>The service results a disable or enable request can produce, by what happened to the account.</summary>
 	private static RoleChangeResult Outcome(string outcome) => outcome switch
 	{
 		"disabled" => RoleChangeResult.SuccessDisabledAccount,
+		"enabled" => RoleChangeResult.SuccessEnabledAccount,
 		"invalid" => RoleChangeResult.Invalid("Cannot disable the last enabled Admin."),
 		_ => RoleChangeResult.Success,
 	};

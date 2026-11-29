@@ -14,12 +14,32 @@ public class RoleChangeResultTests
 	}
 
 	[Fact]
-	public void OtherResults_DoNotReportADisable()
+	public void SuccessEnabledAccount_IsASuccessThatReportsTheEnable()
 	{
-		RoleChangeResult.Success.DisabledAccount.Should().BeFalse();
-		RoleChangeResult.NotFound.DisabledAccount.Should().BeFalse();
-		RoleChangeResult.Invalid("rejected").DisabledAccount.Should().BeFalse();
-		RoleChangeResult.Conflict("conflict").DisabledAccount.Should().BeFalse();
-		new RoleChangeResult(RoleChangeStatus.Success, []).DisabledAccount.Should().BeFalse();
+		RoleChangeResult.SuccessEnabledAccount.Status.Should().Be(RoleChangeStatus.Success);
+		RoleChangeResult.SuccessEnabledAccount.Errors.Should().BeEmpty();
+		RoleChangeResult.SuccessEnabledAccount.EnabledAccount.Should().BeTrue();
+	}
+
+	[Fact]
+	public void EachEdgeResult_ReportsOnlyItsOwnEdge()
+	{
+		RoleChangeResult.SuccessDisabledAccount.EnabledAccount.Should().BeFalse();
+		RoleChangeResult.SuccessEnabledAccount.DisabledAccount.Should().BeFalse();
+	}
+
+	[Fact]
+	public void OtherResults_ReportNeitherADisableNorAnEnable()
+	{
+		RoleChangeResult[] others =
+		[
+			RoleChangeResult.Success,
+			RoleChangeResult.NotFound,
+			RoleChangeResult.Invalid("rejected"),
+			RoleChangeResult.Conflict("conflict"),
+			new RoleChangeResult(RoleChangeStatus.Success, []),
+		];
+
+		others.Should().OnlyContain(r => !r.DisabledAccount && !r.EnabledAccount);
 	}
 }

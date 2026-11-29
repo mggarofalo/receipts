@@ -127,7 +127,8 @@ public sealed class RoleManagementService(
 
 			// Both edges of the disabled state end every credential the account held. Ending them
 			// again on re-enable also covers accounts disabled before disabling cleared sessions.
-			bool endsCredentials = disable == true || enablesAccount;
+			// Saving an already-disabled account is no edge: its credentials already ended.
+			bool endsCredentials = disablesAccount || enablesAccount;
 			if (disable == true)
 			{
 				user.LockoutEnabled = true;
@@ -194,7 +195,9 @@ public sealed class RoleManagementService(
 
 			await transaction.CommitAsync(cancellationToken);
 			committed = true;
-			return disablesAccount ? RoleChangeResult.SuccessDisabledAccount : RoleChangeResult.Success;
+			return disablesAccount ? RoleChangeResult.SuccessDisabledAccount
+				: enablesAccount ? RoleChangeResult.SuccessEnabledAccount
+				: RoleChangeResult.Success;
 		}
 		catch (DbUpdateConcurrencyException)
 		{

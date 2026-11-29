@@ -432,7 +432,7 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 	}
 
 	[Fact]
-	public async Task DisabledAccount_IsReportedOnlyForTheEnabledToDisabledEdge()
+	public async Task DisabledAndEnabledAccount_AreReportedOnlyForTheirOwnEdge()
 	{
 		ApplicationUser target = await CreateUserAsync(AppRoles.User);
 		ApplicationUser deactivated = await CreateUserAsync(AppRoles.User);
@@ -451,6 +451,48 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 		RoleChangeResult[] all = [plainEdit, firstDisable, repeatDisable, repeatDeactivate, reEnable, roleChange, firstDeactivate];
 		all.Should().OnlyContain(r => r.Status == RoleChangeStatus.Success);
 		all.Select(r => r.DisabledAccount).Should().Equal(false, true, false, false, false, false, true);
+		all.Select(r => r.EnabledAccount).Should().Equal(false, false, false, false, true, false, false);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task RepeatDisable_OfADisabledUser_LeavesStampSessionAndKeysAlone(bool throughUpdate)
+	{
+		ApplicationUser target = await CreateUserAsync(AppRoles.User);
+		(await ChangeAsync(target.Id, "another-actor", RoleChangeMode.Replace, [AppRoles.User],
+			new UserProfileUpdate(target.Email!, "Original", "Name", true))).DisabledAccount.Should().BeTrue();
+		// Credentials a disable left behind, as an older lockout-only disable did. A repeat disable
+		// is no edge, so it must not end them; the lockout still refuses them until re-enable does.
+		string refreshToken = await SeedRefreshSessionAsync(target);
+		CreateApiKeyResult key = await CreateApiKeyAsync(target.Id);
+		ApplicationUser disabled;
+		await using (ApplicationDbContext context = fixture.CreateDbContext())
+		{
+			disabled = await context.Users.AsNoTracking().SingleAsync(u => u.Id == target.Id);
+		}
+
+		RoleChangeResult result = throughUpdate
+			? await ChangeAsync(target.Id, "another-actor", RoleChangeMode.Replace, [AppRoles.User],
+				new UserProfileUpdate(target.Email!, "Original", "Name", true))
+			: await DeactivateAsync(target.Id, "another-actor");
+
+		result.Status.Should().Be(RoleChangeStatus.Success);
+		result.DisabledAccount.Should().BeFalse();
+		result.EnabledAccount.Should().BeFalse();
+		await using (ApplicationDbContext context = fixture.CreateDbContext())
+		{
+			ApplicationUser stored = await context.Users.AsNoTracking().SingleAsync(u => u.Id == target.Id);
+			stored.IsDisabled.Should().BeTrue();
+			stored.SecurityStamp.Should().Be(disabled.SecurityStamp);
+			stored.RefreshToken.Should().Be(disabled.RefreshToken);
+			stored.RefreshTokenExpiresAt.Should().Be(disabled.RefreshTokenExpiresAt);
+		}
+		await AssertKeyRevokedAsync(key.Id, false);
+		(await GetStatusAsync(key.RawKey, "/ordinary", apiKey: true)).Should().Be(HttpStatusCode.Unauthorized);
+		(await GetStatusAsync(await MintAsync(target.Id), "/ordinary")).Should().Be(HttpStatusCode.Unauthorized);
+		using HttpResponseMessage refresh = await RefreshAsync(refreshToken);
+		refresh.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 	}
 
 	[Fact]
