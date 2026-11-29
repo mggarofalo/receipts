@@ -103,10 +103,12 @@ public sealed class EmbeddingModelProvisioningService(
 		IReadOnlyList<EmbeddingModelFile> files,
 		CancellationToken stoppingToken)
 	{
-		string? rejected = StagedFingerprint(directory, files);
-		if (await VerifyLocalFilesWithoutDownloadAsync(directory, files, stoppingToken))
+		string? rejected = null;
+		string? initial = StagedFingerprint(directory, files);
+		switch (await VerifyLocalFilesWithoutDownloadAsync(directory, files, stoppingToken))
 		{
-			return;
+			case StagedCheck.Verified: return;
+			case StagedCheck.Rejected: rejected = initial; break;
 		}
 
 		while (await PollingDelay.WaitAsync(clock, StagedFilesPollInterval, stoppingToken))
@@ -122,13 +124,17 @@ public sealed class EmbeddingModelProvisioningService(
 				continue;
 			}
 
-			rejected = staged;
-			if (await VerifyLocalFilesWithoutDownloadAsync(directory, files, stoppingToken))
+			switch (await VerifyLocalFilesWithoutDownloadAsync(directory, files, stoppingToken))
 			{
-				return;
+				case StagedCheck.Verified: return;
+				// Only a set whose digests were checked and failed is remembered. A read, permission
+				// or marker-write error is retried next poll, since fixing it changes no fingerprint.
+				case StagedCheck.Rejected: rejected = staged; break;
 			}
 		}
 	}
+
+	internal enum StagedCheck { Verified, Rejected, Failed }
 
 	/// <summary>Size and write time of every file, or null while any is missing or the wrong size.</summary>
 	private static string? StagedFingerprint(string directory, IReadOnlyList<EmbeddingModelFile> files)
@@ -149,8 +155,9 @@ public sealed class EmbeddingModelProvisioningService(
 		return fingerprint.ToString();
 	}
 
-	/// <returns>True when the staged set verified and the marker was published.</returns>
-	internal async Task<bool> VerifyLocalFilesWithoutDownloadAsync(
+	/// <returns><see cref="StagedCheck.Verified"/> once the marker is published; <see cref="StagedCheck.Rejected"/>
+	/// when files are missing or a digest differs; <see cref="StagedCheck.Failed"/> when the check itself errored.</returns>
+	internal async Task<StagedCheck> VerifyLocalFilesWithoutDownloadAsync(
 		string directory,
 		IReadOnlyList<EmbeddingModelFile> files,
 		CancellationToken cancellationToken)
@@ -162,12 +169,12 @@ public sealed class EmbeddingModelProvisioningService(
 				logger.LogInformation(
 					"Verified the existing embedding model at {Directory} and upgraded its provenance marker",
 					directory);
-				return true;
+				return StagedCheck.Verified;
 			}
 		}
 		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 		{
-			return false;
+			return StagedCheck.Failed;
 		}
 		catch (Exception ex)
 		{
@@ -176,7 +183,7 @@ public sealed class EmbeddingModelProvisioningService(
 				"Failed to verify the locally staged embedding model in {Directory}. " +
 				"Automatic download is disabled, so semantic features remain unavailable.",
 				directory);
-			return false;
+			return StagedCheck.Failed;
 		}
 
 		logger.LogWarning(
@@ -184,7 +191,7 @@ public sealed class EmbeddingModelProvisioningService(
 			"Semantic features stay disabled until the files are staged in manually; staged files are re-checked every {Interval}.",
 			directory,
 			StagedFilesPollInterval);
-		return false;
+		return StagedCheck.Rejected;
 	}
 
 	/// <summary>
@@ -210,7 +217,7 @@ public sealed class EmbeddingModelProvisioningService(
 		{
 			marker = File.ReadAllText(markerPath).Trim();
 		}
-		catch (IOException)
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 		{
 			return false;
 		}

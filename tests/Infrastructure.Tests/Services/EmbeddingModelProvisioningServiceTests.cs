@@ -269,6 +269,49 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 	}
 
 	[Fact]
+	public async Task WaitForStagedFilesAsync_ErrorFixedWithoutTouchingFiles_IsRetriedAndAccepted()
+	{
+		// Arrange — correct files, but the marker cannot be written (a directory squats its path).
+		// Fixing that, like fixing permissions, changes no file size or write time.
+		byte[] contents = [5, 6, 7];
+		EmbeddingModelFile file = FileDefinition("model.bin", contents);
+		File.WriteAllBytes(Path.Combine(_directory, file.FileName), contents);
+		string marker = Path.Combine(_directory, EmbeddingModelOptions.MarkerFileName);
+		Directory.CreateDirectory(marker);
+		FakeTimeProvider clock = new();
+		EmbeddingModelProvisioningService service = CreateService(new QueueMessageHandler(), clock: clock);
+		using CancellationTokenSource stopping = new(TimeSpan.FromSeconds(30));
+		Task watching = service.WaitForStagedFilesAsync(_directory, [file], stopping.Token);
+		await AdvanceUntilAsync(clock, () => watching.IsCompleted, polls: 2);
+		watching.IsCompleted.Should().BeFalse();
+
+		// Act
+		Directory.Delete(marker);
+		await AdvanceUntilAsync(clock, () => watching.IsCompleted);
+
+		// Assert — an error is not remembered as a rejected copy.
+		await watching;
+		EmbeddingModelProvisioningService.IsProvisioned(_directory, [file]).Should().BeTrue();
+	}
+
+	[Fact]
+	public void IsProvisioned_UnreadableMarker_ReturnsFalseInsteadOfThrowing()
+	{
+		if (OperatingSystem.IsWindows()) { return; }
+		WriteFiles();
+		string marker = Path.Combine(_directory, EmbeddingModelOptions.MarkerFileName);
+		File.WriteAllText(marker, EmbeddingModelOptions.VerifiedMarker);
+		File.SetUnixFileMode(marker, UnixFileMode.None);
+		try
+		{
+			// root reads through any mode, so there is nothing to simulate.
+			try { _ = File.ReadAllText(marker); return; } catch (UnauthorizedAccessException) { }
+			EmbeddingModelProvisioningService.IsProvisioned(_directory, TestFiles).Should().BeFalse();
+		}
+		finally { File.SetUnixFileMode(marker, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
+	}
+
+	[Fact]
 	public async Task WaitForStagedFilesAsync_Stopped_CompletesWithoutMarker()
 	{
 		EmbeddingModelFile file = FileDefinition("model.bin", [1]);
