@@ -16,7 +16,10 @@ public class EntityChangeNotifierTests : IDisposable
 	private readonly Mock<IHubContext<EntityHub, IEntityHubClient>> _hubContextMock;
 	private readonly Mock<IEntityHubClient> _clientMock;
 	private readonly Mock<IHttpContextAccessor> _httpContextAccessorMock;
+	private readonly Mock<IEntityHubAudience> _audienceMock;
 	private readonly EntityChangeNotifier _notifier;
+
+	private static readonly IReadOnlyList<string> AuthorizedIds = ["conn-authorized-1", "conn-authorized-2"];
 
 	public EntityChangeNotifierTests()
 	{
@@ -24,17 +27,33 @@ public class EntityChangeNotifierTests : IDisposable
 		_clientMock.Setup(c => c.EntityChanged(It.IsAny<EntityChangeNotification>()))
 			.Returns(Task.CompletedTask);
 
-		Mock<IHubClients<IEntityHubClient>> hubClientsMock = new();
-		hubClientsMock.Setup(c => c.All).Returns(_clientMock.Object);
-
-		_hubContextMock = new Mock<IHubContext<EntityHub, IEntityHubClient>>();
-		_hubContextMock.Setup(h => h.Clients).Returns(hubClientsMock.Object);
+		_hubContextMock = CreateHubContext(_clientMock.Object);
 
 		_httpContextAccessorMock = new Mock<IHttpContextAccessor>();
 		_httpContextAccessorMock.Setup(a => a.HttpContext).Returns((HttpContext?)null);
 
+		_audienceMock = CreateAudience(AuthorizedIds);
+
 		// Use a very long flush interval so the timer never fires during tests
-		_notifier = new EntityChangeNotifier(_hubContextMock.Object, _httpContextAccessorMock.Object, TimeSpan.FromHours(1));
+		_notifier = new EntityChangeNotifier(_hubContextMock.Object, _audienceMock.Object, _httpContextAccessorMock.Object, TimeSpan.FromHours(1));
+	}
+
+	// The notifier addresses the connections the audience authorized, never Clients.All (RECEIPTS-1181).
+	private static Mock<IHubContext<EntityHub, IEntityHubClient>> CreateHubContext(IEntityHubClient client)
+	{
+		Mock<IHubClients<IEntityHubClient>> hubClientsMock = new();
+		hubClientsMock.Setup(c => c.Clients(It.IsAny<IReadOnlyList<string>>())).Returns(client);
+
+		Mock<IHubContext<EntityHub, IEntityHubClient>> hubContextMock = new();
+		hubContextMock.Setup(h => h.Clients).Returns(hubClientsMock.Object);
+		return hubContextMock;
+	}
+
+	private static Mock<IEntityHubAudience> CreateAudience(IReadOnlyList<string> connectionIds)
+	{
+		Mock<IEntityHubAudience> audienceMock = new();
+		audienceMock.Setup(a => a.AuthorizedConnectionIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(connectionIds);
+		return audienceMock;
 	}
 
 	public void Dispose()
@@ -244,13 +263,10 @@ public class EntityChangeNotifierTests : IDisposable
 		var clientMock = new Mock<IEntityHubClient>();
 		clientMock.Setup(c => c.EntityChanged(It.IsAny<EntityChangeNotification>()))
 			.Returns(Task.CompletedTask);
-		Mock<IHubClients<IEntityHubClient>> hubClientsMock = new();
-		hubClientsMock.Setup(c => c.All).Returns(clientMock.Object);
-		Mock<IHubContext<EntityHub, IEntityHubClient>> hubContextMock = new();
-		hubContextMock.Setup(h => h.Clients).Returns(hubClientsMock.Object);
+		Mock<IHubContext<EntityHub, IEntityHubClient>> hubContextMock = CreateHubContext(clientMock.Object);
 		Mock<IHttpContextAccessor> httpContextAccessorMock = new();
 		httpContextAccessorMock.Setup(a => a.HttpContext).Returns((HttpContext?)null);
-		var notifier = new EntityChangeNotifier(hubContextMock.Object, httpContextAccessorMock.Object, TimeSpan.FromHours(1));
+		var notifier = new EntityChangeNotifier(hubContextMock.Object, CreateAudience(AuthorizedIds).Object, httpContextAccessorMock.Object, TimeSpan.FromHours(1));
 
 		Guid id = Guid.NewGuid();
 		await notifier.NotifyCreated(CommittedEntityType.Receipt, id);
@@ -373,18 +389,13 @@ public class EntityChangeNotifierTests : IDisposable
 				return Task.CompletedTask;
 			});
 
-		Mock<IHubClients<IEntityHubClient>> hubClientsMock = new();
-		hubClientsMock.Setup(c => c.All).Returns(clientMock.Object);
-		Mock<IHubContext<EntityHub, IEntityHubClient>> hubContextMock = new();
-		hubContextMock.Setup(h => h.Clients).Returns(hubClientsMock.Object);
-
-		return (hubContextMock, delivered);
+		return (CreateHubContext(clientMock.Object), delivered);
 	}
 
 	private EntityChangeNotifier CreateNotifier(Mock<IHubContext<EntityHub, IEntityHubClient>> hubContext, Mock<ILogger<EntityChangeNotifier>> logger)
 	{
 		// Very long flush interval so the timer never fires; tests drive FlushAsync directly.
-		return new EntityChangeNotifier(hubContext.Object, _httpContextAccessorMock.Object, TimeSpan.FromHours(1), logger.Object);
+		return new EntityChangeNotifier(hubContext.Object, _audienceMock.Object, _httpContextAccessorMock.Object, TimeSpan.FromHours(1), logger.Object);
 	}
 
 	[Fact]
@@ -508,6 +519,128 @@ public class EntityChangeNotifierTests : IDisposable
 				n.EntityType == "receipt" &&
 				n.ChangeType == "created" &&
 				n.UserId == "user-B")),
+			Times.Once);
+		_clientMock.Verify(c => c.EntityChanged(It.IsAny<EntityChangeNotification>()), Times.Exactly(2));
+	}
+
+	// RECEIPTS-1181: recipients are the connections the audience still authorizes, resolved at send time.
+
+	[Fact]
+	public async Task FlushAsync_SendsOnlyToConnectionsTheAudienceAuthorized()
+	{
+		// Arrange
+		IReadOnlyList<string>? addressed = null;
+		Mock<IHubClients<IEntityHubClient>> hubClientsMock = new();
+		hubClientsMock
+			.Setup(c => c.Clients(It.IsAny<IReadOnlyList<string>>()))
+			.Callback((IReadOnlyList<string> ids) => addressed = ids)
+			.Returns(_clientMock.Object);
+		Mock<IHubContext<EntityHub, IEntityHubClient>> hubContextMock = new();
+		hubContextMock.Setup(h => h.Clients).Returns(hubClientsMock.Object);
+		using EntityChangeNotifier notifier = new(hubContextMock.Object, _audienceMock.Object, _httpContextAccessorMock.Object, TimeSpan.FromHours(1));
+		await notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
+		await notifier.NotifyDeleted(CommittedEntityType.Category, Guid.NewGuid());
+
+		// Act
+		await notifier.FlushAsync();
+
+		// Assert — both notifications go to exactly the authorized ids; nothing is broadcast to All.
+		addressed.Should().BeEquivalentTo(AuthorizedIds);
+		hubClientsMock.Verify(c => c.All, Times.Never);
+		_clientMock.Verify(c => c.EntityChanged(It.IsAny<EntityChangeNotification>()), Times.Exactly(2));
+		_audienceMock.Verify(a => a.AuthorizedConnectionIdsAsync(It.IsAny<CancellationToken>()), Times.Once);
+	}
+
+	[Fact]
+	public async Task FlushAsync_WithNoPendingItems_DoesNotConsultAudience()
+	{
+		// Act
+		await _notifier.FlushAsync();
+
+		// Assert
+		_audienceMock.Verify(a => a.AuthorizedConnectionIdsAsync(It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task FlushAsync_WhenAudienceIsEmpty_SendsNothing()
+	{
+		// Arrange
+		Mock<IHubClients<IEntityHubClient>> hubClientsMock = new();
+		Mock<IHubContext<EntityHub, IEntityHubClient>> hubContextMock = new();
+		hubContextMock.Setup(h => h.Clients).Returns(hubClientsMock.Object);
+		using EntityChangeNotifier notifier = new(hubContextMock.Object, CreateAudience([]).Object, _httpContextAccessorMock.Object, TimeSpan.FromHours(1));
+		await notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
+
+		// Act
+		await notifier.FlushAsync();
+
+		// Assert — no client proxy is even requested, so nothing can be broadcast.
+		hubClientsMock.Verify(c => c.Clients(It.IsAny<IReadOnlyList<string>>()), Times.Never);
+		hubClientsMock.Verify(c => c.All, Times.Never);
+	}
+
+	[Fact]
+	public async Task FlushAsync_WhenAudienceIsEmpty_DropsNotificationRatherThanBacklogging()
+	{
+		// Arrange — nobody authorized is listening on the first flush; someone connects before the second.
+		bool anyoneListening = false;
+		Mock<IEntityHubAudience> audienceMock = new();
+		audienceMock
+			.Setup(a => a.AuthorizedConnectionIdsAsync(It.IsAny<CancellationToken>()))
+			.ReturnsAsync(() => anyoneListening ? AuthorizedIds : []);
+		using EntityChangeNotifier notifier = new(_hubContextMock.Object, audienceMock.Object, _httpContextAccessorMock.Object, TimeSpan.FromHours(1));
+		await notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
+
+		// Act
+		await notifier.FlushAsync();
+		anyoneListening = true;
+		await notifier.FlushAsync();
+
+		// Assert — change notifications are live hints; the earlier one is not replayed.
+		_clientMock.Verify(c => c.EntityChanged(It.IsAny<EntityChangeNotification>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task FlushAsync_WhenAudienceThrows_LogsErrorAndDeliversOnLaterFlush()
+	{
+		// Arrange
+		bool audienceFails = true;
+		Mock<IEntityHubAudience> audienceMock = new();
+		audienceMock
+			.Setup(a => a.AuthorizedConnectionIdsAsync(It.IsAny<CancellationToken>()))
+			.Returns(() => audienceFails
+				? Task.FromException<IReadOnlyList<string>>(new InvalidOperationException("identity store unavailable"))
+				: Task.FromResult(AuthorizedIds));
+		var loggerMock = new Mock<ILogger<EntityChangeNotifier>>();
+		using EntityChangeNotifier notifier = new(_hubContextMock.Object, audienceMock.Object, _httpContextAccessorMock.Object, TimeSpan.FromHours(1), loggerMock.Object);
+		await notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
+		await notifier.NotifyBulkChanged(CommittedEntityType.Transaction, CommittedChangeType.Updated, [Guid.NewGuid(), Guid.NewGuid()]);
+
+		// Act — the first flush cannot resolve recipients; it must not throw.
+		Func<Task> firstFlush = notifier.FlushAsync;
+		await firstFlush.Should().NotThrowAsync();
+
+		// Assert — logged, nothing sent yet.
+		loggerMock.Verify(
+			x => x.Log(
+				LogLevel.Error,
+				It.IsAny<EventId>(),
+				It.IsAny<It.IsAnyType>(),
+				It.IsAny<InvalidOperationException>(),
+				It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+			Times.Once);
+		_clientMock.Verify(c => c.EntityChanged(It.IsAny<EntityChangeNotification>()), Times.Never);
+
+		// Act — the audience recovers.
+		audienceFails = false;
+		await notifier.FlushAsync();
+
+		// Assert — every requeued batch is delivered once, with its original count.
+		_clientMock.Verify(c => c.EntityChanged(
+			It.Is<EntityChangeNotification>(n => n.EntityType == "receipt" && n.ChangeType == "created" && n.Count == 1)),
+			Times.Once);
+		_clientMock.Verify(c => c.EntityChanged(
+			It.Is<EntityChangeNotification>(n => n.EntityType == "transaction" && n.ChangeType == "updated" && n.Count == 2)),
 			Times.Once);
 		_clientMock.Verify(c => c.EntityChanged(It.IsAny<EntityChangeNotification>()), Times.Exactly(2));
 	}

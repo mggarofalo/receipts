@@ -35,6 +35,34 @@ public static class JwtSecurityStampValidator
 	}
 
 	/// <summary>
+	/// Revalidates several (user id, stamp) pairs in one DI scope, each distinct pair once. Used by
+	/// long-lived connections that authenticated once and never pass through the HTTP pipeline again
+	/// (RECEIPTS-1181).
+	/// </summary>
+	public static async Task<IReadOnlyDictionary<(string? UserId, string? Stamp), SecurityStampRevalidationResult>> EvaluateManyAsync(
+		IServiceScopeFactory scopeFactory,
+		IEnumerable<(string? UserId, string? Stamp)> identities,
+		CancellationToken cancellationToken = default)
+	{
+		Dictionary<(string? UserId, string? Stamp), SecurityStampRevalidationResult> verdicts = [];
+		(string? UserId, string? Stamp)[] distinct = [.. identities.Distinct()];
+		if (distinct.Length == 0)
+		{
+			return verdicts;
+		}
+
+		await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
+		UserManager<ApplicationUser> userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+		foreach ((string? UserId, string? Stamp) identity in distinct)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			verdicts[identity] = await EvaluateAsync(userManager, identity.UserId, identity.Stamp);
+		}
+
+		return verdicts;
+	}
+
+	/// <summary>
 	/// Core comparison, split out from the event handler so it can be unit-tested with a mocked
 	/// <see cref="UserManager{TUser}"/> without constructing a full HTTP pipeline / token context.
 	/// </summary>
