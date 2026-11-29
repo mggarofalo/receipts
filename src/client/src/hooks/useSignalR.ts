@@ -14,7 +14,10 @@ import {
   addSessionChangeListener,
 } from "@/lib/auth";
 import { apiUrl } from "@/lib/api-config";
-import { getConnectionAccessToken } from "@/lib/token-refresh";
+import {
+  getConnectionAccessToken,
+  isUnauthorizedConnectionError,
+} from "@/lib/token-refresh";
 import {
   bufferToast,
   clearBufferedToasts,
@@ -102,11 +105,23 @@ export function useSignalR(enabled: boolean) {
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let retryDelay = 1_000;
     let starting = false;
+    // The server closes a hub connection whose session it revoked, and refuses the old
+    // token on reconnect even before it expires. Remember the refused token so the next
+    // attempt refreshes instead of retrying it until it expires.
+    let lastToken: string | null = null;
+    let rejectedToken: string | null = null;
     const isCurrent = () => active && getSessionVersion() === sessionVersion;
     const connection = new signalR.HubConnectionBuilder()
       .withUrl(apiUrl("/hubs/entities"), {
-        accessTokenFactory: () =>
-          getConnectionAccessToken(sessionVersion, lifetime.signal),
+        accessTokenFactory: async () => {
+          const token = await getConnectionAccessToken(
+            sessionVersion,
+            lifetime.signal,
+            rejectedToken,
+          );
+          lastToken = token;
+          return token;
+        },
       })
       .withAutomaticReconnect()
       .configureLogging(
@@ -127,6 +142,7 @@ export function useSignalR(enabled: boolean) {
         return;
       cancelRetry();
       retryDelay = 1_000;
+      rejectedToken = null;
       setConnectionId(connection.connectionId ?? null);
       setConnectionState("connected");
       // Publish the ID before catch-up reads attach their origin headers.
@@ -170,6 +186,7 @@ export function useSignalR(enabled: boolean) {
         connected();
       } catch (error: unknown) {
         if (!isCurrent()) return;
+        if (isUnauthorizedConnectionError(error)) rejectedToken = lastToken;
         if (import.meta.env.DEV)
           console.debug("[SignalR] Connection error:", error);
         if (connection.state === signalR.HubConnectionState.Disconnected) {

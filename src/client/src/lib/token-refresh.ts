@@ -92,24 +92,39 @@ function hasUsableExpiry(token: string | null): token is string {
   }
 }
 
-/** A connection's cancellation stops its wait, never another caller's refresh. */
+/**
+ * A connection's cancellation stops its wait, never another caller's refresh.
+ * `rejectedToken` is a token the server has already refused (its security stamp was
+ * rotated, for example after a role change). It is refreshed even though it has not expired.
+ */
 export async function getConnectionAccessToken(
   sessionVersion: number,
   signal: AbortSignal,
+  rejectedToken: string | null = null,
 ): Promise<string> {
   signal.throwIfAborted();
   assertSessionCurrent(sessionVersion);
   let token = getAccessToken();
-  if (hasUsableExpiry(token)) return token;
+  if (hasUsableExpiry(token) && token !== rejectedToken) return token;
 
   const refreshed = await waitForRefresh(attemptTokenRefresh(), signal);
   signal.throwIfAborted();
   assertSessionCurrent(sessionVersion);
   token = getAccessToken();
-  if (!refreshed || !hasUsableExpiry(token)) {
+  if (!refreshed || !hasUsableExpiry(token) || token === rejectedToken) {
     // A network outage is not proof of invalid credentials. Retry the connection;
     // do not terminate this session from the background transport.
     throw new Error("Unable to obtain an unexpired connection token");
   }
   return token;
+}
+
+/**
+ * True when a hub start failed because the server refused the access token. SignalR wraps a
+ * negotiate 401 in a FailedToNegotiateWithServerError, which it does not export, so the status
+ * survives only in the message ("... Status code '401'").
+ */
+export function isUnauthorizedConnectionError(error: unknown): boolean {
+  if (error instanceof Error && "statusCode" in error && error.statusCode === 401) return true;
+  return /Status code '401'/.test(String(error));
 }

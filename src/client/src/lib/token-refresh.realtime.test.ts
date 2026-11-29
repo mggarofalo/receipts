@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { createServer, type Server } from "node:http";
+import { HttpError } from "@microsoft/signalr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 function jwt(payload: object) {
@@ -109,6 +110,81 @@ describe("connection expiry hints over native refresh HTTP", () => {
     lifetime.abort();
     await expect(refresh.getConnectionAccessToken(auth.getSessionVersion(), lifetime.signal)).rejects.toMatchObject({ name: "AbortError" });
     expect(paths).toEqual([]);
+  });
+});
+
+describe("connection token the server already refused", () => {
+  it("refreshes a rejected token even though it has not expired", async () => {
+    const rejected = jwt({ exp: Math.floor(Date.now() / 1000) + 3600, userId: "alice", stamp: "old" });
+    auth.setTokens(rejected, "refresh");
+    const result = await refresh.getConnectionAccessToken(auth.getSessionVersion(), new AbortController().signal, rejected);
+    expect(result).toBe(refreshedToken);
+    expect(result).not.toBe(rejected);
+    expect(auth.getAccessToken()).toBe(refreshedToken);
+    expect(auth.getRefreshToken()).toBe("rotated");
+    expect(paths).toEqual(["/proxy/api/auth/refresh"]);
+  });
+
+  it("reuses an unexpired token that differs from the rejected one", async () => {
+    const current = jwt({ exp: Math.floor(Date.now() / 1000) + 3600, userId: "alice", stamp: "new" });
+    auth.setTokens(current, "refresh");
+    const result = await refresh.getConnectionAccessToken(auth.getSessionVersion(), new AbortController().signal, "an-older-refused-token");
+    expect(result).toBe(current);
+    expect(paths).toEqual([]);
+    expect(auth.getRefreshToken()).toBe("refresh");
+  });
+
+  it("throws without clearing the session when refreshing a rejected token fails", async () => {
+    refreshStatus = 401;
+    const rejected = jwt({ exp: Math.floor(Date.now() / 1000) + 3600, userId: "alice", stamp: "old" });
+    auth.setTokens(rejected, "refresh");
+    const sessionVersion = auth.getSessionVersion();
+    await expect(refresh.getConnectionAccessToken(sessionVersion, new AbortController().signal, rejected)).rejects.toThrow("Unable to obtain an unexpired connection token");
+    expect(paths).toEqual(["/proxy/api/auth/refresh"]);
+    expect(auth.getSessionVersion()).toBe(sessionVersion);
+    expect(auth.getAccessToken()).toBe(rejected);
+    expect(auth.getRefreshToken()).toBe("refresh");
+  });
+
+  it("throws without clearing the session when the refresh returns the same rejected token", async () => {
+    const rejected = refreshedToken;
+    auth.setTokens(rejected, "refresh");
+    const sessionVersion = auth.getSessionVersion();
+    await expect(refresh.getConnectionAccessToken(sessionVersion, new AbortController().signal, rejected)).rejects.toThrow("Unable to obtain an unexpired connection token");
+    expect(paths).toEqual(["/proxy/api/auth/refresh"]);
+    expect(auth.getSessionVersion()).toBe(sessionVersion);
+    expect(auth.getAccessToken()).toBe(rejected);
+    expect(auth.getRefreshToken()).toBe("rotated");
+  });
+});
+
+describe("isUnauthorizedConnectionError", () => {
+  // Mirrors HttpConnection._getNegotiationResponse, which wraps the HttpError in a
+  // FailedToNegotiateWithServerError (not exported) whose message embeds the status.
+  function negotiateFailure(inner: unknown) {
+    const error = new Error("Failed to complete negotiation with the server: " + inner);
+    error.name = "FailedToNegotiateWithServerError";
+    return error;
+  }
+
+  it.each([
+    ["a negotiate 401", negotiateFailure(new HttpError("Unauthorized", 401))],
+    ["an HttpError with statusCode 401", new HttpError("Unauthorized", 401)],
+    ["an Error carrying statusCode 401", Object.assign(new Error("Refused"), { statusCode: 401 })],
+  ])("is true for %s", (_name, error) => {
+    expect(refresh.isUnauthorizedConnectionError(error)).toBe(true);
+  });
+
+  it.each([
+    ["a negotiate 500", negotiateFailure(new HttpError("Internal Server Error", 500))],
+    ["a negotiate 403", negotiateFailure(new HttpError("Forbidden", 403))],
+    ["an HttpError with statusCode 500", new HttpError("Internal Server Error", 500)],
+    ["a network failure", negotiateFailure(new TypeError("Failed to fetch"))],
+    ["a plain error", new Error("offline")],
+    ["a non-Error value", { statusCode: 401 }],
+    ["undefined", undefined],
+  ])("is false for %s", (_name, error) => {
+    expect(refresh.isUnauthorizedConnectionError(error)).toBe(false);
   });
 });
 

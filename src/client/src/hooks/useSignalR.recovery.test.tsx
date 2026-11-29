@@ -350,6 +350,70 @@ describe("recovery ownership and scheduling", () => {
 });
 
 
+describe("token the server refused on negotiate", () => {
+  // Mirrors the SDK: HttpConnection wraps the negotiate HttpError in a
+  // FailedToNegotiateWithServerError whose message embeds the status code.
+  function negotiateFailure(status: number, statusText: string) {
+    const error = new Error(`Failed to complete negotiation with the server: Error: ${statusText}: Status code '${status}'`);
+    error.name = "FailedToNegotiateWithServerError";
+    return error;
+  }
+
+  it("refreshes an unexpired token on the retry after a negotiate 401 and stops refreshing once connected", async () => {
+    vi.useFakeTimers();
+    const revoked = token(Math.floor(Date.now() / 1000) + 3600);
+    const replacement = token(Math.floor(Date.now() / 1000) + 7200);
+    setTokens(revoked, "alice-refresh");
+    server.use(http.post(`${apiBase}/api/auth/refresh`, () => {
+      refreshRequests++;
+      return HttpResponse.json({ accessToken: replacement, refreshToken: "alice-rotated" });
+    }));
+    const presented: string[] = [];
+    let refuse = true;
+    sdk.plans.push(async () => {
+      presented.push(getAccessToken()!);
+      if (refuse) { refuse = false; throw negotiateFailure(401, "Unauthorized"); }
+    });
+    const { result } = renderHook(() => useSignalR(true), { wrapper: Wrapper });
+    await flush();
+    const connection = sdk.connections[0];
+    expect(result.current.connectionState).toBe("disconnected");
+    expect(refreshRequests).toBe(0);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(connection.start).toHaveBeenCalledTimes(2);
+    expect(refreshRequests).toBe(1);
+    expect(presented).toEqual([revoked, replacement]);
+    expect(result.current.connectionState).toBe("connected");
+    expect(getRefreshToken()).toBe("alice-rotated");
+    // A successful connection forgets the refused token; the next start reuses the new one.
+    act(() => connection.disconnect());
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(connection.start).toHaveBeenCalledTimes(3);
+    expect(refreshRequests).toBe(1);
+    expect(presented).toEqual([revoked, replacement, replacement]);
+  });
+
+  it.each([
+    ["a negotiate 500", () => negotiateFailure(500, "Internal Server Error")],
+    ["a network failure", () => new Error("Failed to complete negotiation with the server: TypeError: Failed to fetch")],
+  ])("does not mark the token refused after %s", async (_name, failure) => {
+    vi.useFakeTimers();
+    const current = freshToken();
+    setTokens(current, "alice-refresh");
+    let fail = true;
+    sdk.plans.push(async () => { if (fail) { fail = false; throw failure(); } });
+    const { result } = renderHook(() => useSignalR(true), { wrapper: Wrapper });
+    await flush();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(sdk.connections[0].start).toHaveBeenCalledTimes(2);
+    expect(result.current.connectionState).toBe("connected");
+    expect(refreshRequests).toBe(0);
+    expect(getAccessToken()).toBe(current);
+    expect(getRefreshToken()).toBe("alice-refresh");
+  });
+});
+
+
 describe("one refresh owner for HTTP and realtime", () => {
   it("cancels only a disposed hub waiter while an HTTP401 still completes the shared refresh", async () => {
     const refreshGate = deferred();
