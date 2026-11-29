@@ -114,6 +114,23 @@ vi.mock("react-router", async (importOriginal) => {
   };
 });
 
+// Wrap useForm so a test can make the header form's own validation throw —
+// a failure outside saveReceipt's try/catch. Only the page calls useForm here;
+// the sections that build their own forms are mocked below.
+let lastHeaderForm: { trigger: (...args: never[]) => Promise<boolean> } | null =
+  null;
+vi.mock("react-hook-form", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-hook-form")>();
+  return {
+    ...actual,
+    useForm: ((...args: Parameters<typeof actual.useForm>) => {
+      const form = actual.useForm(...args);
+      lastHeaderForm = form;
+      return form;
+    }) as typeof actual.useForm,
+  };
+});
+
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
@@ -216,6 +233,9 @@ vi.mock("./AdjustmentsSection", () => ({
   ),
 }));
 
+// The page's submit handler, so a test can await a submit that rejects
+// instead of leaving the rejection unhandled behind a click.
+let capturedOnSubmit: (() => void) | undefined;
 vi.mock("./BalanceSidebar", () => ({
   BalanceSidebar: ({
     onSubmit,
@@ -233,19 +253,22 @@ vi.mock("./BalanceSidebar", () => ({
     isSubmitting: boolean;
     onSubmit: () => void;
     onCancel: () => void;
-  }) => (
-    <div data-testid="balance-sidebar">
-      <span>Balance details</span>
-      <span data-testid="sidebar-adjustment-total">{adjustmentTotal}</span>
-      <span data-testid="sidebar-subtotal">{subtotal}</span>
-      <span data-testid="sidebar-payment-total">{transactionTotal}</span>
-      <span data-testid="sidebar-tax">{taxAmount}</span>
-      <button onClick={onSubmit} disabled={isSubmitting}>
-        {isSubmitting ? "Submitting..." : "Submit Receipt"}
-      </button>
-      <button onClick={onCancel}>Cancel</button>
-    </div>
-  ),
+  }) => {
+    capturedOnSubmit = onSubmit;
+    return (
+      <div data-testid="balance-sidebar">
+        <span>Balance details</span>
+        <span data-testid="sidebar-adjustment-total">{adjustmentTotal}</span>
+        <span data-testid="sidebar-subtotal">{subtotal}</span>
+        <span data-testid="sidebar-payment-total">{transactionTotal}</span>
+        <span data-testid="sidebar-tax">{taxAmount}</span>
+        <button onClick={onSubmit} disabled={isSubmitting}>
+          {isSubmitting ? "Submitting..." : "Submit Receipt"}
+        </button>
+        <button onClick={onCancel}>Cancel</button>
+      </div>
+    );
+  },
 }));
 
 describe("NewReceiptPage", () => {
@@ -989,6 +1012,35 @@ describe("NewReceiptPage", () => {
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith("Failed to create receipt.");
       });
+      expect(
+        screen.getByRole("button", { name: "Submit Receipt" }),
+      ).toBeEnabled();
+
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.getByText("Discard receipt?")).toBeInTheDocument();
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it("returns to editing when validation itself throws, so the page is not stuck submitting", async () => {
+      const user = userEvent.setup();
+      renderWithProviders(<NewReceiptPage />);
+      await fillValidForm(user);
+
+      // A throw from form.trigger escapes saveReceipt's own try/catch, so only
+      // handleSubmit's finally can return the lifecycle to editing.
+      const trigger = vi
+        .spyOn(lastHeaderForm!, "trigger")
+        .mockRejectedValueOnce(new Error("validation blew up"));
+      await act(async () => {
+        await expect(
+          (capturedOnSubmit as () => Promise<void>)(),
+        ).rejects.toThrow("validation blew up");
+      });
+      expect(trigger).toHaveBeenCalledTimes(1);
+      trigger.mockRestore();
+
+      expect(mockCreateCompleteReceiptAsync).not.toHaveBeenCalled();
+      expect(screen.queryByText("Submitting...")).not.toBeInTheDocument();
       expect(
         screen.getByRole("button", { name: "Submit Receipt" }),
       ).toBeEnabled();

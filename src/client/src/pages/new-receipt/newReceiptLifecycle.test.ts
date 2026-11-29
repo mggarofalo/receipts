@@ -70,7 +70,7 @@ describe("useNewReceiptLifecycle", () => {
   it("starts in editing", () => {
     const { result } = renderHook(() => useNewReceiptLifecycle());
     expect(result.current.phase).toBe("editing");
-    expect(result.current.phaseRef.current).toBe("editing");
+    expect(result.current.getPhase()).toBe("editing");
   });
 
   it("refuses a second submitStarted sent in the same act()", () => {
@@ -88,19 +88,19 @@ describe("useNewReceiptLifecycle", () => {
     expect(result.current.phase).toBe("submitting");
   });
 
-  it("updates phaseRef synchronously and phase after render", () => {
+  it("updates getPhase() synchronously and phase after render", () => {
     const { result } = renderHook(() => useNewReceiptLifecycle());
 
     act(() => {
       result.current.send("submitStarted");
-      expect(result.current.phaseRef.current).toBe("submitting");
+      expect(result.current.getPhase()).toBe("submitting");
     });
     act(() => {
       result.current.send("submitSucceeded");
     });
 
     expect(result.current.phase).toBe("saved");
-    expect(result.current.phaseRef.current).toBe("saved");
+    expect(result.current.getPhase()).toBe("saved");
   });
 
   it("leaves the phase unchanged when an event is refused", () => {

@@ -103,7 +103,7 @@ export function NewReceiptPage() {
   const [occasionId, setOccasionId] = useState<string | null>(null);
   const { envelopes } = useEnvelopes();
   const { occasions } = useOccasions();
-  const { phase, phaseRef, send } = useNewReceiptLifecycle();
+  const { phase, getPhase, send } = useNewReceiptLifecycle();
   const [submitErrorSummary, setSubmitErrorSummary] = useState<string | null>(
     null,
   );
@@ -161,9 +161,9 @@ export function NewReceiptPage() {
         nextLocation: { pathname: string };
       }) =>
         hasData &&
-        !isLeaving(phaseRef.current) &&
+        !isLeaving(getPhase()) &&
         currentLocation.pathname !== nextLocation.pathname,
-      [hasData, phaseRef],
+      [hasData, getPhase],
     ),
   );
 
@@ -325,9 +325,15 @@ export function NewReceiptPage() {
     // Claim the submit before any await so a second click in the same frame
     // is refused rather than starting a second save.
     if (!send("submitStarted")) return;
-    const receiptId = await saveReceipt();
+    let receiptId: string | null = null;
+    try {
+      receiptId = await saveReceipt();
+    } finally {
+      // An unexpected throw (e.g. from validation) must not strand the page
+      // in "submitting" with Cancel disabled and navigation held.
+      if (receiptId === null) send("submitFailed");
+    }
     if (receiptId === null) {
-      send("submitFailed");
       return;
     }
     // Leave the submitting phase BEFORE navigating so the unsaved-work

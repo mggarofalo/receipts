@@ -66,7 +66,7 @@ export function isLeaving(phase: NewReceiptPhase): boolean {
 /**
  * Holds the lifecycle phase. `send` applies an event synchronously and
  * reports whether it was accepted, so two clicks in one frame cannot both
- * start a submit. `phaseRef` is for callbacks that run outside render (the
+ * start a submit. `getPhase` is for callbacks that run outside render (the
  * router's blocker predicate); render reads `phase`.
  */
 export function useNewReceiptLifecycle() {
@@ -81,5 +81,7 @@ export function useNewReceiptLifecycle() {
     return true;
   }, []);
 
-  return { phase, phaseRef, send };
+  const getPhase = useCallback(() => phaseRef.current, []);
+
+  return { phase, getPhase, send };
 }
