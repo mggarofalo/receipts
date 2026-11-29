@@ -305,14 +305,21 @@ public class NormalizedDescriptionService(
 
 		// A merge changes the identity approved by an immutable historical snapshot.
 		// Keep the explicitly redirected reusable mapping, but require a fresh preview
-		// before assigning purchases that were not yet processed.
+		// before assigning purchases that were not yet processed. An undo in flight stops
+		// too (RECEIPTS-1163): every non-terminal state, the same list a cancel and a backup
+		// restore fence. No expected-revision compare is needed: LockTargetsAsync took the
+		// normalization write gate above, which every catalog writer holds, so these rows
+		// cannot change between this read and the commit.
 		foreach (var operation in await context.NormalizationCatalogOperations.Where(operation => operation.TargetId == discardId
-			&& (operation.State == "preview" || operation.State == "applying" || operation.State == "paused")).ToListAsync(cancellationToken))
+			&& NormalizationCatalogPolicy.CancellableStates.Contains(operation.State)).ToListAsync(cancellationToken))
 		{
+			bool undoing = operation.State is "undoing" or "undo_paused";
 			operation.State = "cancelled";
 			operation.Revision = Guid.NewGuid();
 			operation.ErrorCode = "target_changed";
-			operation.ErrorDetail = "The approved target was merged. The reusable mapping follows the merge. To process remaining purchases, revoke that mapping, then review and approve a fresh preview.";
+			operation.ErrorDetail = undoing
+				? "The target was merged while this undo was running. Purchases the undo had not reached now belong to the surviving identity; review them there."
+				: "The approved target was merged. The reusable mapping follows the merge. To process remaining purchases, revoke that mapping, then review and approve a fresh preview.";
 		}
 
 		int liveCount = items.Count(item => item.DeletedAt is null);
