@@ -13,13 +13,27 @@ public sealed class RoleManagementService(
 	ApplicationDbContext context,
 	UserManager<ApplicationUser> userManager) : IRoleManagementService
 {
-	public async Task<RoleChangeResult> ChangeAsync(
+	public Task<RoleChangeResult> ChangeAsync(
 		string userId,
 		string actorId,
 		RoleChangeMode mode,
 		IReadOnlyCollection<string> roles,
 		UserProfileUpdate? profile = null,
-		CancellationToken cancellationToken = default)
+		CancellationToken cancellationToken = default) =>
+		ApplyAsync(userId, actorId, mode, roles, profile, profile?.IsDisabled, cancellationToken);
+
+	public Task<RoleChangeResult> DeactivateAsync(string userId, string actorId, CancellationToken cancellationToken = default) =>
+		ApplyAsync(userId, actorId, RoleChangeMode.Add, [], profile: null, disable: true, cancellationToken);
+
+	/// <param name="disable">true disables, false re-enables, null leaves the account state alone.</param>
+	private async Task<RoleChangeResult> ApplyAsync(
+		string userId,
+		string actorId,
+		RoleChangeMode mode,
+		IReadOnlyCollection<string> roles,
+		UserProfileUpdate? profile,
+		bool? disable,
+		CancellationToken cancellationToken)
 	{
 		if (string.IsNullOrWhiteSpace(actorId))
 		{
@@ -75,9 +89,14 @@ public sealed class RoleManagementService(
 				_ => new(roles, StringComparer.Ordinal),
 			};
 			bool removesAdmin = currentRoles.Contains(AppRoles.Admin) && !desiredRoles.Contains(AppRoles.Admin);
+			bool wasDisabled = user.IsDisabled;
+			bool disablesAccount = disable == true && !wasDisabled;
+			bool enablesAccount = disable == false && wasDisabled;
+			// Only a current, enabled Admin can lower the count of enabled Admins.
+			bool disablesAdmin = disablesAccount && currentRoles.Contains(AppRoles.Admin) && desiredRoles.Contains(AppRoles.Admin);
 			if (userId == actorId)
 			{
-				if (profile?.IsDisabled == true)
+				if (disable == true)
 				{
 					return RoleChangeResult.Invalid("Cannot disable your own account.");
 				}
@@ -88,9 +107,12 @@ public sealed class RoleManagementService(
 				}
 			}
 
-			if (removesAdmin && await context.UserRoles.CountAsync(r => r.RoleId == adminRole.Id, cancellationToken) <= 1)
+			// A disabled Admin cannot act, so only enabled Admins keep the system administrable.
+			if ((removesAdmin && !wasDisabled || disablesAdmin) && await CountEnabledAdminsAsync(adminRole.Id, cancellationToken) <= 1)
 			{
-				return RoleChangeResult.Invalid("Cannot remove the last Admin role.");
+				return RoleChangeResult.Invalid(removesAdmin
+					? "Cannot remove the last Admin role."
+					: "Cannot disable the last enabled Admin.");
 			}
 
 			if (profile is not null)
@@ -101,7 +123,32 @@ public sealed class RoleManagementService(
 				user.LastName = profile.LastName;
 				// Preserve failed-login lockout support when re-enabling an account.
 				user.LockoutEnabled = true;
-				user.LockoutEnd = profile.IsDisabled ? DateTimeOffset.MaxValue : null;
+			}
+
+			// Both edges of the disabled state end every credential the account held. Ending them
+			// again on re-enable also covers accounts disabled before disabling cleared sessions.
+			// Saving an already-disabled account is no edge: its credentials already ended.
+			bool endsCredentials = disablesAccount || enablesAccount;
+			if (disable == true)
+			{
+				user.LockoutEnabled = true;
+				user.LockoutEnd = ApplicationUser.DisabledLockoutEnd;
+			}
+			else if (enablesAccount)
+			{
+				// Clear only the administrator's lockout. A temporary failed-login lockout on an
+				// enabled account is not part of this transition and must keep running.
+				user.LockoutEnd = null;
+			}
+
+			if (endsCredentials)
+			{
+				user.RefreshToken = null;
+				user.RefreshTokenExpiresAt = null;
+			}
+
+			if (profile is not null || disable is not null)
+			{
 				IdentityResult update = await userManager.UpdateAsync(user);
 				if (!update.Succeeded)
 				{
@@ -127,8 +174,9 @@ public sealed class RoleManagementService(
 					return FromIdentity(addition);
 				}
 			}
-			if (removed.Length > 0 || added.Length > 0 || profile?.IsDisabled == true)
+			if (removed.Length > 0 || added.Length > 0 || endsCredentials)
 			{
+				// Old JWTs carry the old roles, or predate a disable or re-enable: fail them per request.
 				IdentityResult stamp = await userManager.UpdateSecurityStampAsync(user);
 				if (!stamp.Succeeded)
 				{
@@ -136,9 +184,20 @@ public sealed class RoleManagementService(
 				}
 			}
 
+			if (endsCredentials)
+			{
+				// Revoke inside the transaction so re-enabling can never reactivate these keys,
+				// and a failed disable leaves them untouched.
+				await context.ApiKeys
+					.Where(key => key.UserId == userId && !key.IsRevoked)
+					.ExecuteUpdateAsync(setters => setters.SetProperty(key => key.IsRevoked, true), cancellationToken);
+			}
+
 			await transaction.CommitAsync(cancellationToken);
 			committed = true;
-			return RoleChangeResult.Success;
+			return disablesAccount ? RoleChangeResult.SuccessDisabledAccount
+				: enablesAccount ? RoleChangeResult.SuccessEnabledAccount
+				: RoleChangeResult.Success;
 		}
 		catch (DbUpdateConcurrencyException)
 		{
@@ -165,6 +224,12 @@ public sealed class RoleManagementService(
 			}
 		}
 	}
+
+	private Task<int> CountEnabledAdminsAsync(string adminRoleId, CancellationToken cancellationToken) =>
+		context.UserRoles
+			.Where(membership => membership.RoleId == adminRoleId)
+			.Join(context.Users, membership => membership.UserId, user => user.Id, (_, user) => user)
+			.CountAsync(user => !(user.LockoutEnabled && user.LockoutEnd == ApplicationUser.DisabledLockoutEnd), cancellationToken);
 
 	private static RoleChangeResult FromIdentity(IdentityResult result)
 	{
