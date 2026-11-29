@@ -43,7 +43,7 @@ public class RefreshSessionRevocationTests(PostgresFixture fixture) : IClassFixt
 		(await store.UpdateAsync(latest)).Succeeded.Should().BeTrue();
 
 		await using ApplicationDbContext logout = fixture.CreateDbContext();
-		await new UserService(logout, TimeProvider.System).RevokeRefreshSessionAsync(user.Id, oldFamily);
+		await new UserService(logout).RevokeRefreshSessionAsync(user.Id, oldFamily);
 
 		ApplicationUser saved = await logout.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id);
 		saved.RefreshToken.Should().Be("new-login-token");
@@ -65,7 +65,7 @@ public class RefreshSessionRevocationTests(PostgresFixture fixture) : IClassFixt
 		(await store.UpdateAsync(rotating)).Succeeded.Should().BeTrue();
 
 		await using ApplicationDbContext logout = fixture.CreateDbContext();
-		await new UserService(logout, TimeProvider.System).RevokeRefreshSessionAsync(user.Id, family);
+		await new UserService(logout).RevokeRefreshSessionAsync(user.Id, family);
 
 		ApplicationUser saved = await logout.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id);
 		saved.RefreshToken.Should().BeNull();
@@ -85,7 +85,7 @@ public class RefreshSessionRevocationTests(PostgresFixture fixture) : IClassFixt
 		ApplicationUser stale = await refresh.Users.SingleAsync(u => u.Id == user.Id);
 		using UserStore<ApplicationUser> store = new(refresh);
 		await using ApplicationDbContext logout = fixture.CreateDbContext();
-		await new UserService(logout, TimeProvider.System).RevokeRefreshSessionAsync(user.Id, family);
+		await new UserService(logout).RevokeRefreshSessionAsync(user.Id, family);
 
 		stale.RefreshToken = "attempted-resurrection";
 		IdentityResult result = await store.UpdateAsync(stale);
@@ -101,7 +101,7 @@ public class RefreshSessionRevocationTests(PostgresFixture fixture) : IClassFixt
 		ApplicationUser user = await CreateUserAsync(Guid.NewGuid());
 		await using ApplicationDbContext context = fixture.CreateDbContext();
 
-		await new UserService(context, TimeProvider.System).RevokeRefreshSessionAsync(user.Id, null);
+		await new UserService(context).RevokeRefreshSessionAsync(user.Id, null);
 
 		ApplicationUser saved = await context.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id);
 		saved.RefreshToken.Should().Be(user.RefreshToken);
@@ -116,8 +116,8 @@ public class RefreshSessionRevocationTests(PostgresFixture fixture) : IClassFixt
 		ApplicationUser other = await CreateUserAsync(family);
 		await using ApplicationDbContext context = fixture.CreateDbContext();
 
-		await new UserService(context, TimeProvider.System).RevokeRefreshSessionAsync(legacy.Id, family);
-		await new UserService(context, TimeProvider.System).RevokeRefreshSessionAsync("missing-user", family);
+		await new UserService(context).RevokeRefreshSessionAsync(legacy.Id, family);
+		await new UserService(context).RevokeRefreshSessionAsync("missing-user", family);
 
 		(await context.Users.AsNoTracking().SingleAsync(u => u.Id == legacy.Id)).RefreshToken.Should().Be(legacy.RefreshToken);
 		(await context.Users.AsNoTracking().SingleAsync(u => u.Id == other.Id)).RefreshToken.Should().Be(other.RefreshToken);
@@ -129,7 +129,7 @@ public class RefreshSessionRevocationTests(PostgresFixture fixture) : IClassFixt
 		Guid family = Guid.NewGuid();
 		ApplicationUser user = await CreateUserAsync(family);
 		await using ApplicationDbContext context = fixture.CreateDbContext();
-		UserService service = new(context, TimeProvider.System);
+		UserService service = new(context);
 		await service.RevokeRefreshSessionAsync(user.Id, family);
 		string? stamp = await context.Users.Where(u => u.Id == user.Id).Select(u => u.ConcurrencyStamp).SingleAsync();
 

@@ -7336,8 +7336,18 @@ paths:
           description: No Content
         "400":
           description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
         "404":
           description: Not Found
+        "409":
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
 
   /api/users/{userId}/reset-password:
     post:
@@ -15254,6 +15264,7 @@ components:
             type: string
         isDisabled:
           type: boolean
+          description: Disabled by an administrator. A temporary failed-login lockout does not count.
         createdAt:
           type: string
           format: date-time

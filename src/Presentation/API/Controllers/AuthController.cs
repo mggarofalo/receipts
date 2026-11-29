@@ -132,6 +132,13 @@ public class AuthController(
 			return TypedResults.Unauthorized();
 		}
 
+		// A locked-out account (disabled, or in a failed-login lockout) may not renew its session,
+		// the same rule login applies. Keep the stored token: a temporary lockout expires on its own.
+		if (await userManager.IsLockedOutAsync(user))
+		{
+			return TypedResults.Unauthorized();
+		}
+
 		IList<string> roles = await userManager.GetRolesAsync(user);
 		string securityStamp = await EnsureSecurityStampAsync(user);
 		string accessToken = tokenService.GenerateAccessToken(user.Id, user.Email!, roles, user.MustResetPassword, securityStamp, user.RefreshSessionId);

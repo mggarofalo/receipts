@@ -6922,6 +6922,7 @@ export interface components {
             firstName?: string | null;
             lastName?: string | null;
             roles: string[];
+            /** @description Disabled by an administrator. A temporary failed-login lockout does not count. */
             isDisabled: boolean;
             /** Format: date-time */
             createdAt: string;
@@ -15673,7 +15674,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
             /** @description Not Found */
             404: {
@@ -15681,6 +15684,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
         };
     };

@@ -317,6 +317,7 @@ public class AuthControllerTests
 		user.RefreshSessionId = family;
 		_userServiceMock.Setup(s => s.FindUserIdByRefreshTokenAsync("valid-refresh-token", It.IsAny<CancellationToken>())).ReturnsAsync(user.Id);
 		_userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+		_userManagerMock.Setup(m => m.IsLockedOutAsync(user)).ReturnsAsync(false);
 		_userManagerMock.Setup(m => m.GetRolesAsync(user)).ReturnsAsync(new List<string> { "User" });
 		_userManagerMock.Setup(m => m.UpdateAsync(user)).ReturnsAsync(IdentityResult.Success);
 		_tokenServiceMock.Setup(t => t.GenerateAccessToken(user.Id, user.Email!, It.IsAny<IList<string>>(), false, It.IsAny<string>(), It.IsAny<Guid?>())).Returns("new-access-token");
@@ -352,6 +353,26 @@ public class AuthControllerTests
 
 		// Assert — the caller must NOT receive a token that was never persisted.
 		Assert.IsType<UnauthorizedHttpResult>(result.Result);
+	}
+
+	[Fact]
+	public async Task RefreshToken_LockedOutUser_ReturnsUnauthorized_AndKeepsStoredToken()
+	{
+		// Arrange — a valid, unexpired refresh token for an account that is disabled or locked out.
+		ApplicationUser user = CreateTestUser();
+		_userServiceMock.Setup(s => s.FindUserIdByRefreshTokenAsync("valid-refresh-token", It.IsAny<CancellationToken>())).ReturnsAsync(user.Id);
+		_userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+		_userManagerMock.Setup(m => m.IsLockedOutAsync(user)).ReturnsAsync(true);
+
+		// Act
+		Results<Ok<TokenResponse>, UnauthorizedHttpResult> result = await _controller.RefreshToken(new RefreshTokenRequest { RefreshToken = "valid-refresh-token" }, CancellationToken.None);
+
+		// Assert — no session renewal, and a temporary lockout must not destroy the session either.
+		Assert.IsType<UnauthorizedHttpResult>(result.Result);
+		user.RefreshToken.Should().Be("hashed:valid-refresh-token");
+		_userManagerMock.Verify(m => m.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never);
+		_tokenServiceMock.Verify(t => t.GenerateAccessToken(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IList<string>>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<Guid?>()), Times.Never);
+		_tokenServiceMock.Verify(t => t.GenerateRefreshToken(), Times.Never);
 	}
 
 	// ── ChangePassword ───────────────────────────────────────

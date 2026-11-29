@@ -1,9 +1,11 @@
 using System.Security.Claims;
+using API.Authentication;
 using API.Controllers;
 using API.Generated.Dtos;
 using API.Http;
 using Application.Interfaces.Services;
 using Application.Models;
+using Common;
 using FluentAssertions;
 using Infrastructure.Entities;
 using Microsoft.AspNetCore.Http;
@@ -229,7 +231,7 @@ public class UsersControllerTests
 	[InlineData(RoleChangeStatus.NotFound, 404)]
 	[InlineData(RoleChangeStatus.Invalid, 400)]
 	[InlineData(RoleChangeStatus.Conflict, 409)]
-	public async Task UpdateUser_MapsResult_AndRevokesKeysOnlyAfterSuccessfulDisable(RoleChangeStatus status, int expectedStatus)
+	public async Task UpdateUser_MapsResult_AndLeavesKeyRevocationToRoleManagement(RoleChangeStatus status, int expectedStatus)
 	{
 		_roleManagementServiceMock.Setup(s => s.ChangeAsync(It.IsAny<string>(), It.IsAny<string>(), RoleChangeMode.Replace,
 			It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<UserProfileUpdate>(), It.IsAny<CancellationToken>()))
@@ -247,73 +249,98 @@ public class UsersControllerTests
 		{
 			((IValueHttpResult<ProblemDetails>)result.Result).Value!.Detail.Should().Contain("Role update rejected");
 		}
-		_apiKeyServiceMock.Verify(s => s.RevokeAllForUserAsync("user-123", It.IsAny<CancellationToken>()),
-			status == RoleChangeStatus.Success ? Times.Once() : Times.Never());
+		// The disable transaction revokes keys itself; a second revocation here would run outside it.
+		_apiKeyServiceMock.Verify(s => s.RevokeAllForUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 
 	// ── DeactivateUser ──────────────────────────────────────
 
+	// Disable side effects and policy are exercised with PostgreSQL in RoleManagementTests.
 	[Fact]
-	public async Task DeactivateUser_ReturnsNoContent_WhenSuccessful()
+	public async Task DeactivateUser_ForwardsActorAndCancellation_ToDeactivate()
 	{
 		SetupUserClaims("admin-1");
-		ApplicationUser user = CreateTestUser("user-123");
-		_userManagerMock.Setup(m => m.FindByIdAsync("user-123")).ReturnsAsync(user);
-		_userManagerMock.Setup(m => m.UpdateAsync(user)).ReturnsAsync(IdentityResult.Success);
+		using CancellationTokenSource cancellation = new();
+		_controller.HttpContext.RequestAborted = cancellation.Token;
+		_roleManagementServiceMock.Setup(s => s.DeactivateAsync("user-123", "admin-1", cancellation.Token))
+			.ReturnsAsync(RoleChangeResult.Success);
 
-		Results<NoContent, BadRequestProblem, NotFound> result = await _controller.DeactivateUser("user-123");
+		var result = await _controller.DeactivateUser("user-123");
 
 		Assert.IsType<NoContent>(result.Result);
+		_roleManagementServiceMock.VerifyAll();
+		_userManagerMock.Verify(m => m.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never);
+		_userManagerMock.Verify(m => m.UpdateSecurityStampAsync(It.IsAny<ApplicationUser>()), Times.Never);
+		_apiKeyServiceMock.Verify(s => s.RevokeAllForUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Theory]
+	[InlineData(RoleChangeStatus.Success, 204)]
+	[InlineData(RoleChangeStatus.NotFound, 404)]
+	[InlineData(RoleChangeStatus.Invalid, 400)]
+	[InlineData(RoleChangeStatus.Conflict, 409)]
+	public async Task DeactivateUser_MapsResult(RoleChangeStatus status, int expectedStatus)
+	{
+		_roleManagementServiceMock.Setup(s => s.DeactivateAsync("user-123", "admin-1", It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new RoleChangeResult(status, ["Deactivation rejected"]));
+
+		var result = await _controller.DeactivateUser("user-123");
+
+		((IStatusCodeHttpResult)result.Result).StatusCode.Should().Be(expectedStatus);
+		if (status is RoleChangeStatus.Invalid or RoleChangeStatus.Conflict)
+		{
+			((IValueHttpResult<ProblemDetails>)result.Result).Value!.Detail.Should().Contain("Deactivation rejected");
+		}
 	}
 
 	[Fact]
-	public async Task DeactivateUser_RevokesAllApiKeys_WhenSuccessful()
+	public async Task DeactivateUser_LogsAccountDisabled_OnlyAfterSuccess()
 	{
-		SetupUserClaims("admin-1");
-		ApplicationUser user = CreateTestUser("user-123");
+		ApplicationUser user = CreateTestUser("user-123", "target@example.com");
 		_userManagerMock.Setup(m => m.FindByIdAsync("user-123")).ReturnsAsync(user);
-		_userManagerMock.Setup(m => m.UpdateAsync(user)).ReturnsAsync(IdentityResult.Success);
+		_roleManagementServiceMock.Setup(s => s.DeactivateAsync("user-123", "admin-1", It.IsAny<CancellationToken>()))
+			.ReturnsAsync(RoleChangeResult.Success);
+		_roleManagementServiceMock.Setup(s => s.DeactivateAsync("user-456", "admin-1", It.IsAny<CancellationToken>()))
+			.ReturnsAsync(RoleChangeResult.Invalid("Cannot disable the last enabled Admin."));
 
 		await _controller.DeactivateUser("user-123");
+		await _controller.DeactivateUser("user-456");
 
-		_apiKeyServiceMock.Verify(s => s.RevokeAllForUserAsync("user-123", It.IsAny<CancellationToken>()), Times.Once);
+		_authAuditServiceMock.Verify(s => s.LogAsync(
+			It.Is<Application.Interfaces.Services.AuthAuditEntryDto>(e => e.EventType == nameof(AuthEventType.AccountDisabled) && e.UserId == "user-123" && e.Username == "target@example.com"),
+			It.IsAny<CancellationToken>()), Times.Once);
+		_authAuditServiceMock.Verify(s => s.LogAsync(
+			It.Is<Application.Interfaces.Services.AuthAuditEntryDto>(e => e.UserId == "user-456"),
+			It.IsAny<CancellationToken>()), Times.Never);
 	}
 
 	[Fact]
-	public async Task DeactivateUser_RotatesSecurityStamp_WhenSuccessful()
+	public async Task DeactivateUser_ReturnsBadRequest_WithoutCallingService_WhenActorMissing()
 	{
-		SetupUserClaims("admin-1");
-		ApplicationUser user = CreateTestUser("user-123");
-		_userManagerMock.Setup(m => m.FindByIdAsync("user-123")).ReturnsAsync(user);
-		_userManagerMock.Setup(m => m.UpdateAsync(user)).ReturnsAsync(IdentityResult.Success);
-		_userManagerMock.Setup(m => m.UpdateSecurityStampAsync(user)).ReturnsAsync(IdentityResult.Success);
+		_controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity());
 
-		await _controller.DeactivateUser("user-123");
-
-		// Clearing the refresh token only stops renewal; rotating the stamp kills the live access token too.
-		_userManagerMock.Verify(m => m.UpdateSecurityStampAsync(user), Times.Once);
-	}
-
-	[Fact]
-	public async Task DeactivateUser_ReturnsBadRequest_WhenSelfDeactivate()
-	{
-		SetupUserClaims("user-123");
-
-		Results<NoContent, BadRequestProblem, NotFound> result = await _controller.DeactivateUser("user-123");
+		var result = await _controller.DeactivateUser("user-123");
 
 		BadRequestProblem badRequest = Assert.IsType<BadRequestProblem>(result.Result);
-		badRequest.Value!.Detail.Should().Contain("Cannot deactivate your own account");
+		badRequest.Value!.Detail.Should().Be(RoleChangeActor.InvalidCredentials);
+		_roleManagementServiceMock.Verify(s => s.DeactivateAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 
 	[Fact]
-	public async Task DeactivateUser_ReturnsNotFound_WhenUserDoesNotExist()
+	public async Task DeactivateUser_ReturnsBadRequest_WithoutCallingService_WhenActorAmbiguous()
 	{
-		SetupUserClaims("admin-1");
-		_userManagerMock.Setup(m => m.FindByIdAsync("missing")).ReturnsAsync((ApplicationUser?)null);
+		// A JWT and an API key for different subjects: neither may be used as the actor.
+		_controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(
+		[
+			new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "admin-1"), new Claim(ClaimTypes.Role, "Admin")], "Jwt"),
+			new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "user-123")], "ApiKey"),
+		]);
 
-		Results<NoContent, BadRequestProblem, NotFound> result = await _controller.DeactivateUser("missing");
+		var result = await _controller.DeactivateUser("user-123");
 
-		Assert.IsType<NotFound>(result.Result);
+		BadRequestProblem badRequest = Assert.IsType<BadRequestProblem>(result.Result);
+		badRequest.Value!.Detail.Should().Be(RoleChangeActor.InvalidCredentials);
+		_roleManagementServiceMock.Verify(s => s.DeactivateAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 
 	// ── AdminResetPassword ──────────────────────────────────

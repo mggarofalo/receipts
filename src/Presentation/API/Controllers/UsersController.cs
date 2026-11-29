@@ -71,7 +71,7 @@ public class UsersController(
 			FirstName = user.FirstName,
 			LastName = user.LastName,
 			Roles = [.. roles],
-			IsDisabled = user.LockoutEnabled && user.LockoutEnd > timeProvider.GetUtcNow(),
+			IsDisabled = user.IsDisabled,
 			CreatedAt = user.CreatedAt,
 			LastLoginAt = user.LastLoginAt,
 		});
@@ -135,46 +135,29 @@ public class UsersController(
 			HttpContext.RequestAborted);
 		if (result.Status == RoleChangeStatus.Success && request.IsDisabled)
 		{
-			// The committed lockout already denies API-key authentication. Also
-			// revoke the keys so re-enabling cannot reactivate those credentials.
-			await apiKeyService.RevokeAllForUserAsync(userId);
+			await LogAuthEventAsync(nameof(AuthEventType.AccountDisabled), userId, request.Email);
 		}
 		return RoleChangeResponse.From(result);
 	}
 
 	[HttpDelete("{userId}")]
 	[EndpointSummary("Deactivate a user (admin only)")]
-	public async Task<Results<NoContent, BadRequestProblem, NotFound>> DeactivateUser(string userId)
+	public async Task<Results<NoContent, NotFound, BadRequestProblem, ConflictProblem>> DeactivateUser(string userId)
 	{
-		string? currentUserId = User.FindUserId();
-		if (userId == currentUserId)
+		string? actorId = RoleChangeActor.GetSubject(User);
+		if (actorId is null)
 		{
-			return ApiProblem.BadRequest("Cannot deactivate your own account.");
+			return ApiProblem.BadRequest(RoleChangeActor.InvalidCredentials);
 		}
 
-		ApplicationUser? user = await userManager.FindByIdAsync(userId);
-		if (user is null)
+		// Same transition, and so the same side effects, as disabling through UpdateUser.
+		RoleChangeResult result = await roleManagementService.DeactivateAsync(userId, actorId, HttpContext.RequestAborted);
+		if (result.Status == RoleChangeStatus.Success)
 		{
-			return TypedResults.NotFound();
+			ApplicationUser? user = await userManager.FindByIdAsync(userId);
+			await LogAuthEventAsync(nameof(AuthEventType.AccountDisabled), userId, user?.Email);
 		}
-
-		user.LockoutEnabled = true;
-		user.LockoutEnd = DateTimeOffset.MaxValue;
-		user.RefreshToken = null;
-		user.RefreshTokenExpiresAt = null;
-		await userManager.UpdateAsync(user);
-
-		// Rotate the security stamp so any JWT access token issued before deactivation fails per-request
-		// revalidation immediately. Clearing the refresh token alone only stops renewal; without this the
-		// existing access token would keep working until it expires (RECEIPTS-800).
-		await userManager.UpdateSecurityStampAsync(user);
-
-		// Revoke API keys so a deactivated user cannot keep authenticating via a stale key.
-		await apiKeyService.RevokeAllForUserAsync(user.Id);
-
-		await LogAuthEventAsync(nameof(AuthEventType.AccountDisabled), user.Id, user.Email);
-
-		return TypedResults.NoContent();
+		return RoleChangeResponse.From(result);
 	}
 
 	[HttpPost("{userId}/reset-password")]
