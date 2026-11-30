@@ -33,10 +33,10 @@ public sealed partial class CategoryAssistanceAutoWriterTests
 		await using (var db = fixture.CreateDbContext())
 		{
 			var attempt = await db.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == work.AttemptId);
-			attempt.State.Should().Be("queued");
+			attempt.State.Should().Be(CategoryAssistanceAttemptState.Queued);
 			attempt.SettingsRevision.Should().Be(saved.Revision);
 			(await db.CategoryAssistanceObservations.AsNoTracking().SingleAsync(x => x.ReceiptItemId == later)).AttemptId.Should().Be(work.AttemptId);
-			(await db.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == seed.Attempt)).State.Should().Be("applied");
+			(await db.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == seed.Attempt)).State.Should().Be(CategoryAssistanceAttemptState.Applied);
 		}
 
 		var claim = await dispatch.TryStartDispatchAsync(work, Ready, DateTimeOffset.UtcNow, default);
@@ -53,12 +53,12 @@ public sealed partial class CategoryAssistanceAutoWriterTests
 			current.Should().Match<PurchaseClassificationEntity>(x => x.Source == "jev" && x.CategoryId == seed.Root);
 			JsonSerializer.Deserialize<JevAutoWriteEvidence>(current.Reason)!.AttemptId.Should().Be(work.AttemptId);
 			current.Reason.Should().Contain("\"Level\":\"Root\"", "the level is persisted by name");
-			asked.State.Should().Be("applied");
+			asked.State.Should().Be(CategoryAssistanceAttemptState.Applied);
 		}
 		else
 		{
 			current.Source.Should().Be("legacy_import");
-			asked.State.Should().Be("suggested");
+			asked.State.Should().Be(CategoryAssistanceAttemptState.Suggested);
 			(await new CategoryAssistanceReadStore(new Factory(fixture), TimeProvider.System).GetSuggestionAsync(work.AttemptId, default))
 				.Should().NotBeNull();
 		}
@@ -88,19 +88,19 @@ public sealed partial class CategoryAssistanceAutoWriterTests
 		var seed = await SeedAsync(root: 0.95, leaf: 0.95);
 		DateTimeOffset now = DateTimeOffset.UtcNow;
 		var retired = new List<Guid> { seed.Attempt };
-		retired.Add(await CloneAttemptAsync(seed, "queued", x =>
+		retired.Add(await CloneAttemptAsync(seed, CategoryAssistanceAttemptState.Queued, x =>
 		{
 			x.ClaimToken = Guid.NewGuid(); x.LeaseExpiresAt = now.AddMinutes(1); x.NextEligibleAt = now.AddHours(1); x.CompletedAt = null;
 		}));
-		retired.Add(await CloneAttemptAsync(seed, "abstained"));
+		retired.Add(await CloneAttemptAsync(seed, CategoryAssistanceAttemptState.Abstained));
 		var kept = new List<Guid>
 		{
-			await CloneAttemptAsync(seed, "dispatching", x =>
+			await CloneAttemptAsync(seed, CategoryAssistanceAttemptState.Dispatching, x =>
 			{
 				x.ClaimToken = x.DispatchToken = Guid.NewGuid(); x.LeaseExpiresAt = now.AddMinutes(2); x.CompletedAt = null;
 			})
 		};
-		foreach (string state in new[] { "applied", "accepted", "dismissed", "failed", "indeterminate", "stale" })
+		foreach (CategoryAssistanceAttemptState state in new[] { CategoryAssistanceAttemptState.Applied, CategoryAssistanceAttemptState.Accepted, CategoryAssistanceAttemptState.Dismissed, CategoryAssistanceAttemptState.Failed, CategoryAssistanceAttemptState.Indeterminate, CategoryAssistanceAttemptState.Stale })
 		{
 			kept.Add(await CloneAttemptAsync(seed, state));
 		}
@@ -115,7 +115,7 @@ public sealed partial class CategoryAssistanceAutoWriterTests
 		await using var verify = fixture.CreateDbContext();
 		foreach (var row in await verify.CategoryAssistanceAttempts.AsNoTracking().Where(x => retired.Contains(x.Id)).ToListAsync())
 		{
-			row.State.Should().Be("stale");
+			row.State.Should().Be(CategoryAssistanceAttemptState.Stale);
 			row.ClaimToken.Should().BeNull();
 			row.LeaseExpiresAt.Should().BeNull();
 			row.NextEligibleAt.Should().BeNull();
@@ -135,7 +135,7 @@ public sealed partial class CategoryAssistanceAutoWriterTests
 			initial with { Enabled = true, Provider = "jev", Model = CategorySuggestionPolicy.Model });
 		enabled.Revision.Should().NotBe(initial.Revision, "enabling is a decision change");
 		var seed = await SeedAsync(root: 0.95, leaf: 0.95);
-		var undecided = new List<Guid> { seed.Attempt, await CloneAttemptAsync(seed, "queued"), await CloneAttemptAsync(seed, "abstained") };
+		var undecided = new List<Guid> { seed.Attempt, await CloneAttemptAsync(seed, CategoryAssistanceAttemptState.Queued), await CloneAttemptAsync(seed, CategoryAssistanceAttemptState.Abstained) };
 		List<CategoryAssistanceAttemptEntity> before;
 		await using (var db = fixture.CreateDbContext())
 		{
@@ -165,7 +165,7 @@ public sealed partial class CategoryAssistanceAutoWriterTests
 	public async Task AProviderOrModelOnlySaveRotatesTheRevisionAndRetiresUndecidedAttempts(string field)
 	{
 		var seed = await SeedAsync(root: 0.95, leaf: 0.95);
-		Guid queued = await CloneAttemptAsync(seed, "queued");
+		Guid queued = await CloneAttemptAsync(seed, CategoryAssistanceAttemptState.Queued);
 		// While enabled only the pinned jev selection is accepted, so a provider or model alone can change only
 		// while consent is off. Turn it off directly, keeping the revision the attempts were made under.
 		await using (var db = fixture.CreateDbContext())
@@ -183,7 +183,7 @@ public sealed partial class CategoryAssistanceAutoWriterTests
 		(await store.GetAsync()).Should().Be(saved);
 		await using var verify = fixture.CreateDbContext();
 		(await verify.CategoryAssistanceAttempts.AsNoTracking().Where(x => x.Id == seed.Attempt || x.Id == queued)
-			.Select(x => x.State).ToListAsync()).Should().Equal("stale", "stale");
+			.Select(x => x.State).ToListAsync()).Should().Equal(CategoryAssistanceAttemptState.Stale, CategoryAssistanceAttemptState.Stale);
 		(await verify.CategoryAssistanceSettingsAudits.AsNoTracking().SingleAsync(x => x.Revision == saved.Revision))
 			.PreviousRevision.Should().Be(current.Revision);
 	}
@@ -225,7 +225,7 @@ public sealed partial class CategoryAssistanceAutoWriterTests
 
 		decided.Revision.Should().NotBe(current.Revision);
 		await using var verify = fixture.CreateDbContext();
-		(await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == seed.Attempt)).State.Should().Be("stale");
+		(await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == seed.Attempt)).State.Should().Be(CategoryAssistanceAttemptState.Stale);
 		int audited = await verify.CategoryAssistanceSettingsAudits.CountAsync();
 		Func<Task> stale = () => store.UpdateAsync(seed.Actor, current.Revision, limits with { PendingLimit = limits.PendingLimit + 1 });
 		(await stale.Should().ThrowAsync<Application.Taxonomy.TaxonomyException>()).Which.Status.Should().Be(409);
@@ -237,7 +237,7 @@ public sealed partial class CategoryAssistanceAutoWriterTests
 	public async Task DecisionChangeFreesPendingSlotsHeldByUndecidedResults()
 	{
 		var seed = await SeedAsync(root: 0.95, leaf: 0.95, pendingLimit: 2);
-		await CloneAttemptAsync(seed, "abstained");
+		await CloneAttemptAsync(seed, CategoryAssistanceAttemptState.Abstained);
 		await AddItemAsync(seed, description: "Dish soap", attach: false);
 		var dispatch = Dispatch();
 		(await dispatch.ClaimQueuedAsync(default)).Should().BeNull("a suggestion and an abstention fill the pending limit");
@@ -309,14 +309,14 @@ public sealed partial class CategoryAssistanceAutoWriterTests
 	}
 
 	/// <summary>A copy of the seeded attempt for another source, in the given state.</summary>
-	private async Task<Guid> CloneAttemptAsync(Seed seed, string state, Action<CategoryAssistanceAttemptEntity>? change = null)
+	private async Task<Guid> CloneAttemptAsync(Seed seed, CategoryAssistanceAttemptState state, Action<CategoryAssistanceAttemptEntity>? change = null)
 	{
 		await using var db = fixture.CreateDbContext();
 		var row = await db.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == seed.Attempt);
 		row.Id = Guid.NewGuid();
 		row.RequestId = Guid.NewGuid();
 		row.SourceHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
-		row.State = state;
+		row.InState(state);
 		change?.Invoke(row);
 		db.CategoryAssistanceAttempts.Add(row);
 		await db.SaveChangesAsync();

@@ -61,14 +61,10 @@ public sealed class CategoryAssistanceSettingsStore(IDbContextFactory<Applicatio
 		if (decisionChange)
 		{
 			foreach (var attempt in await db.CategoryAssistanceAttempts
-						 .Where(x => x.State == "queued" || x.State == "suggested" || x.State == "abstained")
+						 .Where(x => CategoryAssistanceAttemptLifecycle.Retirable.Contains(x.State))
 						 .ToListAsync(ct))
 			{
-				attempt.State = "stale";
-				attempt.ClaimToken = null;
-				attempt.LeaseExpiresAt = null;
-				attempt.NextEligibleAt = null;
-				attempt.CompletedAt = now;
+				attempt.Retire(now);
 			}
 		}
 		db.CategoryAssistanceSettingsAudits.Add(new()

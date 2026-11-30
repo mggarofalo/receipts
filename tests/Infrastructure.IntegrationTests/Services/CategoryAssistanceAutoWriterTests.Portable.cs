@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Application.Classification;
 using FluentAssertions;
 using Infrastructure.Entities.Taxonomy;
 using Infrastructure.Services;
@@ -128,7 +129,9 @@ public sealed partial class CategoryAssistanceAutoWriterTests
 		refusal.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
 		refusal.MessageText.Should().Be("Automatic Jev history is retained");
 		(await db.Database.GetAppliedMigrationsAsync()).Should().Equal(current);
-		(await db.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == seed.Attempt)).State.Should().Be("applied");
+		// The schema is stepped down, so it lacks later attempt columns the entity maps: read the stored state directly.
+		(await db.Database.SqlQuery<string>($"""SELECT "State" AS "Value" FROM category_assistance."Attempts" WHERE "Id" = {seed.Attempt}""")
+			.SingleAsync()).Should().Be(CategoryAssistanceAttemptState.Applied.ToWire());
 		(await CurrentAsync(seed.Items[0])).Source.Should().Be("jev");
 		await db.GetService<IMigrator>().MigrateAsync(latest);
 	}
@@ -145,7 +148,7 @@ public sealed partial class CategoryAssistanceAutoWriterTests
 			again.Id = other = Guid.NewGuid();
 			again.RequestId = Guid.NewGuid();
 			again.SettingsRevision = Guid.NewGuid();
-			again.State = "stale";
+			again.InState(CategoryAssistanceAttemptState.Stale);
 			setup.CategoryAssistanceAttempts.Add(again);
 			await setup.SaveChangesAsync();
 		}

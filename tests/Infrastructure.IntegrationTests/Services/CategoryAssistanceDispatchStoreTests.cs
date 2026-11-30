@@ -78,7 +78,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 		if (leaseExpires)
 		{
 			claim.Should().BeNull();
-			row.State.Should().Be("queued");
+			row.State.Should().Be(CategoryAssistanceAttemptState.Queued);
 			(await verify.CategoryAssistanceDailyUsage.CountAsync()).Should().Be(0);
 		}
 		else
@@ -128,7 +128,8 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 		await using (var db = fixture.CreateDbContext())
 		{
 			var row = await db.CategoryAssistanceAttempts.SingleAsync(x => x.Id == firstWork.AttemptId);
-			row.State.Should().Be("queued"); row.Deferrals.Should().Be(0);
+			row.State.Should().Be(CategoryAssistanceAttemptState.Queued); row.Deferrals.Should().Be(0);
+			row.StagedBaselineJson.Should().NotBeNull();
 			row.SecondStageDecidedAt.Should().BeNull(); row.SecondSendStartedAt.Should().BeNull();
 			row.FirstStageInputTokens.Should().Be(8); row.FirstStageOutputTokens.Should().Be(2);
 			row.NextEligibleAt.Should().Be(new DateTimeOffset(2026, 10, 29, 0, 0, 0, TimeSpan.Zero));
@@ -150,7 +151,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 		await store.ClaimQueuedAsync(default);
 		await using var verify = fixture.CreateDbContext();
 		var resumed = await verify.CategoryAssistanceAttempts.SingleAsync(x => x.Id == firstWork.AttemptId);
-		resumed.State.Should().Be("indeterminate");
+		resumed.State.Should().Be(CategoryAssistanceAttemptState.Indeterminate);
 		resumed.DebitUtcDay.Should().Be(new DateOnly(2026, 10, 28));
 		resumed.SecondDebitUtcDay.Should().Be(new DateOnly(2026, 10, 29));
 		resumed.SecondSendStartedAt.Should().NotBeNull();
@@ -173,22 +174,25 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 		(await store.ClaimQueuedAsync(default)).Should().BeNull();
 		await using var db = fixture.CreateDbContext();
 		var row = await db.CategoryAssistanceAttempts.SingleAsync(x => x.Id == work.AttemptId);
-		row.State.Should().Be("stale"); row.SecondSendStartedAt.Should().BeNull();
+		row.State.Should().Be(CategoryAssistanceAttemptState.Stale); row.SecondSendStartedAt.Should().BeNull();
 		(await db.CategoryAssistanceDailyUsage.SingleAsync()).DispatchAttempts.Should().Be(1);
 	}
 
 	[Theory]
-	[InlineData("selected-baseline-v1:{", false)]
-	[InlineData("selected-baseline-v1:null", false)]
-	[InlineData("selected-baseline-v1:{}", false)]
-	[InlineData("selected-baseline-v1:{", true)]
-	[InlineData("selected-baseline-v1:null", true)]
-	[InlineData(null, false)]
-	[InlineData("{", false)]
-	[InlineData("{}", false)]
-	[InlineData(null, true)]
-	[InlineData("{", true)]
-	public async Task InvalidStagedPayloadIsTerminalBeforeClaimOrDebit(string? payload, bool corruptAfterClaim)
+	// A staged baseline that does not verify, or a staged attempt that lost its baseline (so it looks like an
+	// unstaged attempt with a prior send), fails before any claim or second debit.
+	[InlineData("{", null, false)]
+	[InlineData("null", null, false)]
+	[InlineData("{}", null, false)]
+	[InlineData("{", null, true)]
+	[InlineData("null", null, true)]
+	[InlineData(null, null, false)]
+	[InlineData(null, "{", false)]
+	[InlineData(null, "{}", false)]
+	[InlineData(null, null, true)]
+	[InlineData(null, "{", true)]
+	public async Task InvalidStagedPayloadIsTerminalBeforeClaimOrDebit(string? stagedBaseline, string? resultJson,
+		bool corruptAfterClaim)
 	{
 		await SeedAsync("staged corrupt " + Guid.NewGuid(), 1);
 		var clock = new MutableClock(new DateTimeOffset(2026, 10, 28, 12, 0, 0, TimeSpan.Zero));
@@ -202,7 +206,8 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 		if (corruptAfterClaim) { resumed.Should().NotBeNull(); }
 		await using (var db = fixture.CreateDbContext())
 		{
-			(await db.CategoryAssistanceAttempts.SingleAsync(x => x.Id == work.AttemptId)).ResultJson = payload;
+			var staged = await db.CategoryAssistanceAttempts.SingleAsync(x => x.Id == work.AttemptId);
+			staged.WithStagedBaseline(stagedBaseline).ResultJson = resultJson;
 			await db.SaveChangesAsync();
 		}
 		if (corruptAfterClaim)
@@ -212,9 +217,9 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 		(await store.ClaimQueuedAsync(default)).Should().BeNull();
 		await using var verify = fixture.CreateDbContext();
 		var row = await verify.CategoryAssistanceAttempts.SingleAsync(x => x.Id == work.AttemptId);
-		row.State.Should().Be("failed"); row.ClaimToken.Should().BeNull(); row.LeaseExpiresAt.Should().BeNull();
+		row.State.Should().Be(CategoryAssistanceAttemptState.Failed); row.ClaimToken.Should().BeNull(); row.LeaseExpiresAt.Should().BeNull();
 		row.SecondStageDecidedAt.Should().BeNull(); row.SecondSendStartedAt.Should().BeNull();
-		row.SecondDebitUtcDay.Should().BeNull();
+		row.SecondDebitUtcDay.Should().BeNull(); row.StagedBaselineJson.Should().BeNull();
 		(await verify.CategoryAssistanceDailyUsage.SingleAsync()).DispatchAttempts.Should().Be(1);
 	}
 
@@ -232,7 +237,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 		(await store.TryStartDispatchAsync(work, Ready, DateTimeOffset.UtcNow, default)).Should().BeNull();
 		(await store.ClaimQueuedAsync(default)).Should().BeNull();
 		await using var verify = fixture.CreateDbContext();
-		(await verify.CategoryAssistanceAttempts.SingleAsync(x => x.Id == work.AttemptId)).State.Should().Be("stale");
+		(await verify.CategoryAssistanceAttempts.SingleAsync(x => x.Id == work.AttemptId)).State.Should().Be(CategoryAssistanceAttemptState.Stale);
 		(await verify.CategoryAssistanceAttempts.CountAsync()).Should().Be(1);
 		(await verify.CategoryAssistanceDailyUsage.CountAsync()).Should().Be(0);
 	}
@@ -253,7 +258,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 		await store.CompleteAsync(claim, new(CategoryAssistanceAttemptOutcome.Suggested), Ready, default);
 		await using var verify = fixture.CreateDbContext();
 		var row = await verify.CategoryAssistanceAttempts.SingleAsync(x => x.Id == work.AttemptId);
-		row.State.Should().Be("stale"); row.ResultJson.Should().BeNull();
+		row.State.Should().Be(CategoryAssistanceAttemptState.Stale); row.ResultJson.Should().BeNull();
 		row.FirstStageInputTokens.Should().Be(7);
 		(await verify.CategoryAssistanceDailyUsage.SingleAsync()).DispatchAttempts.Should().Be(1);
 	}
@@ -274,7 +279,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 		var row = await db.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == work.AttemptId);
 		row.FirstStageInputTokens.Should().Be(12); row.FirstStageOutputTokens.Should().Be(4);
 		row.SecondSendStartedAt.Should().NotBeNull(); row.SecondDebitUtcDay.Should().Be(row.DebitUtcDay);
-		row.State.Should().Be("failed");
+		row.State.Should().Be(CategoryAssistanceAttemptState.Failed);
 		(await db.CategoryAssistanceDailyUsage.SingleAsync()).DispatchAttempts.Should().Be(2);
 	}
 
@@ -341,7 +346,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 		(await store.TryStartSecondDispatchAsync(claim, Ready, 99, 99, default)).Should().BeFalse();
 		await using var db = fixture.CreateDbContext();
 		var row = await db.CategoryAssistanceAttempts.SingleAsync(x => x.Id == work.AttemptId);
-		row.State.Should().Be("indeterminate"); row.ClaimToken.Should().BeNull();
+		row.State.Should().Be(CategoryAssistanceAttemptState.Indeterminate); row.ClaimToken.Should().BeNull();
 		row.DispatchToken.Should().Be(claim.ClaimToken);
 		row.FirstStageInputTokens.Should().Be(13); row.FirstStageOutputTokens.Should().Be(5);
 		row.SecondSendStartedAt.Should().BeNull();
@@ -473,7 +478,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 			{
 				var attempt = await verify.CategoryAssistanceAttempts.AsNoTracking()
 						.SingleAsync(x => x.ItemId == seed.ItemId);
-				attempt.State.Should().Be("suggested");
+				attempt.State.Should().Be(CategoryAssistanceAttemptState.Suggested);
 				attempt.ResultJson.Should().NotBeNull();
 				var completion = JsonSerializer.Deserialize<CategoryAssistanceCompletion>(attempt.ResultJson!);
 				completion!.Suggestion!.SelectedPathSupport.Should().BeNull();
@@ -519,10 +524,11 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 	}
 
 	[Theory]
-	[InlineData("second-fails", 100, 2, "failed")]
-	[InlineData("daily-cap", 1, 1, "queued")]
-	[InlineData("revoked", 100, 1, "stale")]
-	public async Task ComposedWorkerNeverPublishesBaselineWhenSecondStageFails(string scenario, int limit, int calls, string state)
+	[InlineData("second-fails", 100, 2, CategoryAssistanceAttemptState.Failed)]
+	[InlineData("daily-cap", 1, 1, CategoryAssistanceAttemptState.Queued)]
+	[InlineData("revoked", 100, 1, CategoryAssistanceAttemptState.Stale)]
+	public async Task ComposedWorkerNeverPublishesBaselineWhenSecondStageFails(string scenario, int limit, int calls,
+		CategoryAssistanceAttemptState state)
 	{
 		var seed = await SeedAsync("second-stage " + Guid.NewGuid(), limit);
 		var handler = new CountingSuggestionHandler(seed.CategoryId, failSecond: scenario == "second-fails",
@@ -562,7 +568,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 		row.SecondStageInputTokens.Should().BeNull();
 		row.SecondStageOutputTokens.Should().BeNull();
 		row.SecondSendStartedAt.HasValue.Should().Be(calls == 2);
-		if (state == "failed")
+		if (state == CategoryAssistanceAttemptState.Failed)
 		{
 			row.ResultJson.Should().NotBeNull();
 			var completion = JsonSerializer.Deserialize<CategoryAssistanceCompletion>(row.ResultJson!);
@@ -570,14 +576,17 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 			completion!.Outcome.Should().Be(CategoryAssistanceAttemptOutcome.Failed);
 			completion.Suggestion.Should().BeNull();
 		}
-		else if (state == "queued")
+		else if (state == CategoryAssistanceAttemptState.Queued)
 		{
-			row.ResultJson.Should().StartWith("selected-baseline-v1:");
+			// The unaffordable second stage is staged with its first-stage baseline, which is never published.
+			row.StagedBaselineJson.Should().NotBeNullOrEmpty();
+			row.ResultJson.Should().BeNull();
 		}
 		else
 		{
 			row.ResultJson.Should().BeNull();
 		}
+		if (state != CategoryAssistanceAttemptState.Queued) { row.StagedBaselineJson.Should().BeNull(); }
 
 		(await db.CategoryAssistanceDailyUsage.SingleAsync()).DispatchAttempts.Should().Be(calls);
 	}
@@ -619,7 +628,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 		{
 			var row = await db.CategoryAssistanceAttempts.SingleAsync(x => x.ItemId == seed.ItemId);
 			attemptId = row.Id;
-			row.State.Should().Be("queued");
+			row.State.Should().Be(CategoryAssistanceAttemptState.Queued);
 			row.FirstStageInputTokens.Should().Be(1);
 		}
 		var reads = new CategoryAssistanceReadStore(factory, clock);
@@ -631,7 +640,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 		handler.Calls.Should().Be(2);
 		await using var verify = fixture.CreateDbContext();
 		var completed = await verify.CategoryAssistanceAttempts.SingleAsync(x => x.Id == attemptId);
-		completed.State.Should().Be("suggested");
+		completed.State.Should().Be(CategoryAssistanceAttemptState.Suggested);
 		completed.FirstStageInputTokens.Should().Be(1); completed.FirstStageOutputTokens.Should().Be(1);
 		completed.SecondStageInputTokens.Should().Be(2); completed.SecondStageOutputTokens.Should().Be(2);
 		var refined = JsonSerializer.Deserialize<CategoryAssistanceCompletion>(completed.ResultJson!)!.Suggestion!;
@@ -706,7 +715,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 		public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
 		{
 			int result = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-			if (CategoryAssistanceAttempts.Local.Any(x => x.State == "dispatching"))
+			if (CategoryAssistanceAttempts.Local.Any(x => x.State == CategoryAssistanceAttemptState.Dispatching))
 			{
 				throw new InvalidOperationException("Injected failure after debit and state write");
 			}
@@ -782,7 +791,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 		connection.Generation.Should().NotBe(priorConnection);
 		connection.Changing.Should().BeTrue();
 		(await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == work.AttemptId))
-			.State.Should().Be("stale");
+			.State.Should().Be(CategoryAssistanceAttemptState.Stale);
 		(await verify.CategoryAssistanceDailyUsage.Where(x => x.UtcDay == day)
 			.Select(x => x.DispatchAttempts).SingleOrDefaultAsync()).Should().Be(before);
 		(await verify.CategoryAssistanceSettingsAudits.CountAsync(x => x.Actor == "backup_restore"))
@@ -805,11 +814,67 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 
 		await using var verify = fixture.CreateDbContext();
 		var attempt = await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == work.AttemptId);
-		attempt.State.Should().Be("indeterminate");
+		attempt.State.Should().Be(CategoryAssistanceAttemptState.Indeterminate);
 		attempt.ResultJson.Should().BeNull();
 		attempt.ClaimToken.Should().BeNull();
 		(await verify.CategoryAssistanceDailyUsage.SingleAsync(x => x.UtcDay == day))
 			.DispatchAttempts.Should().Be(debited);
+	}
+
+	[Fact]
+	public async Task PortableRestoreRetiresAnAbstentionSoItNoLongerHoldsAPendingSlot()
+	{
+		var seed = await SeedAsync("abstained restore " + Guid.NewGuid());
+		var store = Dispatch();
+		var work = (await store.ClaimQueuedAsync(default))!;
+		var claim = (await store.TryStartDispatchAsync(work, Ready, DateTimeOffset.UtcNow, default))!;
+		await store.CompleteAsync(claim, new(CategoryAssistanceAttemptOutcome.Abstained), Ready, default);
+		var day = DateOnly.FromDateTime(DateTime.UtcNow);
+		await using (var beforeDb = fixture.CreateDbContext())
+		{
+			var abstained = await beforeDb.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == work.AttemptId);
+			abstained.State.Should().Be(CategoryAssistanceAttemptState.Abstained);
+			abstained.ResultJson.Should().NotBeNull();
+		}
+		int debited;
+		await using (var beforeDb = fixture.CreateDbContext())
+		{ debited = (await beforeDb.CategoryAssistanceDailyUsage.SingleAsync(x => x.UtcDay == day)).DispatchAttempts; }
+
+		await ImportCurrentBackupAsync();
+
+		await using var verify = fixture.CreateDbContext();
+		var attempt = await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == work.AttemptId);
+		attempt.State.Should().Be(CategoryAssistanceAttemptState.Stale, "a pre-restore abstention is retired with the rest of the retire set");
+		attempt.ResultJson.Should().BeNull();
+		attempt.ClaimToken.Should().BeNull();
+		attempt.LeaseExpiresAt.Should().BeNull();
+		attempt.NextEligibleAt.Should().BeNull();
+		attempt.CompletedAt.Should().NotBeNull();
+		(await verify.CategoryAssistanceAttempts.CountAsync(x => x.QuestionPolicyVersion == CategorySuggestionPolicy.Version
+			&& CategoryAssistanceAttemptLifecycle.HoldsPendingSlot.Contains(x.State))).Should().Be(0);
+		(await verify.CategoryAssistanceDailyUsage.SingleAsync(x => x.UtcDay == day))
+			.DispatchAttempts.Should().Be(debited, "the abstention's call was billed and stays debited");
+	}
+
+	[Fact]
+	public async Task PortableRestoreRetiresAStagedSecondStageAndDropsItsBaseline()
+	{
+		await SeedAsync("staged restore " + Guid.NewGuid(), 1);
+		var clock = new MutableClock(DateTimeOffset.UtcNow);
+		var store = new CategoryAssistanceDispatchStore(new Factory(fixture), clock);
+		var work = (await store.ClaimQueuedAsync(default))!;
+		var claim = (await store.TryStartDispatchAsync(work, Ready, clock.Now, default))!;
+		(await store.TryStartOrStageSecondDispatchAsync(claim, Ready, Stage1Baseline(work), default))
+			.Should().Be(CategoryAssistanceSecondDispatchDecision.Staged);
+
+		await ImportCurrentBackupAsync();
+
+		await using var verify = fixture.CreateDbContext();
+		var attempt = await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == work.AttemptId);
+		attempt.State.Should().Be(CategoryAssistanceAttemptState.Stale);
+		attempt.StagedBaselineJson.Should().BeNull();
+		attempt.NextEligibleAt.Should().BeNull();
+		attempt.ResultJson.Should().BeNull();
 	}
 
 	[Fact]
@@ -890,7 +955,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 			await store.CompleteAsync(claim!, new(CategoryAssistanceAttemptOutcome.Abstained), Ready, default);
 			await using var verify = fixture.CreateDbContext();
 			(await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == work.AttemptId))
-				.State.Should().Be("abstained");
+				.State.Should().Be(CategoryAssistanceAttemptState.Abstained);
 		}
 		finally { await DisableAsync(seed.Actor); }
 	}
@@ -990,7 +1055,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 			await using (var verifyQueued = fixture.CreateDbContext())
 			{
 				var attempt = await verifyQueued.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == queued.AttemptId);
-				attempt.State.Should().Be("stale"); attempt.DebitUtcDay.Should().BeNull();
+				attempt.State.Should().Be(CategoryAssistanceAttemptState.Stale); attempt.DebitUtcDay.Should().BeNull();
 				(await verifyQueued.CategoryAssistanceDailyUsage.Where(x => x.UtcDay == day)
 					.Select(x => x.DispatchAttempts).SingleOrDefaultAsync()).Should().Be(before);
 			}
@@ -1025,7 +1090,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 					RootCandidates: [new("some-category", 0.9)], LeafCandidates: [new("some-category", 0.9)])), Ready, default);
 			await using var verify = fixture.CreateDbContext();
 			var final = await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == inFlight.AttemptId);
-			final.State.Should().Be("stale"); final.ResultJson.Should().BeNull();
+			final.State.Should().Be(CategoryAssistanceAttemptState.Stale); final.ResultJson.Should().BeNull();
 			(await verify.CategoryAssistanceDailyUsage.SingleAsync(x => x.UtcDay == day)).DispatchAttempts.Should().Be(before + 1);
 		}
 		finally { await DisableAsync(seed.Actor); await Connection().InvalidateAsync(); }
@@ -1072,7 +1137,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 
 		await using var verify = fixture.CreateDbContext();
 		var row = await verify.CategoryAssistanceAttempts.SingleAsync(x => x.Id == work.AttemptId);
-		row.State.Should().Be("suggested");
+		row.State.Should().Be(CategoryAssistanceAttemptState.Suggested);
 		row.FirstStageInputTokens.Should().Be(8); row.FirstStageOutputTokens.Should().Be(2);
 		row.SecondStageInputTokens.Should().Be(5); row.SecondStageOutputTokens.Should().Be(4);
 	}
@@ -1089,7 +1154,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 
 		await using var verify = fixture.CreateDbContext();
 		var row = await verify.CategoryAssistanceAttempts.SingleAsync(x => x.Id == work.AttemptId);
-		row.State.Should().Be("abstained");
+		row.State.Should().Be(CategoryAssistanceAttemptState.Abstained);
 		row.FirstStageInputTokens.Should().Be(9); row.FirstStageOutputTokens.Should().Be(3);
 		row.SecondStageInputTokens.Should().BeNull(); row.SecondStageOutputTokens.Should().BeNull();
 	}
@@ -1112,7 +1177,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 
 		await using var verify = fixture.CreateDbContext();
 		var row = await verify.CategoryAssistanceAttempts.SingleAsync(x => x.Id == work.AttemptId);
-		row.State.Should().Be("stale"); row.ResultJson.Should().BeNull();
+		row.State.Should().Be(CategoryAssistanceAttemptState.Stale); row.ResultJson.Should().BeNull();
 		row.FirstStageInputTokens.Should().Be(10); row.FirstStageOutputTokens.Should().Be(4);
 		row.SecondStageInputTokens.Should().Be(6); row.SecondStageOutputTokens.Should().Be(1);
 	}
@@ -1132,7 +1197,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 
 		await using var verify = fixture.CreateDbContext();
 		var row = await verify.CategoryAssistanceAttempts.SingleAsync(x => x.Id == work.AttemptId);
-		row.State.Should().Be("indeterminate"); row.ResultJson.Should().BeNull();
+		row.State.Should().Be(CategoryAssistanceAttemptState.Indeterminate); row.ResultJson.Should().BeNull();
 		row.FirstStageInputTokens.Should().Be(11); row.FirstStageOutputTokens.Should().Be(2);
 		row.SecondStageInputTokens.Should().BeNull();
 	}
@@ -1154,7 +1219,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 
 		await using var verify = fixture.CreateDbContext();
 		var row = await verify.CategoryAssistanceAttempts.SingleAsync(x => x.Id == work.AttemptId);
-		row.State.Should().Be("failed");
+		row.State.Should().Be(CategoryAssistanceAttemptState.Failed);
 		row.FirstStageInputTokens.Should().Be(12); row.FirstStageOutputTokens.Should().Be(4);
 		row.SecondStageInputTokens.Should().Be(5); row.SecondStageOutputTokens.Should().Be(1);
 	}
@@ -1172,7 +1237,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 
 		await using var verify = fixture.CreateDbContext();
 		var row = await verify.CategoryAssistanceAttempts.SingleAsync(x => x.Id == work.AttemptId);
-		row.State.Should().Be("dispatching"); row.ClaimToken.Should().Be(claim.ClaimToken);
+		row.State.Should().Be(CategoryAssistanceAttemptState.Dispatching); row.ClaimToken.Should().Be(claim.ClaimToken);
 		row.FirstStageInputTokens.Should().BeNull(); row.FirstStageOutputTokens.Should().BeNull();
 		row.SecondStageInputTokens.Should().BeNull(); row.SecondStageOutputTokens.Should().BeNull();
 	}
@@ -1263,7 +1328,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 			(await verify.CategoryAssistanceDailyUsage.SingleAsync(x => x.UtcDay == DateOnly.FromDateTime(DateTime.UtcNow))).DispatchAttempts.Should().Be(before + 1);
 			(await store.ClaimQueuedAsync(default)).Should().BeNull();
 			await store.CompleteAsync(dispatch, new(CategoryAssistanceAttemptOutcome.Abstained), Ready, default);
-			(await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == work.AttemptId)).State.Should().Be("abstained");
+			(await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == work.AttemptId)).State.Should().Be(CategoryAssistanceAttemptState.Abstained);
 		}
 		finally { await DisableAsync(seed.Actor); }
 	}
@@ -1307,7 +1372,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 					RootCandidates: [new("some-category", 0.9)], LeafCandidates: [new("some-category", 0.9)])), Ready, default);
 			await using var verify = fixture.CreateDbContext();
 			var attempt = await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == work.AttemptId);
-			attempt.State.Should().Be("stale"); attempt.ResultJson.Should().BeNull();
+			attempt.State.Should().Be(CategoryAssistanceAttemptState.Stale); attempt.ResultJson.Should().BeNull();
 			(await verify.CategoryAssistanceDailyUsage.SingleAsync(x => x.UtcDay == DateOnly.FromDateTime(DateTime.UtcNow))).DispatchAttempts.Should().Be(before + 1);
 		}
 		finally { await DisableAsync(seed.Actor); }
@@ -1329,7 +1394,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 			await start.Should().ThrowAsync<InvalidOperationException>();
 			await using (var verify = fixture.CreateDbContext())
 			{
-				(await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == work.AttemptId)).State.Should().Be("queued");
+				(await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == work.AttemptId)).State.Should().Be(CategoryAssistanceAttemptState.Queued);
 				(await verify.CategoryAssistanceDailyUsage.Where(x => x.UtcDay == DateOnly.FromDateTime(DateTime.UtcNow))
 					.Select(x => x.DispatchAttempts).SingleOrDefaultAsync()).Should().Be(before);
 			}
@@ -1344,13 +1409,13 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 			await using (var verify = fixture.CreateDbContext())
 			{
 				var row = await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == work.AttemptId);
-				row.State.Should().Be("indeterminate"); row.DebitUtcDay.Should().NotBeNull();
+				row.State.Should().Be(CategoryAssistanceAttemptState.Indeterminate); row.DebitUtcDay.Should().NotBeNull();
 				(await verify.CategoryAssistanceDailyUsage.SingleAsync(x => x.UtcDay == DateOnly.FromDateTime(DateTime.UtcNow)))
 					.DispatchAttempts.Should().Be(before + 1);
 			}
 			await store.CompleteAsync(claim, new(CategoryAssistanceAttemptOutcome.Abstained), Ready, default);
 			await using var last = fixture.CreateDbContext();
-			(await last.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == work.AttemptId)).State.Should().Be("indeterminate");
+			(await last.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == work.AttemptId)).State.Should().Be(CategoryAssistanceAttemptState.Indeterminate);
 		}
 		finally { await DisableAsync(seed.Actor); }
 	}
@@ -1500,7 +1565,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 			await using var verify = fixture.CreateDbContext();
 			var attempt = await verify.CategoryAssistanceAttempts.AsNoTracking()
 				.SingleAsync(x => x.Id == work.AttemptId);
-			attempt.State.Should().Be("stale");
+			attempt.State.Should().Be(CategoryAssistanceAttemptState.Stale);
 			attempt.DebitUtcDay.Should().BeNull();
 			(await verify.CategoryAssistanceDailyUsage.Where(x => x.UtcDay == day)
 				.Select(x => x.DispatchAttempts).SingleOrDefaultAsync()).Should().Be(before);

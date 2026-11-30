@@ -389,6 +389,9 @@ namespace Infrastructure.Migrations
                     b.Property<Guid>("SourceRevision")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("StagedBaselineJson")
+                        .HasColumnType("text");
+
                     b.Property<string>("State")
                         .IsRequired()
                         .HasColumnType("text");
@@ -411,7 +414,9 @@ namespace Infrastructure.Migrations
 
                     b.ToTable("Attempts", "category_assistance", t =>
                         {
-                            t.HasCheckConstraint("CK_CategoryAssistance_AttemptState", "\"State\" IN ('queued','dispatching','suggested','abstained','failed','stale','indeterminate','accepted','dismissed','applied')");
+                            t.HasCheckConstraint("CK_CategoryAssistance_AttemptStagedBaseline", "\"StagedBaselineJson\" IS NULL OR \"State\" = 'queued'");
+
+                            t.HasCheckConstraint("CK_CategoryAssistance_AttemptState", "\"State\" IN ('queued', 'dispatching', 'suggested', 'abstained', 'failed', 'stale', 'indeterminate', 'applied', 'accepted', 'dismissed')");
                         });
                 });
 

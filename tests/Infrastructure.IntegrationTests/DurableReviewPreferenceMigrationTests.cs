@@ -1,7 +1,9 @@
 using System.Text.Json;
+using Application.Classification;
 using FluentAssertions;
 using Infrastructure.Entities.CategoryAssistance;
 using Infrastructure.IntegrationTests.Fixtures;
+using Infrastructure.IntegrationTests.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -29,13 +31,12 @@ public class DurableReviewPreferenceMigrationTests(PostgresFixture fixture) : IC
 			RequestScope = Guid.NewGuid(),
 			Location = "Store",
 			Description = "Description",
-			ItemCodeKey = "code",
-			State = "suggested"
-		};
+			ItemCodeKey = "code"
+		}.InState(CategoryAssistanceAttemptState.Suggested);
 		// This schema predates later attempt columns; populate only the columns it has.
 		await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO category_assistance."Attempts"
-            SELECT * FROM json_populate_record(NULL::category_assistance."Attempts", {JsonSerializer.Serialize(attempt)}::json)
+            SELECT * FROM json_populate_record(NULL::category_assistance."Attempts", {attempt.ToRawJson()}::json)
             """);
 		var revision = Guid.NewGuid();
 		var operation = Guid.NewGuid();

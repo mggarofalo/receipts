@@ -1,3 +1,4 @@
+using Application.Classification;
 using Application.Taxonomy;
 using FluentAssertions;
 using Infrastructure.Entities.CategoryAssistance;
@@ -83,9 +84,8 @@ public sealed partial class OrganizationDiscoveryTests
 					SourceHash = $"synthetic-{n}",
 					Location = "Test store",
 					Description = items[n].Description,
-					RequestScope = Guid.NewGuid(),
-					State = "dismissed"
-				};
+					RequestScope = Guid.NewGuid()
+				}.InState(CategoryAssistanceAttemptState.Dismissed);
 				db.CategoryAssistanceAttempts.Add(attempt);
 				db.CategoryAssistanceReviewPreferences.Add(new CategoryAssistanceReviewPreferenceEntity
 				{

@@ -1,3 +1,4 @@
+using Application.Classification;
 using Infrastructure.Entities.CategoryAssistance;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -8,7 +9,15 @@ public sealed class CategoryAssistanceAttemptConfiguration : IEntityTypeConfigur
 {
 	public void Configure(EntityTypeBuilder<CategoryAssistanceAttemptEntity> b)
 	{
-		b.ToTable("Attempts", "category_assistance", t => t.HasCheckConstraint("CK_CategoryAssistance_AttemptState", "\"State\" IN ('queued','dispatching','suggested','abstained','failed','stale','indeterminate','accepted','dismissed','applied')"));
+		b.ToTable("Attempts", "category_assistance", t =>
+		{
+			t.HasCheckConstraint("CK_CategoryAssistance_AttemptState", CategoryAssistanceAttemptLifecycle.Table.CheckSql("State"));
+			t.HasCheckConstraint("CK_CategoryAssistance_AttemptStagedBaseline",
+				"\"StagedBaselineJson\" IS NULL OR \"State\" = 'queued'");
+		});
+		b.Property(x => x.State).HasConversion(
+			state => CategoryAssistanceAttemptLifecycle.Table.ToWire(state),
+			value => CategoryAssistanceAttemptLifecycle.Table.FromWire(value));
 		b.HasKey(x => x.Id);
 		b.HasIndex(x => x.RequestId).IsUnique();
 		b.HasIndex(x => new { x.DecisionActor, x.DecisionOperationId }).IsUnique();

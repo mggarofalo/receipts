@@ -11,7 +11,6 @@ public sealed class CategoryAssistanceDispatchStore(IDbContextFactory<Applicatio
 	: ICategoryAssistanceDispatchStore
 {
 	private static readonly TimeSpan DispatchLease = TimeSpan.FromMinutes(2);
-	private const string StagedPrefix = "selected-baseline-v1:";
 
 	public async Task<CategoryAssistanceQueuedWork?> ClaimQueuedAsync(CancellationToken ct)
 	{
@@ -25,12 +24,12 @@ public sealed class CategoryAssistanceDispatchStore(IDbContextFactory<Applicatio
 			&& connection.Provider == settings.Provider && connection.Model == settings.Model
 			&& connection.ConfigurationFingerprint.Length == 64;
 		await ExpireAsync(db, now, ct);
-		var staleQueued = await db.CategoryAssistanceAttempts.Where(x => x.State == "queued"
+		var staleQueued = await db.CategoryAssistanceAttempts.Where(x => x.State == CategoryAssistanceAttemptState.Queued
 			&& (x.RestoreGeneration != settings.RestoreGeneration || x.SettingsRevision != settings.Revision
 				|| x.TaxonomyRevision != head.RevisionId || x.QuestionPolicyVersion != CategorySuggestionPolicy.Version || !bound
 				|| x.ConnectionGeneration != connection!.Generation)).ToListAsync(ct);
 		foreach (var stale in staleQueued)
-		{ stale.State = "stale"; stale.CompletedAt = now; stale.ClaimToken = null; stale.LeaseExpiresAt = null; }
+		{ stale.Retire(now); }
 		await db.SaveChangesAsync(ct);
 		if (!settings.Enabled || !bound || string.IsNullOrWhiteSpace(settings.Provider) || string.IsNullOrWhiteSpace(settings.Model))
 		{ await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); return null; }
@@ -136,28 +135,28 @@ public sealed class CategoryAssistanceDispatchStore(IDbContextFactory<Applicatio
 				ItemRevision = marker.ItemRevision,
 				AssignmentId = marker.AssignmentId,
 				RequestJson = invalidRequest ? "" : JsonSerializer.Serialize(request),
-				State = invalidRequest ? "failed" : "queued",
-				ResultJson = invalidRequest ? JsonSerializer.Serialize(
-										new CategoryAssistanceCompletion(CategoryAssistanceAttemptOutcome.Failed,
-												Failure: SuggestionFailure.InvalidInput)) : null,
-				CompletedAt = invalidRequest ? now : null,
 				CreatedAt = now
 			};
+			if (invalidRequest)
+			{
+				attempt.Fail(JsonSerializer.Serialize(new CategoryAssistanceCompletion(CategoryAssistanceAttemptOutcome.Failed,
+					Failure: SuggestionFailure.InvalidInput)), now);
+			}
 			db.CategoryAssistanceAttempts.Add(attempt);
 			marker.AttemptId = attempt.Id;
 			return true;
 		}
 
-		var queued = await db.CategoryAssistanceAttempts.Where(x => x.State == "queued"
+		var queued = await db.CategoryAssistanceAttempts.Where(x => x.State == CategoryAssistanceAttemptState.Queued
 			&& x.RestoreGeneration == settings.RestoreGeneration && x.SettingsRevision == settings.Revision
 			&& x.ConnectionGeneration == connection!.Generation
 			&& x.QuestionPolicyVersion == CategorySuggestionPolicy.Version
 			&& (x.NextEligibleAt == null || x.NextEligibleAt <= now)
 			&& (x.LeaseExpiresAt == null || x.LeaseExpiresAt <= now))
-						.OrderByDescending(x => x.ResultJson != null && x.ResultJson.StartsWith(StagedPrefix))
+						.OrderByDescending(x => x.StagedBaselineJson != null)
 						.ThenBy(x => x.CreatedAt).FirstOrDefaultAsync(ct);
 		CategorySuggestion? baseline = null;
-		if (queued != null && (IsStaged(queued) ? !TryReadStagedBaseline(queued, out baseline) : HasPriorDispatch(queued)))
+		if (queued != null && (queued.IsStaged ? !TryReadStagedBaseline(queued, out baseline) : HasPriorDispatch(queued)))
 		{
 			FailInvalidStage(queued, now);
 			await db.SaveChangesAsync(ct);
@@ -165,8 +164,7 @@ public sealed class CategoryAssistanceDispatchStore(IDbContextFactory<Applicatio
 		}
 		if (queued != null)
 		{
-			queued.ClaimToken = Guid.NewGuid();
-			queued.LeaseExpiresAt = now + CategoryAssistanceQueuePolicy.QueuedClaimLease;
+			queued.ClaimQueue(Guid.NewGuid(), now + CategoryAssistanceQueuePolicy.QueuedClaimLease);
 			await db.SaveChangesAsync(ct);
 		}
 		await tx.CommitAsync(ct);
@@ -181,16 +179,10 @@ public sealed class CategoryAssistanceDispatchStore(IDbContextFactory<Applicatio
 		var head = await LockHeadAsync(db, ct);
 		var settings = await LockSettingsAsync(db, ct);
 		var row = await db.CategoryAssistanceAttempts.SingleOrDefaultAsync(x => x.Id == work.AttemptId
-			&& x.State == "queued" && x.ClaimToken == work.QueueClaimToken, ct);
+			&& x.State == CategoryAssistanceAttemptState.Queued && x.ClaimToken == work.QueueClaimToken, ct);
 		if (row != null)
 		{
-			bool staged = IsStaged(row);
-			if (!staged) { row.Deferrals++; }
-			bool current = await CurrentAsync(db, row, head.RevisionId, settings, ct);
-			if (!current || row.Deferrals >= CategoryAssistanceQueuePolicy.MaximumDeferrals)
-			{ row.State = "stale"; row.CompletedAt = now; row.NextEligibleAt = null; }
-			else { row.NextEligibleAt = now + CategoryAssistanceQueuePolicy.Backoff(Math.Max(1, row.Deferrals)); }
-			row.ClaimToken = null; row.LeaseExpiresAt = null;
+			row.Defer(now, await CurrentAsync(db, row, head.RevisionId, settings, ct));
 			await db.SaveChangesAsync(ct);
 		}
 		await tx.CommitAsync(ct);
@@ -207,20 +199,20 @@ public sealed class CategoryAssistanceDispatchStore(IDbContextFactory<Applicatio
 		now = clock.GetUtcNow();
 		await ExpireAsync(db, now, ct);
 		var row = await db.CategoryAssistanceAttempts.SingleOrDefaultAsync(x => x.Id == work.AttemptId
-			&& x.State == "queued" && x.ClaimToken == work.QueueClaimToken && x.LeaseExpiresAt > now, ct);
+			&& x.State == CategoryAssistanceAttemptState.Queued && x.ClaimToken == work.QueueClaimToken && x.LeaseExpiresAt > now, ct);
 		if (row == null || !CategoryAssistancePolicy.CanSuggest(CategoryAssistanceSettingsStore.Read(settings), capability)
 			|| !await CurrentAsync(db, row, head.RevisionId, settings, ct)
 			|| await PendingCountAsync(db, ct) > settings.PendingLimit)
 		{ await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); return null; }
-		bool staged = IsStaged(row);
+		bool staged = row.IsStaged;
 		CategorySuggestion? baseline = null;
 		if (staged ? !TryReadStagedBaseline(row, out baseline) : HasPriorDispatch(row))
 		{
 			FailInvalidStage(row, now);
 			await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); return null;
 		}
-		if (!staged && await db.CategoryAssistanceAttempts.AnyAsync(x => x.State == "queued"
-				&& x.ResultJson != null && x.ResultJson.StartsWith(StagedPrefix)
+		if (!staged && await db.CategoryAssistanceAttempts.AnyAsync(x => x.State == CategoryAssistanceAttemptState.Queued
+				&& x.StagedBaselineJson != null
 				&& (x.NextEligibleAt == null || x.NextEligibleAt <= now), ct))
 		{ await tx.CommitAsync(ct); return null; }
 		DateOnly day = DateOnly.FromDateTime(now.UtcDateTime);
@@ -229,16 +221,11 @@ public sealed class CategoryAssistanceDispatchStore(IDbContextFactory<Applicatio
 		if (usage.DispatchAttempts >= settings.DailyLimit)
 		{ await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); return null; }
 		usage.DispatchAttempts++;
-		row.State = "dispatching"; row.ClaimToken = Guid.NewGuid(); row.DispatchToken = row.ClaimToken;
-		row.LeaseExpiresAt = now + DispatchLease;
-		if (staged)
-		{
-			row.SecondStageDecidedAt = now; row.SecondSendStartedAt = now; row.SecondDebitUtcDay = day;
-		}
-		else { row.DebitUtcDay = day; }
+		Guid dispatchToken = Guid.NewGuid();
+		row.StartDispatch(dispatchToken, now, now + DispatchLease);
 		await db.SaveChangesAsync(ct);
 		await tx.CommitAsync(ct);
-		return new(ToWork(row, baseline), row.ClaimToken.Value);
+		return new(ToWork(row, baseline), dispatchToken);
 	}
 
 	public async Task<bool> TryStartSecondDispatchAsync(CategoryAssistanceDispatchClaim claim,
@@ -266,7 +253,8 @@ public sealed class CategoryAssistanceDispatchStore(IDbContextFactory<Applicatio
 		var settings = await LockSettingsAsync(db, ct);
 		DateTimeOffset now = clock.GetUtcNow();
 		var row = await db.CategoryAssistanceAttempts.SingleOrDefaultAsync(x => x.Id == claim.Work.AttemptId
-			&& (x.State == "dispatching" || x.State == "indeterminate") && x.DispatchToken == claim.ClaimToken
+			&& (x.State == CategoryAssistanceAttemptState.Dispatching || x.State == CategoryAssistanceAttemptState.Indeterminate)
+			&& x.DispatchToken == claim.ClaimToken
 			&& x.SecondStageDecidedAt == null, ct);
 		if (row == null) { await tx.CommitAsync(ct); return CategoryAssistanceSecondDispatchDecision.Rejected; }
 
@@ -274,7 +262,7 @@ public sealed class CategoryAssistanceDispatchStore(IDbContextFactory<Applicatio
 		row.FirstStageInputTokens = firstInputTokens;
 		row.FirstStageOutputTokens = firstOutputTokens;
 		row.SecondStageDecidedAt = now;
-		bool allowed = row.State == "dispatching" && row.ClaimToken == claim.ClaimToken && row.LeaseExpiresAt > now
+		bool allowed = row.State == CategoryAssistanceAttemptState.Dispatching && row.ClaimToken == claim.ClaimToken && row.LeaseExpiresAt > now
 			&& CategoryAssistancePolicy.CanSuggest(CategoryAssistanceSettingsStore.Read(settings), capability)
 			&& await CurrentAsync(db, row, head.RevisionId, settings, ct);
 		bool staged = false;
@@ -288,10 +276,8 @@ public sealed class CategoryAssistanceDispatchStore(IDbContextFactory<Applicatio
 				if (baseline != null)
 				{
 					staged = true;
-					row.ResultJson = StagedPrefix + JsonSerializer.Serialize(baseline);
-					row.State = "queued"; row.ClaimToken = null; row.LeaseExpiresAt = null;
-					row.NextEligibleAt = new DateTimeOffset(now.UtcDateTime.Date.AddDays(1), TimeSpan.Zero);
-					row.SecondStageDecidedAt = null;
+					row.StageSecond(JsonSerializer.Serialize(baseline),
+						new DateTimeOffset(now.UtcDateTime.Date.AddDays(1), TimeSpan.Zero));
 				}
 			}
 			else
@@ -331,15 +317,14 @@ public sealed class CategoryAssistanceDispatchStore(IDbContextFactory<Applicatio
 				billed.SecondStageInputTokens = second.InputTokens; billed.SecondStageOutputTokens = second.OutputTokens;
 			}
 		}
-		var row = billed is { State: "dispatching" } && billed.ClaimToken == claim.ClaimToken ? billed : null;
+		var row = billed is { State: CategoryAssistanceAttemptState.Dispatching } && billed.ClaimToken == claim.ClaimToken ? billed : null;
 		if (row != null)
 		{
 			bool current = row.LeaseExpiresAt > now
 				&& CategoryAssistancePolicy.CanSuggest(CategoryAssistanceSettingsStore.Read(settings), capability)
 				&& await CurrentAsync(db, row, head.RevisionId, settings, ct);
-			row.State = current ? completion.Outcome.ToString().ToLowerInvariant() : "stale";
-			row.ResultJson = current ? JsonSerializer.Serialize(completion) : null;
-			row.CompletedAt = now; row.ClaimToken = null; row.LeaseExpiresAt = null;
+			if (current) { row.Complete(CategoryAssistanceAttemptLifecycle.FromOutcome(completion.Outcome), JsonSerializer.Serialize(completion), now); }
+			else { row.Complete(CategoryAssistanceAttemptState.Stale, null, now); }
 		}
 		await db.SaveChangesAsync(ct);
 		await tx.CommitAsync(ct);
@@ -351,11 +336,10 @@ public sealed class CategoryAssistanceDispatchStore(IDbContextFactory<Applicatio
 		await using var tx = await db.Database.BeginTransactionAsync(ct);
 		await LockHeadAsync(db, ct);
 		var row = await db.CategoryAssistanceAttempts.SingleOrDefaultAsync(x => x.Id == work.AttemptId
-			&& x.State == "queued" && x.ClaimToken == work.QueueClaimToken, ct);
+			&& x.State == CategoryAssistanceAttemptState.Queued && x.ClaimToken == work.QueueClaimToken, ct);
 		if (row != null)
 		{
-			row.State = "failed"; row.ResultJson = JsonSerializer.Serialize(failure);
-			row.CompletedAt = clock.GetUtcNow(); row.ClaimToken = null; row.LeaseExpiresAt = null;
+			row.Fail(JsonSerializer.Serialize(failure), clock.GetUtcNow());
 			await db.SaveChangesAsync(ct);
 		}
 		await tx.CommitAsync(ct);
@@ -367,23 +351,16 @@ public sealed class CategoryAssistanceDispatchStore(IDbContextFactory<Applicatio
 		=> await db.CategoryAssistanceSettings.FromSqlRaw("SELECT * FROM category_assistance.\"Settings\" WHERE \"Id\"=1 FOR UPDATE").SingleAsync(ct);
 	private static Task<int> PendingCountAsync(ApplicationDbContext db, CancellationToken ct)
 				=> db.CategoryAssistanceAttempts.CountAsync(x => x.QuestionPolicyVersion == CategorySuggestionPolicy.Version
-						&& (x.State == "queued" || x.State == "dispatching"
-						|| x.State == "suggested" || x.State == "abstained"), ct);
+						&& CategoryAssistanceAttemptLifecycle.HoldsPendingSlot.Contains(x.State), ct);
 	private static async Task ExpireAsync(ApplicationDbContext db, DateTimeOffset now, CancellationToken ct)
 	{
-		var expired = await db.CategoryAssistanceAttempts.Where(x => x.State == "dispatching" && x.LeaseExpiresAt <= now).ToListAsync(ct);
-		foreach (var row in expired)
-		{ row.State = "indeterminate"; row.CompletedAt = now; row.ClaimToken = null; row.LeaseExpiresAt = null; }
+		var expired = await db.CategoryAssistanceAttempts.Where(x => x.State == CategoryAssistanceAttemptState.Dispatching
+			&& x.LeaseExpiresAt <= now).ToListAsync(ct);
+		foreach (var row in expired) { row.ExpireDispatch(now); }
 		// Queued leases are unbilled; clear the token so the same attempt can be reclaimed.
-		var queued = await db.CategoryAssistanceAttempts.Where(x => x.State == "queued" && x.LeaseExpiresAt <= now).ToListAsync(ct);
-		foreach (var row in queued)
-		{
-			if (!IsStaged(row)) { row.Deferrals++; }
-			if (row.Deferrals >= CategoryAssistanceQueuePolicy.MaximumDeferrals)
-			{ row.State = "stale"; row.CompletedAt = now; }
-			else { row.NextEligibleAt = now + CategoryAssistanceQueuePolicy.Backoff(Math.Max(1, row.Deferrals)); }
-			row.ClaimToken = null; row.LeaseExpiresAt = null;
-		}
+		var queued = await db.CategoryAssistanceAttempts.Where(x => x.State == CategoryAssistanceAttemptState.Queued
+			&& x.LeaseExpiresAt <= now).ToListAsync(ct);
+		foreach (var row in queued) { row.Defer(now, current: true); }
 		await db.SaveChangesAsync(ct);
 	}
 
@@ -493,9 +470,6 @@ public sealed class CategoryAssistanceDispatchStore(IDbContextFactory<Applicatio
 						JsonSerializer.Deserialize<CategorySuggestionRequest>(row.RequestJson)!, baseline);
 	}
 
-	private static bool IsStaged(CategoryAssistanceAttemptEntity row) =>
-			row.ResultJson?.StartsWith(StagedPrefix, StringComparison.Ordinal) == true;
-
 	// A normal queued attempt has never crossed a dispatch authorization point.
 	// If its stage tag is missing, evidence of any prior send forbids a baseline retry.
 	private static bool HasPriorDispatch(CategoryAssistanceAttemptEntity row) =>
@@ -508,7 +482,7 @@ public sealed class CategoryAssistanceDispatchStore(IDbContextFactory<Applicatio
 		baseline = null;
 		try
 		{
-			baseline = JsonSerializer.Deserialize<CategorySuggestion>(row.ResultJson![StagedPrefix.Length..]);
+			baseline = JsonSerializer.Deserialize<CategorySuggestion>(row.StagedBaselineJson!);
 			return baseline?.Provenance != null && row.DebitUtcDay != null
 					&& row.FirstStageInputTokens == baseline.Provenance.InputTokens
 					&& row.FirstStageOutputTokens == baseline.Provenance.OutputTokens
@@ -520,10 +494,6 @@ public sealed class CategoryAssistanceDispatchStore(IDbContextFactory<Applicatio
 	}
 
 	private static void FailInvalidStage(CategoryAssistanceAttemptEntity row, DateTimeOffset now)
-	{
-		row.State = "failed";
-		row.ResultJson = JsonSerializer.Serialize(new CategoryAssistanceCompletion(
-				CategoryAssistanceAttemptOutcome.Failed, Failure: SuggestionFailure.InvalidResponse));
-		row.CompletedAt = now; row.ClaimToken = null; row.LeaseExpiresAt = null; row.NextEligibleAt = null;
-	}
+		=> row.Fail(JsonSerializer.Serialize(new CategoryAssistanceCompletion(
+				CategoryAssistanceAttemptOutcome.Failed, Failure: SuggestionFailure.InvalidResponse)), now);
 }

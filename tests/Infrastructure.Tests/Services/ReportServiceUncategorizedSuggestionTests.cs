@@ -28,7 +28,7 @@ public class ReportServiceUncategorizedSuggestionTests
 		{
 			Guid receiptId = AddReceipt(context, "Corner Market");
 			AddItem(context, receiptId, itemId, "Apples");
-			context.CategoryAssistanceAttempts.Add(Attempt(attemptId, itemId, "stale", Now,
+			context.CategoryAssistanceAttempts.Add(Attempt(attemptId, itemId, CategoryAssistanceAttemptState.Stale, Now,
 				Suggested([root, leaf], 0.82, roots: [new(root.ToString(), 0.9)],
 					leaves: [new(leaf.ToString(), 0.8), new(otherLeaf.ToString(), 0.15)])));
 			await context.SaveChangesAsync();
@@ -65,11 +65,11 @@ public class ReportServiceUncategorizedSuggestionTests
 		{
 			Guid receiptId = AddReceipt(context, "Store");
 			AddItem(context, receiptId, itemId, "Bread");
-			context.CategoryAssistanceAttempts.Add(Attempt(olderId, itemId, "suggested", Now.AddDays(-2),
+			context.CategoryAssistanceAttempts.Add(Attempt(olderId, itemId, CategoryAssistanceAttemptState.Suggested, Now.AddDays(-2),
 				Suggested([olderLeaf], 0.6)));
-			context.CategoryAssistanceAttempts.Add(Attempt(newerId, Guid.NewGuid(), "stale", Now,
+			context.CategoryAssistanceAttempts.Add(Attempt(newerId, Guid.NewGuid(), CategoryAssistanceAttemptState.Stale, Now,
 				Suggested([newerLeaf], 0.7)));
-			context.CategoryAssistanceAttempts.Add(Attempt(Guid.NewGuid(), itemId, "queued", null, null));
+			context.CategoryAssistanceAttempts.Add(Attempt(Guid.NewGuid(), itemId, CategoryAssistanceAttemptState.Queued, null, null));
 			context.CategoryAssistanceObservations.Add(Observation(newerId, itemId, receiptId));
 			await context.SaveChangesAsync();
 		}
@@ -95,7 +95,7 @@ public class ReportServiceUncategorizedSuggestionTests
 		{
 			Guid receiptId = AddReceipt(context, "Store");
 			AddItem(context, receiptId, itemId, "Mystery");
-			context.CategoryAssistanceAttempts.Add(Attempt(Guid.NewGuid(), itemId, "abstained", Now,
+			context.CategoryAssistanceAttempts.Add(Attempt(Guid.NewGuid(), itemId, CategoryAssistanceAttemptState.Abstained, Now,
 				JsonSerializer.Serialize(new CategoryAssistanceCompletion(CategoryAssistanceAttemptOutcome.Abstained,
 					new CategorySuggestion(null, [], "no_fit", 0.2, 0, 0.2, Provenance())))));
 			await context.SaveChangesAsync();
@@ -123,7 +123,7 @@ public class ReportServiceUncategorizedSuggestionTests
 		{
 			Guid receiptId = AddReceipt(context, "Store");
 			AddItem(context, receiptId, itemId, "Old answer");
-			CategoryAssistanceAttemptEntity attempt = Attempt(Guid.NewGuid(), itemId, "suggested", Now,
+			CategoryAssistanceAttemptEntity attempt = Attempt(Guid.NewGuid(), itemId, CategoryAssistanceAttemptState.Suggested, Now,
 				Suggested([leaf], 0.9, roots: [new(leaf.ToString(), 0.9)], leaves: [new(leaf.ToString(), 0.9)]));
 			attempt.QuestionPolicyVersion = "classification-questions-v1";
 			context.CategoryAssistanceAttempts.Add(attempt);
@@ -151,10 +151,10 @@ public class ReportServiceUncategorizedSuggestionTests
 		{
 			Guid receiptId = AddReceipt(context, "Store");
 			AddItem(context, receiptId, itemId, "Bread");
-			context.CategoryAssistanceAttempts.Add(Attempt(suggestedId, itemId, "suggested", Now.AddDays(-1),
+			context.CategoryAssistanceAttempts.Add(Attempt(suggestedId, itemId, CategoryAssistanceAttemptState.Suggested, Now.AddDays(-1),
 				Suggested([leaf], 0.8)));
-			context.CategoryAssistanceAttempts.Add(Attempt(Guid.NewGuid(), itemId, "failed", Now, Failed()));
-			context.CategoryAssistanceAttempts.Add(Attempt(Guid.NewGuid(), itemId, "indeterminate", Now.AddMinutes(1),
+			context.CategoryAssistanceAttempts.Add(Attempt(Guid.NewGuid(), itemId, CategoryAssistanceAttemptState.Failed, Now, Failed()));
+			context.CategoryAssistanceAttempts.Add(Attempt(Guid.NewGuid(), itemId, CategoryAssistanceAttemptState.Indeterminate, Now.AddMinutes(1),
 				JsonSerializer.Serialize(new CategoryAssistanceCompletion(CategoryAssistanceAttemptOutcome.Indeterminate))));
 			await context.SaveChangesAsync();
 		}
@@ -181,8 +181,8 @@ public class ReportServiceUncategorizedSuggestionTests
 		{
 			Guid receiptId = AddReceipt(context, "Store");
 			AddItem(context, receiptId, itemId, "Unlucky");
-			context.CategoryAssistanceAttempts.Add(Attempt(Guid.NewGuid(), itemId, "failed", Now, Failed()));
-			context.CategoryAssistanceAttempts.Add(Attempt(observedFailure, Guid.NewGuid(), "failed", Now, Failed()));
+			context.CategoryAssistanceAttempts.Add(Attempt(Guid.NewGuid(), itemId, CategoryAssistanceAttemptState.Failed, Now, Failed()));
+			context.CategoryAssistanceAttempts.Add(Attempt(observedFailure, Guid.NewGuid(), CategoryAssistanceAttemptState.Failed, Now, Failed()));
 			context.CategoryAssistanceObservations.Add(Observation(observedFailure, itemId, receiptId));
 			await context.SaveChangesAsync();
 		}
@@ -210,7 +210,7 @@ public class ReportServiceUncategorizedSuggestionTests
 			Guid receiptId = AddReceipt(context, "Store");
 			AddItem(context, receiptId, answered, "A answered");
 			AddItem(context, receiptId, unanswered, "B unanswered");
-			context.CategoryAssistanceAttempts.Add(Attempt(Guid.NewGuid(), answered, "suggested", Now,
+			context.CategoryAssistanceAttempts.Add(Attempt(Guid.NewGuid(), answered, CategoryAssistanceAttemptState.Suggested, Now,
 				Suggested([Guid.NewGuid()], 0.9)));
 			await context.SaveChangesAsync();
 		}
@@ -241,14 +241,14 @@ public class ReportServiceUncategorizedSuggestionTests
 			Guid observed = AddItem(context, receiptId, Guid.NewGuid(), "Answered via save");
 			AddItem(context, receiptId, Guid.NewGuid(), "Never asked");
 			Guid queued = AddItem(context, receiptId, Guid.NewGuid(), "Still queued");
-			context.CategoryAssistanceAttempts.Add(Attempt(Guid.NewGuid(), direct, "suggested", Now,
+			context.CategoryAssistanceAttempts.Add(Attempt(Guid.NewGuid(), direct, CategoryAssistanceAttemptState.Suggested, Now,
 				Suggested([Guid.NewGuid()], 0.9)));
 			Guid observedAttempt = Guid.NewGuid();
-			context.CategoryAssistanceAttempts.Add(Attempt(observedAttempt, Guid.NewGuid(), "stale", Now,
+			context.CategoryAssistanceAttempts.Add(Attempt(observedAttempt, Guid.NewGuid(), CategoryAssistanceAttemptState.Stale, Now,
 				Suggested([Guid.NewGuid()], 0.9)));
 			context.CategoryAssistanceObservations.Add(Observation(observedAttempt, observed, receiptId));
 			Guid queuedAttempt = Guid.NewGuid();
-			context.CategoryAssistanceAttempts.Add(Attempt(queuedAttempt, queued, "queued", null, null));
+			context.CategoryAssistanceAttempts.Add(Attempt(queuedAttempt, queued, CategoryAssistanceAttemptState.Queued, null, null));
 			context.CategoryAssistanceObservations.Add(Observation(queuedAttempt, queued, receiptId));
 			await context.SaveChangesAsync();
 		}
@@ -290,8 +290,8 @@ public class ReportServiceUncategorizedSuggestionTests
 		return id;
 	}
 
-	private static CategoryAssistanceAttemptEntity Attempt(Guid id, Guid itemId, string state,
-		DateTimeOffset? completedAt, string? resultJson) => new()
+	private static CategoryAssistanceAttemptEntity Attempt(Guid id, Guid itemId, CategoryAssistanceAttemptState state,
+		DateTimeOffset? completedAt, string? resultJson) => new CategoryAssistanceAttemptEntity
 		{
 			Id = id,
 			RequestId = Guid.NewGuid(),
@@ -299,11 +299,10 @@ public class ReportServiceUncategorizedSuggestionTests
 			Provider = "jev",
 			Model = CategorySuggestionPolicy.Model,
 			QuestionPolicyVersion = CategorySuggestionPolicy.Version,
-			State = state,
 			CreatedAt = completedAt ?? Now,
 			CompletedAt = completedAt,
 			ResultJson = resultJson
-		};
+		}.InState(state);
 
 	private static CategoryAssistanceObservationEntity Observation(Guid attemptId, Guid itemId, Guid receiptId) => new()
 	{
