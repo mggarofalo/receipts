@@ -1166,7 +1166,10 @@ namespace Infrastructure.Migrations
 
                     b.HasIndex("OperationId", "State");
 
-                    b.ToTable("NormalizationCatalogMembers", "matching");
+                    b.ToTable("NormalizationCatalogMembers", "matching", t =>
+                        {
+                            t.HasCheckConstraint("CK_NormalizationCatalogMembers_PreviousOrigin", "\"PreviousOrigin\" IN ('unassigned', 'legacy_unknown', 'automatic', 'manual', 'template', 'reviewed', 'mapped', 'excluded', 'purchase_excluded')");
+                        });
                 });
 
             modelBuilder.Entity("Infrastructure.Entities.Core.NormalizationCatalogOperationEntity", b =>
@@ -1640,7 +1643,16 @@ namespace Infrastructure.Migrations
 
                     b.HasIndex("ReceiptId");
 
-                    b.ToTable("ReceiptItems", "receipts");
+                    b.ToTable("ReceiptItems", "receipts", t =>
+                        {
+                            t.HasCheckConstraint("CK_ReceiptItems_NormalizationOrigin", "\"NormalizationOrigin\" IN ('unassigned', 'legacy_unknown', 'automatic', 'manual', 'template', 'reviewed', 'mapped', 'excluded', 'purchase_excluded')");
+
+                            t.HasCheckConstraint("CK_ReceiptItems_NormalizationReviewReason", "\"NormalizationReviewReason\" IN ('purchase_review', 'purchase_exclusion', 'approved_mapping', 'deferred', 'unknown_source', 'legacy_unknown', 'unavailable', 'source_changed', 'mapping_changed', 'target_changed')");
+
+                            t.HasCheckConstraint("CK_ReceiptItems_NormalizationReviewState", "\"NormalizationReviewState\" IN ('NeedsReview', 'Verified', 'Excluded')");
+
+                            t.HasCheckConstraint("CK_ReceiptItems_ReviewEvidence", "(\"NormalizationReviewState\" = 'NeedsReview' AND (\"NormalizationReviewReason\" IS NULL OR \"NormalizationReviewReason\" IN ('deferred', 'unknown_source', 'legacy_unknown', 'unavailable', 'source_changed', 'mapping_changed', 'target_changed')))\nOR (\"NormalizationReviewDecisionId\" IS NOT NULL AND \"ReviewedSourceHash\" IS NOT NULL AND \"ReviewedBy\" IS NOT NULL AND \"ReviewedAt\" IS NOT NULL\n	AND ((\"NormalizationReviewState\" = 'Verified' AND \"ReviewedTargetId\" IS NOT NULL AND \"NormalizationExclusionReason\" IS NULL)\n		OR (\"NormalizationReviewState\" = 'Excluded' AND \"ReviewedTargetId\" IS NULL AND \"NormalizationExclusionReason\" IS NOT NULL))\n	AND ((\"NormalizationReviewReason\" = 'approved_mapping' AND \"ReviewMappingRevision\" IS NOT NULL)\n		OR (\"ReviewMappingRevision\" IS NULL AND \"NormalizationReviewReason\" = CASE \"NormalizationReviewState\"\n			WHEN 'Verified' THEN 'purchase_review' ELSE 'purchase_exclusion' END)))");
+                        });
                 });
 
             modelBuilder.Entity("Infrastructure.Entities.Core.ReceiptWriteRequestEntity", b =>
