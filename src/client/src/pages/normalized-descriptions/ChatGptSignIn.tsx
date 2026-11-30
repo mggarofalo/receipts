@@ -1,8 +1,11 @@
 import { useState } from "react";
-import { useChatGptSignIn } from "@/hooks/useChatGptSignIn";
+import {
+  useChatGptSignIn,
+  type ChatGptSignInState,
+} from "@/hooks/useChatGptSignIn";
 import { Button } from "@/components/ui/button";
 
-const messages: Record<string, string> = {
+const messages: Record<ChatGptSignInState, string> = {
   starting: "Preparing ChatGPT sign-in…",
   waiting:
     "Complete sign-in in the OpenAI window. This page checks for completion automatically.",

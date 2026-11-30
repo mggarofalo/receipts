@@ -1,6 +1,7 @@
 using API.Authentication;
 using API.Generated.Dtos;
 using API.Http;
+using API.Mapping;
 using Application.NormalizationAi;
 using Asp.Versioning;
 using Infrastructure.NormalizationAi;
@@ -22,7 +23,7 @@ public sealed class ChatGptConnectionController(IChatGptDeviceSignIn signIn, IOp
 	[HttpPost("sign-in")]
 	[EndpointSummary("Start explicit owner sign-in")]
 	public Task<Results<Ok<ChatGptSignInResponse>, BadRequestProblem, ForbiddenProblem, ConflictProblem, ServiceUnavailableProblem>> Start([FromBody] ChatGptSignInRequest request) =>
-		Execute(() => Task.FromResult(Map(signIn.Start(User.ActorId(), request.OwnerConsent))));
+		Ceremony(() => Task.FromResult(signIn.Start(User.ActorId(), request.OwnerConsent)));
 
 	[HttpPost("reconnect")]
 	[EndpointSummary("Start fresh explicit owner sign-in")]
@@ -31,12 +32,12 @@ public sealed class ChatGptConnectionController(IChatGptDeviceSignIn signIn, IOp
 	[HttpGet("sign-in/{id:guid}")]
 	[EndpointSummary("Get sign-in attempt")]
 	public Task<Results<Ok<ChatGptSignInResponse>, BadRequestProblem, ForbiddenProblem, ConflictProblem, ServiceUnavailableProblem>> Get(Guid id) =>
-		Execute(() => Task.FromResult(Map(signIn.Get(User.ActorId(), id))));
+		Ceremony(() => Task.FromResult(signIn.Get(User.ActorId(), id)));
 
 	[HttpPost("sign-in/{id:guid}/cancel")]
 	[EndpointSummary("Cancel sign-in without logout")]
 	public Task<Results<Ok<ChatGptSignInResponse>, BadRequestProblem, ForbiddenProblem, ConflictProblem, ServiceUnavailableProblem>> Cancel(Guid id, CancellationToken cancellationToken) =>
-		Execute(async () => Map(await signIn.CancelAsync(User.ActorId(), id, cancellationToken)));
+		Ceremony(() => signIn.CancelAsync(User.ActorId(), id, cancellationToken));
 
 	[HttpPost("disconnect")]
 	[EndpointSummary("Disconnect ChatGPT")]
@@ -46,6 +47,21 @@ public sealed class ChatGptConnectionController(IChatGptDeviceSignIn signIn, IOp
 		return result.Result switch
 		{
 			Ok<bool> => TypedResults.NoContent(),
+			BadRequestProblem value => value,
+			ForbiddenProblem value => value,
+			ConflictProblem value => value,
+			ServiceUnavailableProblem value => value,
+			_ => throw new InvalidOperationException()
+		};
+	}
+
+	// Maps outside Execute's catch-all: an undeclared state is a server contract bug, not an unavailable provider.
+	private async Task<Results<Ok<ChatGptSignInResponse>, BadRequestProblem, ForbiddenProblem, ConflictProblem, ServiceUnavailableProblem>> Ceremony(Func<Task<ChatGptSignInAttempt>> action)
+	{
+		var result = await Execute(action);
+		return result.Result switch
+		{
+			Ok<ChatGptSignInAttempt> value => TypedResults.Ok(Map(value.Value!)),
 			BadRequestProblem value => value,
 			ForbiddenProblem value => value,
 			ConflictProblem value => value,
@@ -84,12 +100,17 @@ public sealed class ChatGptConnectionController(IChatGptDeviceSignIn signIn, IOp
 		{ return new ServiceUnavailableProblem("ChatGPT is unavailable. Check the server connection and try again.", "unavailable"); }
 	}
 
-	private static ChatGptSignInResponse Map(ChatGptSignInAttempt value) => new()
+	private static ChatGptSignInResponse Map(ChatGptSignInAttempt value)
 	{
-		Id = value.Id,
-		State = value.State,
-		VerificationUrl = value.State == "waiting" ? value.VerificationUrl : null,
-		UserCode = value.State == "waiting" ? value.UserCode : null,
-		LocalExpiresAt = value.State == "waiting" ? value.ExpiresAt : null
-	};
+		ChatGptSignInResponseState state = WireEnum.Parse<ChatGptSignInResponseState>(value.State);
+		bool waiting = state == ChatGptSignInResponseState.Waiting;
+		return new()
+		{
+			Id = value.Id,
+			State = state,
+			VerificationUrl = waiting ? value.VerificationUrl : null,
+			UserCode = waiting ? value.UserCode : null,
+			LocalExpiresAt = waiting ? value.ExpiresAt : null
+		};
+	}
 }

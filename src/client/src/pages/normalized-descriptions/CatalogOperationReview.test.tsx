@@ -103,7 +103,7 @@ it("exposes paused recovery and sends cancellation against the currently display
     applied: 100,
     remaining: 100,
     errorDetail: "History commit interrupted.",
-  };
+  } satisfies CatalogOperation;
   render(<CatalogOperationReview operation={operation} />);
   expect(screen.getByRole("alert")).toHaveTextContent(
     "History commit interrupted.",
@@ -124,7 +124,7 @@ it("requires separate undo confirmation and invalidates it after intervening pro
     mappingId: "mapping",
     applied: 200,
     remaining: 0,
-  };
+  } satisfies CatalogOperation;
   const { rerender } = render(<CatalogOperationReview operation={operation} />);
   expect(screen.getByRole("button", { name: "Undo operation" })).toBeDisabled();
   await user.click(

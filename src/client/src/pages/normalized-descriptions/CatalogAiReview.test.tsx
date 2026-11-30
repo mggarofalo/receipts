@@ -30,7 +30,7 @@ const proposal = {
   reason: "Same product evidence.",
   source,
   includeLegacyUnknown: true,
-};
+} satisfies AiRun["proposals"][number];
 const run = {
   id: "50000000-0000-0000-0000-000000000001",
   revision: "60000000-0000-0000-0000-000000000001",
@@ -280,7 +280,7 @@ it("shows a human override honestly and prevents replaying the original model de
   ).toBeDisabled();
 });
 
-it.each(["queued", "running", "failed", "unknown"])(
+it.each(["queued", "running", "failed", "unknown"] as const)(
   "hides unvalidated catalog proposals for %s",
   (state) => {
     render(
@@ -297,7 +297,7 @@ it.each(["queued", "running", "failed", "unknown"])(
   },
 );
 
-it.each(["applied", "overridden", "no_change"])(
+it.each(["applied", "overridden", "no_change"] as const)(
   "preserves %s evidence after discarding a partially reviewed run",
   async (state) => {
     const reviewed = { ...proposal, state };

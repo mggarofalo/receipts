@@ -1,6 +1,7 @@
 using API.Authentication;
 using API.Generated.Dtos;
 using API.Http;
+using API.Mapping;
 using Application.NormalizationAi;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Authorization;
@@ -84,7 +85,7 @@ public class NormalizationAiController(INormalizationAiService service) : Contro
 		Id = value.Id,
 		Revision = value.Revision,
 		ClientRequestId = value.ClientRequestId,
-		State = value.State,
+		State = WireEnum.Parse<NormalizationAiRunResponseState>(value.State),
 		Model = value.Model,
 		CreatedAt = value.CreatedAt,
 		CompletedAt = value.CompletedAt,
@@ -101,7 +102,7 @@ public class NormalizationAiController(INormalizationAiService service) : Contro
 			CanonicalName = proposal.CanonicalName,
 			DisplayLabel = proposal.DisplayLabel,
 			Reason = proposal.Reason,
-			State = proposal.State,
+			State = WireEnum.Parse<NormalizationAiProposalResponseState>(proposal.State),
 			Source = proposal.Source is null ? null : new API.Generated.Dtos.NormalizationSourceKey
 			{
 				Location = proposal.Source.Location,

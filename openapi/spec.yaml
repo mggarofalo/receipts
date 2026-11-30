@@ -11861,6 +11861,10 @@ components:
         approvedAt:
           type: string
           format: date-time
+    NormalizationCatalogOperationResponseState:
+      type: string
+      description: preview, applying, paused, undoing and undo_paused have work open; completed, cancelled, undone and restored are settled.
+      enum: [preview, applying, paused, undoing, undo_paused, completed, cancelled, undone, restored]
     NormalizationCatalogOperationResponse:
       type: object
       required:
@@ -11886,7 +11890,7 @@ components:
           type: string
           format: uuid
         state:
-          type: string
+          $ref: "#/components/schemas/NormalizationCatalogOperationResponseState"
         source:
           $ref: "#/components/schemas/NormalizationSourceKey"
         mappingId:
@@ -12031,6 +12035,10 @@ components:
         ownerConsent:
           type: boolean
           description: Explicit attestation that the authenticated owner owns and authorizes use of this ChatGPT plan.
+    ChatGptSignInResponseState:
+      type: string
+      description: starting and waiting are in progress, and only waiting carries ceremony values. success, cancelled, expired, rejected and reconnect end the attempt; busy means another connection operation holds the runner; restart means the server no longer knows this attempt. Terminal states contain no ceremony values.
+      enum: [starting, waiting, success, cancelled, expired, rejected, busy, reconnect, restart]
     ChatGptSignInResponse:
       type: object
       required: [id, state]
@@ -12039,8 +12047,7 @@ components:
           type: string
           format: uuid
         state:
-          type: string
-          description: starting, waiting, success, cancelled, expired, rejected, busy, reconnect or restart. Terminal states contain no ceremony values.
+          $ref: "#/components/schemas/ChatGptSignInResponseState"
         verificationUrl:
           type: [string, "null"]
           description: Temporary URL; never log, cache or send to telemetry.
@@ -12096,6 +12103,10 @@ components:
         cacheWrite:
           type: integer
           format: int64
+    NormalizationAiProposalResponseState:
+      type: string
+      description: discarded was written only by the retired per-purchase apply; saved runs may still carry it.
+      enum: [pending, applied, overridden, abstained, no_change, discarded]
     NormalizationAiProposalResponse:
       type: object
       required:
@@ -12133,7 +12144,7 @@ components:
             - string
             - "null"
         state:
-          type: string
+          $ref: "#/components/schemas/NormalizationAiProposalResponseState"
         source:
           oneOf:
             - $ref: "#/components/schemas/NormalizationSourceKey"
@@ -12149,6 +12160,9 @@ components:
           type: boolean
         suggestedDisplayLabel:
           type: [string, "null"]
+    NormalizationAiRunResponseState:
+      type: string
+      enum: [queued, running, ready, unknown, failed, cancelled, applied, expired]
     NormalizationAiRunResponse:
       type: object
       required:
@@ -12170,7 +12184,7 @@ components:
           type: string
           format: uuid
         state:
-          type: string
+          $ref: "#/components/schemas/NormalizationAiRunResponseState"
         model:
           type: string
         createdAt:

@@ -23,6 +23,10 @@ public class GeneratedEnumContractTests
 			("balance", ["noTransactions", "balanced", "outOfBalance"]),
 			("suggestion", ["location", "global"]),
 			("receiptSync", ["notSynced", "pending", "synced", "failed"]),
+			("aiRun", ["queued", "running", "ready", "unknown", "failed", "cancelled", "applied", "expired"]),
+			("aiProposal", ["pending", "applied", "overridden", "abstained", "no_change", "discarded"]),
+			("catalogOperation", ["preview", "applying", "paused", "undoing", "undo_paused", "completed", "cancelled", "undone", "restored"]),
+			("signIn", ["starting", "waiting", "success", "cancelled", "expired", "rejected", "busy", "reconnect", "restart"]),
 		];
 		foreach (bool http in new[] { false, true })
 		{
@@ -50,6 +54,10 @@ public class GeneratedEnumContractTests
 			"balance" => ((object)new ReceiptListItemResponse { BalanceState = (ReceiptListItemResponseBalanceState)value }, "balanceState"),
 			"suggestion" => ((object)new ReceiptItemSuggestionResponse { MatchType = (ReceiptItemSuggestionResponseMatchType)value }, "matchType"),
 			"receiptSync" => ((object)new ReceiptYnabSyncStatus { SyncStatus = (ReceiptYnabSyncStatusValue)value }, "syncStatus"),
+			"aiRun" => ((object)new NormalizationAiRunResponse { State = (NormalizationAiRunResponseState)value }, "state"),
+			"aiProposal" => ((object)new NormalizationAiProposalResponse { State = (NormalizationAiProposalResponseState)value }, "state"),
+			"catalogOperation" => ((object)new NormalizationCatalogOperationResponse { State = (NormalizationCatalogOperationResponseState)value }, "state"),
+			"signIn" => ((object)new ChatGptSignInResponse { State = (ChatGptSignInResponseState)value }, "state"),
 			_ => throw new ArgumentOutOfRangeException(nameof(family)),
 		};
 		using JsonDocument body = Serialize(dto, Options(provider, http));

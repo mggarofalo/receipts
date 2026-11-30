@@ -6,7 +6,13 @@ import { localErrorPolicy } from "@/lib/request-error-policy";
 import { queryKeys } from "@/lib/query-invalidation";
 import type { components } from "@/generated/api";
 
-type Snapshot = components["schemas"]["ChatGptSignInResponse"];
+type SignInResponse = components["schemas"]["ChatGptSignInResponse"];
+/** The server's ceremony states plus the one this hook adds after a local disconnect. */
+export type ChatGptSignInState = SignInResponse["state"] | "disconnected";
+export type ChatGptSignInSnapshot = Omit<SignInResponse, "state"> & {
+  state: ChatGptSignInState;
+};
+type Snapshot = ChatGptSignInSnapshot;
 const emptyId = "00000000-0000-0000-0000-000000000000";
 const active = (value: Snapshot) =>
   ["starting", "waiting"].includes(value.state) ||
