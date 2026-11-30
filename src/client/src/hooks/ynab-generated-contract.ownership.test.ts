@@ -82,9 +82,11 @@ describe("YNAB generated contract ownership", () => {
   });
 
   it("keeps push mutation results non-optional after errors are rejected", () => {
-    expectTypeOf<PushMutationResult>().toEqualTypeOf<
+    // The single push is stamped with its client arrival time (see ynab-push-status).
+    expectTypeOf<Omit<PushMutationResult, "receivedAt">>().toEqualTypeOf<
       components["schemas"]["PushYnabTransactionsResponse"]
     >();
+    expectTypeOf<PushMutationResult["receivedAt"]>().toEqualTypeOf<number>();
     expectTypeOf<BulkPushMutationResult>().toEqualTypeOf<
       components["schemas"]["BulkPushYnabTransactionsResponse"]
     >();

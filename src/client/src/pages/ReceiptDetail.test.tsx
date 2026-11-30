@@ -392,6 +392,13 @@ describe("ReceiptDetail", () => {
     // The describe-level beforeEach already resets useYnabConnectionStatus
     // to the configured default, so no inline override is needed here.
 
+    const { useReceiptYnabSyncStatuses } = await import("@/hooks/useYnab");
+    vi.mocked(useReceiptYnabSyncStatuses).mockReturnValue({
+      statusMap: new Map([["r1", "pending"]]),
+      statusesUpdatedAt: 4242,
+      isLoading: false,
+    } as ReturnType<typeof useReceiptYnabSyncStatuses>);
+
     renderWithRoutes("/receipts/r1");
     expect(screen.getByTestId("ynab-receipt-card")).toBeInTheDocument();
     expect(mockYnabReceiptCard).toHaveBeenCalledTimes(1);
@@ -401,7 +408,8 @@ describe("ReceiptDetail", () => {
       isAvailable: true,
       isUnavailable: false,
       syncStatusUnavailable: false,
-      persistedSyncStatus: undefined,
+      persistedSyncStatus: "pending",
+      persistedSyncStatusUpdatedAt: 4242,
     });
   });
 

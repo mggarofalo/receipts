@@ -270,7 +270,7 @@ public sealed class RestructurePlanService(IDbContextFactory<ApplicationDbContex
 		if (!RestructurePlanner.Unchanged([.. (await NodesAsync(db, application.AppliedRevisionId, ct)).Values], current))
 		{ throw new TaxonomyException(409, "Categories changed after this restructure. Undo those changes first, or keep the restructure."); }
 		// An interrupted apply stops here; purchases it already reassigned are undone like the rest.
-		if (operation.State is HistoricalOperationState.Preview or HistoricalOperationState.Applying)
+		if (HistoricalReclassificationPolicy.IsApplyOpen(operation.State))
 		{
 			operation.State = HistoricalReclassificationPolicy.Cancel(operation.State);
 			// Saved before the revert revision: the database refuses revisions while a restructure is running.

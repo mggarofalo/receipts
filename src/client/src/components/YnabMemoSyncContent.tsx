@@ -96,7 +96,8 @@ export function YnabMemoSyncContent({
   }, [disabled]);
   const syncMemos = useSyncYnabMemos();
   const resolveSync = useResolveYnabMemoSync();
-  const [results, setResults] = useState<YnabMemoSyncResult[] | undefined>();
+  // Results belong to the latest sync attempt: a failed or in-flight re-sync has none.
+  const results = syncMemos.data?.results;
   const [resolveTarget, setResolveTarget] = useState<{
     localTransactionId: string;
     candidates: YnabTransactionCandidateDto[];
@@ -111,11 +112,7 @@ export function YnabMemoSyncContent({
       resolveSync.isPending
     )
       return;
-    syncMemos.mutate(receiptId, {
-      onSuccess: (data) => {
-        setResults(data?.results);
-      },
-    });
+    syncMemos.mutate(receiptId);
   }
 
   function handleResolve(ynabTransactionId: string) {
@@ -137,11 +134,7 @@ export function YnabMemoSyncContent({
           setResolveTarget(null);
           // Preserve the completed resolution, but wait for recovery before a new write.
           if (disabledRef.current) return;
-          syncMemos.mutate(receiptId, {
-            onSuccess: (data) => {
-              setResults(data?.results);
-            },
-          });
+          syncMemos.mutate(receiptId);
         },
       },
     );

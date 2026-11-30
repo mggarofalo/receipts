@@ -114,8 +114,8 @@ internal static partial class PortableTaxonomyArchive
 	{
 		foreach (var operation in state.HistoricalOperations.Where(h =>
 			h.Kind == HistoricalOperationKind.ApprovedMappingV1 &&
-			h.State is HistoricalOperationState.Preview or HistoricalOperationState.Applying))
-		{ operation.State = HistoricalOperationState.Cancelled; }
+			HistoricalReclassificationPolicy.IsApplyOpen(h.State)))
+		{ operation.State = HistoricalReclassificationPolicy.Cancel(operation.State); }
 	}
 
 	// Only after destination preflight, under the restore write gate and transaction. Restructures are deployment-local and
@@ -126,7 +126,7 @@ internal static partial class PortableTaxonomyArchive
 		var operations = await db.HistoricalOperations.Where(h =>
 			h.Kind == HistoricalOperationKind.ApprovedMappingV1 &&
 			(h.State == HistoricalOperationState.Preview || h.State == HistoricalOperationState.Applying)).ToListAsync(ct);
-		foreach (var operation in operations) { operation.State = HistoricalOperationState.Cancelled; }
+		foreach (var operation in operations) { operation.State = HistoricalReclassificationPolicy.Cancel(operation.State); }
 	}
 
 	private static void Prefix<T>(IEnumerable<T> existing, IEnumerable<T> incoming)

@@ -68,6 +68,7 @@ describe("YnabReceiptCard", () => {
         hasTransactions={false}
         isAvailable
         persistedSyncStatus="failed"
+        persistedSyncStatusUpdatedAt={1234}
       />,
     );
 
@@ -75,6 +76,7 @@ describe("YnabReceiptCard", () => {
       receiptId: "receipt-42",
       hasTransactions: false,
       persistedSyncStatus: "failed",
+      persistedSyncStatusUpdatedAt: 1234,
       syncStatusUnavailable: false,
     });
     expect(mockMemoCard).toHaveBeenCalledWith({
