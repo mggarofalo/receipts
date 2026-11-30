@@ -1,10 +1,13 @@
 using System.Security.Claims;
+using API.Hubs;
 using API.Mapping.Aggregates;
 using API.Mapping.Core;
 using API.Services;
 using Application.Interfaces.Services;
 using FluentAssertions;
+using Infrastructure.Services;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -71,6 +74,22 @@ public class ProgramServiceTests
 		};
 		httpContextAccessor.HttpContext = secondRequest;
 		accessor.UserId.Should().Be("user-b");
+	}
+
+	[Fact]
+	public void RegisteredBeforeInfrastructure_LiveConnectionRevokerIsTheHubRegistry()
+	{
+		// Infrastructure only falls back to a no-op revoker when nothing registered one first. In the API,
+		// program services come first, so role and password changes close real hub connections (RECEIPTS-1181).
+		ServiceCollection serviceCollection = new();
+		serviceCollection.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+		serviceCollection.RegisterProgramServices();
+		serviceCollection.RegisterInfrastructureServices(new ConfigurationBuilder().Build());
+		using ServiceProvider serviceProvider = serviceCollection.BuildServiceProvider();
+
+		ILiveConnectionRevoker revoker = serviceProvider.GetRequiredService<ILiveConnectionRevoker>();
+
+		revoker.Should().BeSameAs(serviceProvider.GetRequiredService<EntityHubConnections>());
 	}
 
 	private static void AssertThatMappersAreRegistered(ServiceProvider serviceProvider)

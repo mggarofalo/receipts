@@ -79,6 +79,7 @@ public class JwtSecurityStampRevalidationEndToEndTests
 		// Collaborators needed if the policy scheme selects the API-key handler for a request.
 		appBuilder.Services.AddSingleton(Mock.Of<IApiKeyService>());
 		appBuilder.Services.AddSingleton(Mock.Of<IAuthAuditService>());
+		appBuilder.Services.AddSingleton(Mock.Of<ILiveConnectionRevoker>());
 
 		WebApplication app = appBuilder.Build();
 

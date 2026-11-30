@@ -139,7 +139,9 @@ app.MapDefaultEndpoints();
 app.MapControllers();
 
 // Map SignalR hubs
-app.MapHub<EntityHub>("/hubs/entities");
+// A hub connection authenticates once, when it opens. Close it when the access token expires
+// so the client reconnects with a fresh one, which runs the full auth pipeline again (RECEIPTS-1181).
+app.MapHub<EntityHub>("/hubs/entities", options => options.CloseOnAuthenticationExpiration = true);
 
 // SPA fallback: serve index.html for client-side routes in production
 if (!app.Environment.IsDevelopment())

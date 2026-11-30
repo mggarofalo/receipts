@@ -105,6 +105,8 @@ public static class InfrastructureService
 		// Long-running hosts replace this with a transport adapter before infrastructure is
 		// registered. CLI tools and isolated harnesses have no connected clients to repair.
 		services.TryAddSingleton<ICommittedChangePublisher, NullCommittedChangePublisher>();
+		// The API registers the entity hub's registry first; hosts without one have no sockets to close.
+		services.TryAddSingleton<ILiveConnectionRevoker, NullLiveConnectionRevoker>();
 		services.AddSingleton<Application.Interfaces.IDatabaseHealthProbe, DatabaseHealthProbe>();
 
 		services

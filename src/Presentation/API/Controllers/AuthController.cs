@@ -23,6 +23,7 @@ public class AuthController(
 	ITokenService tokenService,
 	IUserService userService,
 	IAuthAuditService authAuditService,
+	ILiveConnectionRevoker liveConnections,
 	ILogger<AuthController> logger,
 	TimeProvider timeProvider) : ControllerBase
 {
@@ -257,6 +258,12 @@ public class AuthController(
 			// concurrency-stamp mismatch). Fail closed so the caller re-authenticates with the new password.
 			return TypedResults.Unauthorized();
 		}
+
+		// The stamp rotated with the password, so every open WebSocket carries a stale one. Close them
+		// only now, after the new session is saved: a socket closed earlier reconnects at once, and its
+		// refresh with the old refresh token would rotate the user row and fail the save above, turning a
+		// successful password change into a 401. This client reconnects with the token below.
+		liveConnections.RevokeUser(user.Id);
 
 		await LogAuthEventAsync(nameof(AuthEventType.PasswordChanged), user.Id, user.Email, true);
 

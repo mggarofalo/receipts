@@ -37,6 +37,9 @@ public static class ProgramService
 		services.AddSingleton<IAuthorizationMiddlewareResultHandler, AuthorizationLoggingHandler>();
 
 		services.AddSignalR();
+		services.AddSingleton<API.Hubs.EntityHubConnections>();
+		services.AddSingleton<ILiveConnectionRevoker>(provider => provider.GetRequiredService<API.Hubs.EntityHubConnections>());
+		services.AddSingleton<API.Hubs.IEntityHubAudience, API.Hubs.EntityHubAudience>();
 		services.AddSingleton<IEntityChangeNotifier, EntityChangeNotifier>();
 		services.AddSingleton<ICommittedChangePublisher, CommittedChangePublisher>();
 
