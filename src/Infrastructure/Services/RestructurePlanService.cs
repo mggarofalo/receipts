@@ -266,6 +266,10 @@ public sealed class RestructurePlanService(IDbContextFactory<ApplicationDbContex
 		DateTimeOffset now = Truncate(clock.GetUtcNow());
 		if (!await TaxonomyService.IsEnabledAdminAsync(db, actor, now, ct))
 		{ throw new TaxonomyException(403, "An enabled administrator is required to restructure categories."); }
+		List<HistoricalOperationState> others = await db.HistoricalOperations.AsNoTracking()
+			.Where(x => x.Kind == HistoricalOperationKind.RestructureV1 && x.Id != applicationId).Select(x => x.State).ToListAsync(ct);
+		if (others.Any(RestructureAdmission.IsUnfinished))
+		{ throw new TaxonomyException(409, "Another restructure is still running. Finish or cancel it before undoing this one."); }
 		List<TaxonomyNode> current = [.. (await NodesAsync(db, head.RevisionId, ct)).Values];
 		// Content, not revision identity: an edit that was itself put back, or a later restructure that was undone, is fine.
 		if (!RestructurePlanner.Unchanged([.. (await NodesAsync(db, application.AppliedRevisionId, ct)).Values], current))

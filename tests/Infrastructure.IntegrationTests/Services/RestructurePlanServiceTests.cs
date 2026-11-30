@@ -273,6 +273,37 @@ public sealed class RestructurePlanServiceTests(PostgresFixture server) : Restru
 	}
 
 	[Fact]
+	public async Task ACancelledRestructureCannotBeUndoneWhileAnotherIsUnfinished()
+	{
+		// Arrange: a restructure cancelled partway, then a different plan that changes no categories, left unapplied.
+		Seed seed = await SeedAsync();
+		await AddItemsAsync(seed, seed.Placeholder, 3, seed.Pantry);
+		RestructureApplicationSummary cancelled = await Service().BeginAsync(Actor, Guid.NewGuid(), Plan(seed, DateTimeOffset.UtcNow));
+		await Service().ApplyChunkAsync(Actor, cancelled.Id, 1);
+		await Service().CancelAsync(Actor, cancelled.Id);
+		Guid head = (await Tree().ReadAsync(null))!.Id;
+		RestructurePlan nextPlan = new(RestructurePlan.FormatName, 1, Guid.NewGuid(), "No category changes", head, DateTimeOffset.UtcNow, [], []);
+		RestructureApplicationSummary next = await Service().BeginAsync(Actor, Guid.NewGuid(), nextPlan);
+
+		// Act
+		Func<Task> undo = () => Service().UndoChunkAsync(Actor, cancelled.Id, 100);
+		TaxonomyException refused = (await undo.Should().ThrowAsync<TaxonomyException>()).Which;
+		RestructureApplicationSummary stillCancelled = await Service().ReadAsync(cancelled.Id);
+		RestructureApplicationSummary finished = await ApplyAllAsync(next.Id);
+		Guid headAfterNext = (await Tree().ReadAsync(null))!.Id;
+		RestructureApplicationSummary undone = await UndoAllAsync(cancelled.Id);
+
+		// Assert
+		next.State.Should().Be(HistoricalOperationState.Preview);
+		refused.Status.Should().Be(409);
+		stillCancelled.State.Should().Be(HistoricalOperationState.Cancelled);
+		finished.State.Should().Be(HistoricalOperationState.Completed);
+		headAfterNext.Should().Be(head);
+		undone.State.Should().Be(HistoricalOperationState.Undone);
+		undone.Progress.Undone.Should().Be(1);
+	}
+
+	[Fact]
 	public async Task AnUnappliedRestructureBlocksADifferentPlan()
 	{
 		// Arrange

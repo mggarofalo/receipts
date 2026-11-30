@@ -57,4 +57,20 @@ public class RestructureAdmissionTests
 		// Assert
 		blocks.Should().BeFalse();
 	}
+
+	[Theory]
+	[InlineData(HistoricalOperationState.Preview, true)]
+	[InlineData(HistoricalOperationState.Applying, true)]
+	[InlineData(HistoricalOperationState.Completed, false)]
+	[InlineData(HistoricalOperationState.Cancelled, false)]
+	[InlineData(HistoricalOperationState.Undoing, true)]
+	[InlineData(HistoricalOperationState.Undone, false)]
+	public void OnlyARestructureBeingAppliedOrUndoneIsUnfinished(HistoricalOperationState state, bool expected)
+	{
+		// Act
+		bool unfinished = RestructureAdmission.IsUnfinished(state);
+
+		// Assert
+		unfinished.Should().Be(expected);
+	}
 }

@@ -16,6 +16,10 @@ public static class RestructureAdmission
 	public static bool Blocks(HistoricalOperationState state, bool samePlan) =>
 		state != HistoricalOperationState.Undone && (samePlan || IsUnfinished(state));
 
-	private static bool IsUnfinished(HistoricalOperationState state) => state is HistoricalOperationState.Preview
+	/// <summary>
+	/// Whether a restructure in <paramref name="state"/> is still being applied or undone. Nothing else may begin, or begin
+	/// undoing, while one is.
+	/// </summary>
+	public static bool IsUnfinished(HistoricalOperationState state) => state is HistoricalOperationState.Preview
 		or HistoricalOperationState.Applying or HistoricalOperationState.Undoing;
 }
