@@ -15,9 +15,10 @@ namespace Infrastructure.Services;
 internal static partial class PortableCatalogArchive
 {
 	private static readonly JsonSerializerOptions JsonOptions = new() { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, MaxDepth = 8 };
-	private static readonly string[] Origins = ["unassigned", "legacy_unknown", "automatic", "manual", "template", "reviewed", "mapped", "excluded", "purchase_excluded"];
-	internal sealed record Assignment(Guid Id, string Origin, Guid? MappingId, Guid? AssignmentId);
-	internal sealed record ReviewEvidence(Guid Id, NormalizationReviewState State, string? SourceHash, Guid? TargetId, string? Reason,
+	// Archive records keep their string wire format: the vocabulary enums serialize as their wire names,
+	// and an unknown name fails the read.
+	internal sealed record Assignment(Guid Id, NormalizationOrigin Origin, Guid? MappingId, Guid? AssignmentId);
+	internal sealed record ReviewEvidence(Guid Id, NormalizationReviewState State, string? SourceHash, Guid? TargetId, NormalizationReviewReason? Reason,
 		string? ExclusionReason, Guid? DecisionId, string? ReviewedBy, DateTimeOffset? ReviewedAt, Guid? MappingRevision);
 
 	internal static async Task ExportAsync(ApplicationDbContext source, SqliteConnection sqlite, CancellationToken ct)
@@ -45,8 +46,7 @@ internal static partial class PortableCatalogArchive
 		await foreach (var item in source.ReceiptItems.IgnoreQueryFilters().IgnoreAutoIncludes().AsNoTracking().AsAsyncEnumerable().WithCancellation(ct))
 		{
 			await WriteAsync("assignment", item.Id, new Assignment(item.Id, item.NormalizationOrigin, item.NormalizationMappingId, item.NormalizationAssignmentId));
-			await WriteAsync("review_evidence", item.Id, new ReviewEvidence(item.Id, item.NormalizationReviewState, item.ReviewedSourceHash, item.ReviewedTargetId,
-				item.NormalizationReviewReason, item.NormalizationExclusionReason, item.NormalizationReviewDecisionId, item.ReviewedBy, item.ReviewedAt, item.ReviewMappingRevision));
+			await WriteAsync("review_evidence", item.Id, ToArchive(item.Id, item.NormalizationReview));
 		}
 		await foreach (var request in source.ReceiptWriteRequests.AsNoTracking().AsAsyncEnumerable().WithCancellation(ct))
 		{ await WriteAsync("write_request", RequestArchiveId(request), request); }
@@ -69,7 +69,7 @@ internal static partial class PortableCatalogArchive
 			{
 				Guid id = Guid.Parse(reader.GetString(0));
 				var item = await context.ReceiptItems.IgnoreAutoIncludes().SingleAsync(item => item.Id == id, ct);
-				item.NormalizationOrigin = item.NormalizedDescriptionId.HasValue ? "legacy_unknown" : "unassigned";
+				item.NormalizationOrigin = item.NormalizedDescriptionId.HasValue ? NormalizationOrigin.LegacyUnknown : NormalizationOrigin.Unassigned;
 				item.NormalizationMappingId = null;
 				item.NormalizationAssignmentId = Guid.NewGuid();
 			}
@@ -182,25 +182,33 @@ internal static partial class PortableCatalogArchive
 		bool activeTarget = item.NormalizedDescriptionId is Guid targetId && state.ActiveTargets.Contains(targetId);
 		ValidateReview(evidence, new Assignment(id, item.NormalizationOrigin, item.NormalizationMappingId, item.NormalizationAssignmentId),
 			NormalizationCatalogPolicy.Hash(new(location, item.Description, item.ReceiptItemCode)), item.NormalizedDescriptionId, activeTarget, mapping);
-		if (evidence.State == NormalizationReviewState.NeedsReview)
-		{
-			// Archives written before every NeedsReview write cleared its evidence can still carry leftovers.
-			item.RequireReview(evidence.Reason);
-		}
-		else
-		{
-			item.NormalizationReviewState = evidence.State;
-			item.NormalizationReviewReason = evidence.Reason;
-			// Only Excluded evidence carries a reason; older archives can hold a leftover on Verified rows.
-			item.NormalizationExclusionReason = evidence.State == NormalizationReviewState.Excluded ? evidence.ExclusionReason : null;
-			item.NormalizationReviewDecisionId = evidence.DecisionId;
-			item.ReviewedTargetId = evidence.TargetId;
-			item.ReviewedSourceHash = evidence.SourceHash;
-			item.ReviewedBy = evidence.ReviewedBy;
-			item.ReviewedAt = evidence.ReviewedAt;
-			item.ReviewMappingRevision = evidence.MappingRevision;
-		}
+		item.RecordReview(ToReview(evidence));
 		context.RestoredReviewEvidence.Add(id);
+	}
+
+	/// <summary>The archive form of a stored review. Awaiting review exports no evidence.</summary>
+	internal static ReviewEvidence ToArchive(Guid id, NormalizationReview review)
+	{
+		Domain.NormalizedDescriptions.ReviewEvidence? decision = review.Decision;
+		return new(id, review.State, decision?.SourceHash, review.ConfirmedTargetId, review.Reason, review.ExclusionReasonIfExcluded,
+			decision?.DecisionId, decision?.ReviewedBy, decision?.ReviewedAt, decision?.MappingRevision);
+	}
+
+	/// <summary>
+	/// The review an archive record restores, after <see cref="ValidateReview"/> accepted it. Only what the state allows
+	/// is kept: archives written before every NeedsReview write cleared its evidence can carry leftovers (and a decided
+	/// authority as the pending reason), and older Verified rows can carry an exclusion reason. Old archives are
+	/// normalised, not rejected.
+	/// </summary>
+	internal static NormalizationReview ToReview(ReviewEvidence evidence)
+	{
+		if (evidence.State == NormalizationReviewState.NeedsReview)
+		{ return new NormalizationReview.NeedsReview(evidence.Reason is { } reason && reason.IsPending() ? reason : null); }
+		Domain.NormalizedDescriptions.ReviewEvidence decision = new(evidence.DecisionId!.Value, evidence.SourceHash!, evidence.ReviewedBy!,
+			evidence.ReviewedAt!.Value, evidence.MappingRevision);
+		return evidence.State == NormalizationReviewState.Excluded
+			? new NormalizationReview.Excluded(evidence.ExclusionReason!, decision)
+			: new NormalizationReview.Verified(evidence.TargetId!.Value, decision);
 	}
 
 	internal static T Read<T>(string payload)

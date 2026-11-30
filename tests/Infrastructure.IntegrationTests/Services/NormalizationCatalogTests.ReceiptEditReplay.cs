@@ -32,9 +32,9 @@ public sealed partial class NormalizationCatalogTests
 		var receiptRows = await service.GetByReceiptIdAsync(saved.Receipt.Id, 0, 10, Application.Models.SortParams.Default, CancellationToken.None);
 		foreach (var projection in new[] { all.Data.Single(), receiptRows.Data.Single(), (await service.GetByIdAsync(original.Id, CancellationToken.None))! })
 		{
-			projection.NormalizationReviewState.Should().Be(NormalizationReviewState.Verified);
+			projection.NormalizationReview.State.Should().Be(NormalizationReviewState.Verified);
 			projection.NormalizationRevision.Should().Be(reviewed.NormalizationRevision);
-			projection.NormalizationReviewDecisionId.Should().Be(reviewed.NormalizationReviewDecisionId);
+			(projection.NormalizationReview.Decision?.DecisionId).Should().Be(reviewed.NormalizationReviewDecisionId);
 		}
 
 		await service.UpdateAsync([Edit()], saved.Receipt.Id, requestId, CancellationToken.None);

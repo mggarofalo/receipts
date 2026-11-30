@@ -2664,16 +2664,11 @@ public class ReportServiceTests
 			ReceiptItemEntity item = entry.Entity;
 			if (item.NormalizedDescriptionId is null) { continue; }
 			string hash = Application.Normalization.NormalizationCatalogPolicy.Hash(new(receipts[item.ReceiptId].Location, item.Description, item.ReceiptItemCode));
-			item.NormalizationOrigin = "reviewed";
+			item.NormalizationOrigin = Domain.NormalizedDescriptions.NormalizationOrigin.Reviewed;
 			item.NormalizationAssignmentId = Guid.NewGuid();
-			item.NormalizationReviewDecisionId = item.NormalizationAssignmentId;
-			item.NormalizationReviewState = Domain.NormalizedDescriptions.NormalizationReviewState.Verified;
-			item.NormalizationReviewReason = "purchase_review";
 			item.NormalizationSourceHash = hash;
-			item.ReviewedSourceHash = hash;
-			item.ReviewedTargetId = item.NormalizedDescriptionId;
-			item.ReviewedBy = "report-fixture-reviewer";
-			item.ReviewedAt = DateTimeOffset.UtcNow;
+			item.RecordReview(new Domain.NormalizedDescriptions.NormalizationReview.Verified(item.NormalizedDescriptionId.Value,
+				new Domain.NormalizedDescriptions.ReviewEvidence(item.NormalizationAssignmentId.Value, hash, "report-fixture-reviewer", DateTimeOffset.UtcNow, null)));
 		}
 	}
 }

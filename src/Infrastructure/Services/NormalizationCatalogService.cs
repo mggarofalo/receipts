@@ -82,14 +82,15 @@ public sealed partial class NormalizationCatalogService(
 						Description = item.Description.Trim(' '),
 						Code = item.ReceiptItemCode == null || item.ReceiptItemCode.Trim(' ') == "" ? null : item.ReceiptItemCode.Trim(' '),
 						NormalizationOrigin = item.NormalizationReviewState == NormalizationReviewState.NeedsReview
-							? item.NormalizedDescriptionId != null ? "legacy_unknown" : item.NormalizationOrigin == "automatic" ? "automatic" : "unassigned"
-							: item.NormalizationReviewState == NormalizationReviewState.Excluded ? "excluded" : item.NormalizationOrigin,
+							? item.NormalizedDescriptionId != null ? NormalizationOrigin.LegacyUnknown
+								: item.NormalizationOrigin == NormalizationOrigin.Automatic ? NormalizationOrigin.Automatic : NormalizationOrigin.Unassigned
+							: item.NormalizationReviewState == NormalizationReviewState.Excluded ? NormalizationOrigin.Excluded : item.NormalizationOrigin,
 						Blocked = (item.NormalizationReviewState != NormalizationReviewState.NeedsReview
 							&& item.NormalizationReviewState != NormalizationReviewState.Excluded
-							&& item.NormalizationOrigin != "mapped" && item.NormalizationOrigin != "excluded")
+							&& item.NormalizationOrigin != NormalizationOrigin.Mapped && item.NormalizationOrigin != NormalizationOrigin.Excluded)
 							|| context.NormalizedDescriptions.Any(target => target.Status == NormalizedDescriptionStatus.Rejected
 								&& (target.Id == item.NormalizedDescriptionId || target.CanonicalName.ToLower() == item.Description.Trim(' ').ToLower())),
-						Revisable = (item.NormalizationOrigin == "mapped" || item.NormalizationOrigin == "excluded")
+						Revisable = (item.NormalizationOrigin == NormalizationOrigin.Mapped || item.NormalizationOrigin == NormalizationOrigin.Excluded)
 							&& item.NormalizationAssignmentId != null && context.NormalizationSourceMappings.Any(mapping => mapping.Id == item.NormalizationMappingId
 								&& mapping.State == "revoked" && mapping.TargetId == item.NormalizedDescriptionId)
 					};
@@ -100,11 +101,11 @@ public sealed partial class NormalizationCatalogService(
 			group.Key.Description,
 			group.Key.Code,
 			Total = group.Count(),
-			Unassigned = group.Count(row => row.NormalizationOrigin == "unassigned" && !row.Blocked && !row.Revisable),
-			Legacy = group.Count(row => row.NormalizationOrigin == "legacy_unknown" && !row.Blocked && !row.Revisable),
-			Automatic = group.Count(row => row.NormalizationOrigin == "automatic" && !row.Blocked && !row.Revisable),
-			Mapped = group.Count(row => row.NormalizationOrigin == "mapped" && !row.Revisable && !row.Blocked),
-			Excluded = group.Count(row => row.NormalizationOrigin == "excluded" && !row.Revisable && !row.Blocked),
+			Unassigned = group.Count(row => row.NormalizationOrigin == NormalizationOrigin.Unassigned && !row.Blocked && !row.Revisable),
+			Legacy = group.Count(row => row.NormalizationOrigin == NormalizationOrigin.LegacyUnknown && !row.Blocked && !row.Revisable),
+			Automatic = group.Count(row => row.NormalizationOrigin == NormalizationOrigin.Automatic && !row.Blocked && !row.Revisable),
+			Mapped = group.Count(row => row.NormalizationOrigin == NormalizationOrigin.Mapped && !row.Revisable && !row.Blocked),
+			Excluded = group.Count(row => row.NormalizationOrigin == NormalizationOrigin.Excluded && !row.Revisable && !row.Blocked),
 			Revisable = group.Count(row => row.Revisable && !row.Blocked),
 			Protected = group.Count(row => row.Blocked)
 		});
@@ -155,22 +156,23 @@ public sealed partial class NormalizationCatalogService(
 		await AuthorizeAsync(context, actor, cancellationToken);
 		var facts = Live(context).Select(item => new
 		{
-			Origin = item.NormalizationReviewState == NormalizationReviewState.Excluded ? "excluded" : item.NormalizationOrigin,
+			Origin = item.NormalizationReviewState == NormalizationReviewState.Excluded ? NormalizationOrigin.Excluded : item.NormalizationOrigin,
 			Reviewed = item.NormalizationReviewState != NormalizationReviewState.NeedsReview,
 			Linked = item.NormalizedDescriptionId != null,
 			Rejected = context.NormalizedDescriptions.Any(target => target.Status == NormalizedDescriptionStatus.Rejected
 				&& (target.Id == item.NormalizedDescriptionId || target.CanonicalName.ToLower() == item.Description.Trim(' ').ToLower())),
-			Revisable = (item.NormalizationOrigin == "mapped" || item.NormalizationOrigin == "excluded")
+			Revisable = (item.NormalizationOrigin == NormalizationOrigin.Mapped || item.NormalizationOrigin == NormalizationOrigin.Excluded)
 				&& item.NormalizationAssignmentId != null && context.NormalizationSourceMappings.Any(mapping => mapping.Id == item.NormalizationMappingId
 					&& mapping.State == "revoked" && mapping.TargetId == item.NormalizedDescriptionId)
 		});
-		var counts = await facts.Select(item => new
-		{
-			Origin = item.Rejected ? "protected" : item.Revisable ? "revisable"
-				: !item.Reviewed ? item.Linked ? "legacy_unknown" : item.Origin == "automatic" ? "automatic" : "unassigned"
-				: item.Origin == "mapped" || item.Origin == "excluded" ? item.Origin : "reviewed"
-		}).GroupBy(item => item.Origin).Select(group => new { Origin = group.Key, Count = group.Count() })
-			.ToDictionaryAsync(row => row.Origin, row => row.Count, cancellationToken);
+		// Group on the typed facts in SQL; the coverage bucket names (which add protected and revisable to the
+		// origin vocabulary) are assigned here.
+		var factCounts = await facts.GroupBy(item => new { item.Rejected, item.Revisable, item.Reviewed, item.Linked, item.Origin })
+			.Select(group => new { group.Key, Count = group.Count() }).ToListAsync(cancellationToken);
+		Dictionary<string, int> counts = factCounts.GroupBy(row => row.Key.Rejected ? "protected" : row.Key.Revisable ? "revisable"
+				: !row.Key.Reviewed ? row.Key.Linked ? "legacy_unknown" : row.Key.Origin == NormalizationOrigin.Automatic ? "automatic" : "unassigned"
+				: row.Key.Origin.IsMappingOwned() ? row.Key.Origin.ToWire() : "reviewed")
+			.ToDictionary(group => group.Key, group => group.Sum(row => row.Count));
 		var live = Live(context);
 		int verifiedItems = await live.CountAsync(item => item.NormalizationReviewState == NormalizationReviewState.Verified, cancellationToken);
 		int excludedItems = await live.CountAsync(item => item.NormalizationReviewState == NormalizationReviewState.Excluded, cancellationToken);

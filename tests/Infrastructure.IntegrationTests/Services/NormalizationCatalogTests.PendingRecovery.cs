@@ -17,18 +17,18 @@ public sealed partial class NormalizationCatalogTests
 		{
 			var target = await CanonicalAsync($"Identity {i}");
 			targets.Add(target);
-			await ItemsAsync(Source, 1, "legacy_unknown", target.Id);
+			await ItemsAsync(Source, 1, NormalizationOrigin.LegacyUnknown, target.Id);
 		}
 		var excluded = await CanonicalAsync("A different scope");
-		await ItemsAsync(Source with { Location = "Store B" }, 1, "legacy_unknown", excluded.Id);
-		await ItemsAsync(Source with { ItemCode = "456" }, 1, "legacy_unknown", excluded.Id);
-		await ItemsAsync(Source with { Description = Source.Description.ToLowerInvariant() }, 1, "legacy_unknown", excluded.Id);
-		await ItemsAsync(Source with { ItemCode = null }, 1, "legacy_unknown", excluded.Id);
-		await ItemsAsync(Source with { ItemCode = Source.ItemCode + "\t" }, 1, "legacy_unknown", excluded.Id);
+		await ItemsAsync(Source with { Location = "Store B" }, 1, NormalizationOrigin.LegacyUnknown, excluded.Id);
+		await ItemsAsync(Source with { ItemCode = "456" }, 1, NormalizationOrigin.LegacyUnknown, excluded.Id);
+		await ItemsAsync(Source with { Description = Source.Description.ToLowerInvariant() }, 1, NormalizationOrigin.LegacyUnknown, excluded.Id);
+		await ItemsAsync(Source with { ItemCode = null }, 1, NormalizationOrigin.LegacyUnknown, excluded.Id);
+		await ItemsAsync(Source with { ItemCode = Source.ItemCode + "\t" }, 1, NormalizationOrigin.LegacyUnknown, excluded.Id);
 		await ItemsAsync(Source with { Location = " Store A ", Description = $" {Source.Description} ", ItemCode = " 123 " },
-			2, "legacy_unknown", targets[0].Id);
-		var deletedItem = await ItemsAsync(Source, 1, "legacy_unknown", excluded.Id);
-		var deletedParent = await ItemsAsync(Source, 1, "legacy_unknown", excluded.Id);
+			2, NormalizationOrigin.LegacyUnknown, targets[0].Id);
+		var deletedItem = await ItemsAsync(Source, 1, NormalizationOrigin.LegacyUnknown, excluded.Id);
+		var deletedParent = await ItemsAsync(Source, 1, NormalizationOrigin.LegacyUnknown, excluded.Id);
 		await using (var db = fixture.CreateDbContext())
 		{
 			(await db.NormalizedDescriptions.SingleAsync(x => x.Id == targets[0].Id)).Status = NormalizedDescriptionStatus.PendingReview;

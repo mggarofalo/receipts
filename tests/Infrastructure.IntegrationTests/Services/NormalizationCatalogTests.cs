@@ -69,10 +69,10 @@ public sealed partial class NormalizationCatalogTests(PostgresFixture server) : 
 		var target = await CanonicalAsync("Reviewed beef franks");
 		var old = await CanonicalAsync("BF FRANKS 8CT");
 		var unassigned = await ItemsAsync(Source, 1);
-		var legacy = await ItemsAsync(Source, 1, "legacy_unknown", old.Id);
-		var manual = await ItemsAsync(Source, 1, "manual", old.Id);
-		var template = await ItemsAsync(Source, 1, "template", old.Id);
-		var reviewed = await ItemsAsync(Source, 1, "reviewed", old.Id);
+		var legacy = await ItemsAsync(Source, 1, NormalizationOrigin.LegacyUnknown, old.Id);
+		var manual = await ItemsAsync(Source, 1, NormalizationOrigin.Manual, old.Id);
+		var template = await ItemsAsync(Source, 1, NormalizationOrigin.Template, old.Id);
+		var reviewed = await ItemsAsync(Source, 1, NormalizationOrigin.Reviewed, old.Id);
 		await ReviewExistingAsync(manual.Concat(template).Concat(reviewed).ToArray(), old);
 		var service = Service();
 		var preview = await service.PreviewAsync(Actor, Request(target) with { IncludeLegacyUnknown = includeLegacy }, CancellationToken.None);
@@ -190,7 +190,7 @@ public sealed partial class NormalizationCatalogTests(PostgresFixture server) : 
 		return entity;
 	}
 
-	private async Task<Guid[]> ItemsAsync(NormalizationSourceKey source, int count, string origin = "unassigned", Guid? target = null)
+	private async Task<Guid[]> ItemsAsync(NormalizationSourceKey source, int count, NormalizationOrigin origin = NormalizationOrigin.Unassigned, Guid? target = null)
 	{
 		await using var db = fixture.CreateDbContext();
 		var receipt = new ReceiptEntity { Id = Guid.NewGuid(), Location = source.Location, Date = new(2025, 1, 15), TaxAmountCurrency = Currency.USD };

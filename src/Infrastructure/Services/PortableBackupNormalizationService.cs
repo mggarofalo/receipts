@@ -167,7 +167,7 @@ public sealed class PortableBackupNormalizationService(TimeProvider timeProvider
 			await Execute("CREATE TABLE normalization_catalog(kind TEXT NOT NULL,id TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(kind,id))");
 			foreach (OfflineSourceObservation item in baseline.Observations.Where(o => o.EntityKind == "item"))
 			{
-				assignments.Add(item.EntityId, new(item.EntityId, item.LinkedCanonicalId.HasValue ? "legacy_unknown" : "unassigned", null, Id("legacy-assignment:" + item.EntityId)));
+				assignments.Add(item.EntityId, new(item.EntityId, item.LinkedCanonicalId.HasValue ? NormalizationOrigin.LegacyUnknown : NormalizationOrigin.Unassigned, null, Id("legacy-assignment:" + item.EntityId)));
 				reviews.Add(item.EntityId, new(item.EntityId, NormalizationReviewState.NeedsReview, null, null, null, null, null, null, null, null));
 			}
 		}
@@ -209,10 +209,10 @@ public sealed class PortableBackupNormalizationService(TimeProvider timeProvider
 				PortableCatalogArchive.ReviewEvidence evidence = reviews[item.EntityId];
 				Guid assignmentId = Id("consolidation-assignment:" + decision.DecisionId + ":" + item.EntityId);
 				assignments[item.EntityId] = assignment with { AssignmentId = assignmentId };
-				if (evidence.State == NormalizationReviewState.NeedsReview && evidence.Reason == "unavailable")
+				if (evidence.State == NormalizationReviewState.NeedsReview && evidence.Reason == NormalizationReviewReason.Unavailable)
 				{
-					assignments[item.EntityId] = new(item.EntityId, "legacy_unknown", null, assignmentId);
-					reviews[item.EntityId] = new(item.EntityId, NormalizationReviewState.NeedsReview, null, null, "legacy_unknown", null, null, null, null, null);
+					assignments[item.EntityId] = new(item.EntityId, NormalizationOrigin.LegacyUnknown, null, assignmentId);
+					reviews[item.EntityId] = new(item.EntityId, NormalizationReviewState.NeedsReview, null, null, NormalizationReviewReason.LegacyUnknown, null, null, null, null, null);
 				}
 				if (evidence.State != NormalizationReviewState.NeedsReview)
 				{
@@ -259,9 +259,9 @@ public sealed class PortableBackupNormalizationService(TimeProvider timeProvider
 			if (decision.EntityKind != "item") { continue; }
 			Guid assignmentId = Id("assignment:" + decision.DecisionId);
 			Guid? mappingId = decision.RememberSource ? Id("mapping:" + decision.SourceHash) : null;
-			assignments[decision.EntityId] = new(decision.EntityId, decision.RememberSource ? (decision.Exclude ? "excluded" : "mapped") : (decision.Exclude ? "purchase_excluded" : "reviewed"), mappingId, assignmentId);
+			assignments[decision.EntityId] = new(decision.EntityId, decision.RememberSource ? (decision.Exclude ? NormalizationOrigin.Excluded : NormalizationOrigin.Mapped) : (decision.Exclude ? NormalizationOrigin.PurchaseExcluded : NormalizationOrigin.Reviewed), mappingId, assignmentId);
 			reviews[decision.EntityId] = new(decision.EntityId, decision.Exclude ? NormalizationReviewState.Excluded : NormalizationReviewState.Verified, decision.SourceHash, decision.CanonicalId,
-				decision.RememberSource ? "approved_mapping" : (decision.Exclude ? "purchase_exclusion" : "purchase_review"), decision.ExclusionReason, assignmentId, actor, reviewedAt,
+				decision.RememberSource ? NormalizationReviewReason.ApprovedMapping : (decision.Exclude ? NormalizationReviewReason.PurchaseExclusion : NormalizationReviewReason.PurchaseReview), decision.ExclusionReason, assignmentId, actor, reviewedAt,
 				mappingId is Guid mapped ? mappings[mapped].Revision : null);
 		}
 		foreach (NormalizationSourceMappingEntity mapping in mappings.Values) { await Write("mapping", mapping.Id, mapping); }

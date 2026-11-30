@@ -55,11 +55,11 @@ public sealed partial class NormalizationCatalogTests
 		await ResetAsync();
 		var first = await CanonicalAsync("Beef franks");
 		var second = await CanonicalAsync("Turkey franks");
-		await ItemsAsync(Source, 2, "legacy_unknown", first.Id);
-		await ItemsAsync(Source with { Location = "Other store" }, 1, "legacy_unknown", second.Id);
-		await ItemsAsync(Source with { ItemCode = "Other code" }, 1, "legacy_unknown", second.Id);
-		await ItemsAsync(Source with { ItemCode = null }, 1, "legacy_unknown", second.Id);
-		var trashed = (await ItemsAsync(Source, 1, "legacy_unknown", second.Id)).Single();
+		await ItemsAsync(Source, 2, NormalizationOrigin.LegacyUnknown, first.Id);
+		await ItemsAsync(Source with { Location = "Other store" }, 1, NormalizationOrigin.LegacyUnknown, second.Id);
+		await ItemsAsync(Source with { ItemCode = "Other code" }, 1, NormalizationOrigin.LegacyUnknown, second.Id);
+		await ItemsAsync(Source with { ItemCode = null }, 1, NormalizationOrigin.LegacyUnknown, second.Id);
+		var trashed = (await ItemsAsync(Source, 1, NormalizationOrigin.LegacyUnknown, second.Id)).Single();
 		await using (var db = fixture.CreateDbContext())
 		{
 			await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE receipts.\"ReceiptItems\" SET \"DeletedAt\"=now() WHERE \"Id\"={trashed}");
@@ -69,7 +69,7 @@ public sealed partial class NormalizationCatalogTests
 		var isolated = await service.PreviewAsync(Source, null, 0, 10, CancellationToken.None);
 		isolated.SourceAmbiguous.Should().BeFalse("repeated purchases and other stores/codes or trashed rows cannot create ambiguity for this exact source");
 
-		await ItemsAsync(Source, 1, "legacy_unknown", second.Id);
+		await ItemsAsync(Source, 1, NormalizationOrigin.LegacyUnknown, second.Id);
 		await using var before = fixture.CreateDbContext();
 		var auditCount = await before.AuditLogs.CountAsync();
 		var ambiguous = await service.PreviewAsync(Source, null, 0, 10, CancellationToken.None);
@@ -86,8 +86,8 @@ public sealed partial class NormalizationCatalogTests
 		await ResetAsync();
 		var first = await CanonicalAsync("Beef franks");
 		var second = await CanonicalAsync("Turkey franks");
-		await ItemsAsync(Source, 1, "legacy_unknown", first.Id);
-		await ItemsAsync(Source, 1, "legacy_unknown", second.Id);
+		await ItemsAsync(Source, 1, NormalizationOrigin.LegacyUnknown, first.Id);
+		await ItemsAsync(Source, 1, NormalizationOrigin.LegacyUnknown, second.Id);
 		var remembered = EntryItem(new(ReceiptNormalizationIntentKind.ConfirmExisting, Guid.NewGuid(), NormalizationCatalogPolicy.Hash(Source), first.Id, first.NormalizationRevision, RememberSource: true));
 
 		Func<Task> remember = () => EntryWriter().CreateAsync(EntryReceipt(), [], [remembered], [], CancellationToken.None);

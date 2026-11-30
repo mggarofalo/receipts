@@ -64,7 +64,7 @@ public sealed partial class NormalizationCatalogTests
 					var restoredItems = await ReadAsync(ids);
 					restoredItems.Should().HaveCount(count).And.OnlyContain(item =>
 						item.NormalizedDescriptionId == target.Id && item.NormalizationMappingId == mapping.Id
-						&& item.NormalizationOrigin == "mapped" && item.NormalizationReviewState == NormalizationReviewState.Verified);
+						&& item.NormalizationOrigin == NormalizationOrigin.Mapped && item.NormalizationReviewState == NormalizationReviewState.Verified);
 					restoredItems.Select(item => new
 					{
 						item.Id,

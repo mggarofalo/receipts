@@ -1,4 +1,5 @@
 using Application.Normalization;
+using Domain.NormalizedDescriptions;
 using FluentAssertions;
 
 namespace Application.Tests.Normalization;
@@ -54,15 +55,15 @@ public sealed class NormalizationCatalogPolicyTests
 	}
 
 	[Theory]
-	[InlineData("manual")]
-	[InlineData("template")]
-	[InlineData("reviewed")]
-	[InlineData("mapped")]
-	[InlineData("legacy_unknown")]
-	[InlineData("future-unknown-origin")]
-	public void UnverifiedLinkedHistoryRequiresExplicitLegacyConsentRegardlessOfOrigin(string origin)
+	[InlineData(NormalizationOrigin.Manual)]
+	[InlineData(NormalizationOrigin.Template)]
+	[InlineData(NormalizationOrigin.Reviewed)]
+	[InlineData(NormalizationOrigin.Mapped)]
+	[InlineData(NormalizationOrigin.LegacyUnknown)]
+	[InlineData(NormalizationOrigin.Automatic)]
+	public void UnverifiedLinkedHistoryRequiresExplicitLegacyConsentRegardlessOfOrigin(NormalizationOrigin origin)
 	{
-		var facts = new CatalogAssignmentFacts(origin, true, true, false, false, origin == "template", false, false, true);
+		var facts = new CatalogAssignmentFacts(origin, true, true, false, false, origin == NormalizationOrigin.Template, false, false, true);
 		NormalizationCatalogPolicy.Classify(facts, false).Eligible.Should().BeFalse();
 		NormalizationCatalogPolicy.Classify(facts, true).Eligible.Should().BeTrue();
 		NormalizationCatalogPolicy.Classify(facts with { HasReviewedEvidence = true }, true).Eligible.Should().BeFalse();

@@ -40,7 +40,7 @@ internal static class CurrentBackupFixture
 			using var rows = await items.ExecuteReaderAsync();
 			while (await rows.ReadAsync())
 			{
-				source.ReceiptItems.Add(new() { Id = Guid.Parse(rows.GetString(0)), Description = "fixture catalog projection", Category = "", NormalizationOrigin = rows.IsDBNull(1) ? "unassigned" : "legacy_unknown", NormalizationAssignmentId = Guid.NewGuid() });
+				source.ReceiptItems.Add(new() { Id = Guid.Parse(rows.GetString(0)), Description = "fixture catalog projection", Category = "", NormalizationOrigin = rows.IsDBNull(1) ? Domain.NormalizedDescriptions.NormalizationOrigin.Unassigned : Domain.NormalizedDescriptions.NormalizationOrigin.LegacyUnknown, NormalizationAssignmentId = Guid.NewGuid() });
 			}
 		}
 		await source.SaveChangesAsync();

@@ -254,24 +254,32 @@ public class NormalizedDescriptionService(
 			.ToDictionaryAsync(parent => parent.Id, cancellationToken);
 		var oldMappings = await context.NormalizationSourceMappings.Where(mapping => mapping.TargetId == discardId)
 			.ToDictionaryAsync(mapping => mapping.Id, cancellationToken);
-		HashSet<Guid> transferable = items.Where(item => parents.TryGetValue(item.ReceiptId, out var parent)
-			&& ReceiptNormalizationPolicy.EvidenceIsCurrent(new(
-				item.ReviewedSourceHash == NormalizationCatalogPolicy.Hash(new(parent.Location, item.Description, item.ReceiptItemCode)),
-				item.NormalizationReviewDecisionId.HasValue && item.NormalizationReviewDecisionId == item.NormalizationAssignmentId,
-				item.ReviewedTargetId == discardId, discard.Status == NormalizedDescriptionStatus.Active,
-				item.NormalizationReviewReason == "purchase_review",
+		// Only a current Verified review moves with the product; its evidence is re-issued for the kept product.
+		Dictionary<Guid, NormalizationReview.Verified> transferable = [];
+		foreach (ReceiptItemEntity item in items)
+		{
+			if (!parents.TryGetValue(item.ReceiptId, out var parent) || item.NormalizationReview is not NormalizationReview.Verified verified) { continue; }
+			ReviewEvidence evidence = verified.Evidence;
+			bool current = ReceiptNormalizationPolicy.EvidenceIsCurrent(new(
+				evidence.SourceHash == NormalizationCatalogPolicy.Hash(new(parent.Location, item.Description, item.ReceiptItemCode)),
+				evidence.DecisionId == item.NormalizationAssignmentId,
+				verified.TargetId == discardId, discard.Status == NormalizedDescriptionStatus.Active,
+				evidence.IsIndependent,
 				item.NormalizationMappingId is Guid mappingId && oldMappings.TryGetValue(mappingId, out var mapping)
-					&& mapping.State == "active" && mapping.Revision == item.ReviewMappingRevision,
-				item.NormalizationReviewState))).Select(item => item.Id).ToHashSet();
+					&& mapping.State == "active" && mapping.Revision == evidence.MappingRevision,
+				verified.State));
+			if (current) { transferable.Add(item.Id, verified); }
+		}
 
 		foreach (ReceiptItemEntity item in items)
 		{
 			item.NormalizedDescriptionId = keepId;
-			if (transferable.Contains(item.Id))
+			if (transferable.TryGetValue(item.Id, out NormalizationReview.Verified? verified))
 			{
-				item.ReviewedTargetId = keepId;
-				item.NormalizationAssignmentId = Guid.NewGuid();
-				item.NormalizationReviewDecisionId = item.NormalizationAssignmentId;
+				Guid assignment = Guid.NewGuid();
+				item.NormalizationAssignmentId = assignment;
+				item.RecordReview(new NormalizationReview.Verified(keepId, new ReviewEvidence(assignment, verified.Evidence.SourceHash,
+					verified.Evidence.ReviewedBy, verified.Evidence.ReviewedAt, verified.Evidence.MappingRevision)));
 			}
 			else
 			{

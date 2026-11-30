@@ -4,6 +4,7 @@ using Application.Interfaces.Services;
 using Application.Models;
 using Application.Utilities;
 using Common;
+using Domain.NormalizedDescriptions;
 using Infrastructure.Entities.Core;
 using Infrastructure.Interfaces;
 using Microsoft.Data.Sqlite;
@@ -787,7 +788,7 @@ public partial class BackupImportService(
 				// while the raw description still matches the target's existing classification.
 				bool preserveAssignment = archiveAssignments.TryGetValue(id, out Guid archiveAssignmentId)
 					&& existing.NormalizationAssignmentId == archiveAssignmentId
-					&& existing.NormalizationOrigin == "legacy_unknown" && existing.NormalizationMappingId is null
+					&& existing.NormalizationOrigin == NormalizationOrigin.LegacyUnknown && existing.NormalizationMappingId is null
 					&& existing.NormalizedDescriptionId == canonicalId
 					&& existing.ReceiptId == receiptId && existing.Description == description && existing.ReceiptItemCode == receiptItemCode;
 				if (hasCuration || !string.Equals(existing.Description, description, StringComparison.Ordinal))
@@ -795,7 +796,7 @@ public partial class BackupImportService(
 					existing.NormalizedDescriptionId = canonicalId;
 				}
 				existing.ReceiptId = receiptId;
-				existing.NormalizationOrigin = existing.NormalizedDescriptionId.HasValue ? "legacy_unknown" : "unassigned";
+				existing.NormalizationOrigin = existing.NormalizedDescriptionId.HasValue ? NormalizationOrigin.LegacyUnknown : NormalizationOrigin.Unassigned;
 				existing.NormalizationMappingId = null;
 				if (!preserveAssignment) { existing.NormalizationAssignmentId = Guid.NewGuid(); }
 				existing.ReceiptItemCode = receiptItemCode;
@@ -826,7 +827,7 @@ public partial class BackupImportService(
 					Category = category,
 					Subcategory = subcategory,
 					NormalizedDescriptionId = canonicalId,
-					NormalizationOrigin = canonicalId.HasValue ? "legacy_unknown" : "unassigned",
+					NormalizationOrigin = canonicalId.HasValue ? NormalizationOrigin.LegacyUnknown : NormalizationOrigin.Unassigned,
 					NormalizationAssignmentId = Guid.NewGuid(),
 				});
 				created++;

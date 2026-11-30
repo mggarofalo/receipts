@@ -115,15 +115,19 @@ public class ReceiptWithItemsMapperTests
 	[Fact]
 	public void ToResponse_CountsPersistedReviewStatesIndependentlyOfProductForeignKeys()
 	{
-		var states = new[] { Domain.NormalizedDescriptions.NormalizationReviewState.Verified,
-						Domain.NormalizedDescriptions.NormalizationReviewState.NeedsReview,
-						Domain.NormalizedDescriptions.NormalizationReviewState.Excluded };
+		var evidence = new Domain.NormalizedDescriptions.ReviewEvidence(Guid.NewGuid(), "source", "reviewer", DateTimeOffset.UnixEpoch, null);
+		var reviews = new Domain.NormalizedDescriptions.NormalizationReview[]
+		{
+			new Domain.NormalizedDescriptions.NormalizationReview.Verified(Guid.NewGuid(), evidence),
+			new Domain.NormalizedDescriptions.NormalizationReview.NeedsReview(null),
+			new Domain.NormalizedDescriptions.NormalizationReview.Excluded("not a product", evidence),
+		};
 		var aggregate = new ReceiptWithItems
 		{
 			Receipt = new Receipt(Guid.NewGuid(), "Store", new DateOnly(2025, 1, 1), new Money(0, Currency.USD)),
-			Items = states.Select(state => new ReceiptItem(Guid.NewGuid(), null, "Raw", 1,
+			Items = reviews.Select(review => new ReceiptItem(Guid.NewGuid(), null, "Raw", 1,
 					new Money(2, Currency.USD), new Money(2, Currency.USD), "Food", null)
-			{ NormalizationReviewState = state }).ToList(),
+			{ NormalizationReview = review }).ToList(),
 			Adjustments = []
 		};
 		var response = _mapper.ToResponse(aggregate);

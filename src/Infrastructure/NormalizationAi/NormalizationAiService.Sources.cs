@@ -64,7 +64,7 @@ public sealed partial class NormalizationAiService
 						&& work.SourceHash == automatic.SourceHash && work.SourceRevision == item.NormalizationRevision))
 					.Where(item => (item.NormalizationReviewState == NormalizationReviewState.NeedsReview
 						&& (item.NormalizedDescriptionId == null || selection.IncludeLegacyUnknown))
-						|| ((item.NormalizationOrigin == "mapped" || item.NormalizationOrigin == "excluded") && item.NormalizationAssignmentId != null
+						|| ((item.NormalizationOrigin == NormalizationOrigin.Mapped || item.NormalizationOrigin == NormalizationOrigin.Excluded) && item.NormalizationAssignmentId != null
 							&& read.NormalizationSourceMappings.Any(mapping => mapping.Id == item.NormalizationMappingId && mapping.State == "revoked" && mapping.TargetId == item.NormalizedDescriptionId)))
 					.Where(item => !read.NormalizedDescriptions.Any(target => target.Status == NormalizedDescriptionStatus.Rejected
 						&& (target.Id == item.NormalizedDescriptionId || target.CanonicalName.ToLower() == item.Description.Trim(' ').ToLower())))

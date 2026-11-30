@@ -79,7 +79,7 @@ public sealed partial class NormalizationCatalogTests
 		}
 		var current = (await ReadAsync([pending.Id])).Single();
 		current.NormalizedDescriptionId.Should().Be(changedField == "description" ? changed.Id : exact.Id);
-		current.NormalizationOrigin.Should().Be("mapped");
+		current.NormalizationOrigin.Should().Be(NormalizationOrigin.Mapped);
 		current.NormalizationMappingId.Should().Be(mappingId);
 		current.NormalizationReviewState.Should().Be(NormalizationReviewState.Verified);
 		if (changedField != "location")
