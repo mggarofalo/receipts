@@ -311,3 +311,112 @@ it("shows the automatically applied count in technical activity", async () => {
   );
   expect(label.nextElementSibling).toHaveTextContent("8");
 });
+
+describe("save outcome messages", () => {
+  const newer = "33333333-3333-4333-8333-333333333333";
+
+  async function editAndSave(user: ReturnType<typeof userEvent.setup>) {
+    await screen.findByRole("checkbox", { name: /enable automatic/i });
+    await user.clear(screen.getByLabelText(/daily request limit/i));
+    await user.type(screen.getByLabelText(/daily request limit/i), "15");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+  }
+
+  function conflictOnce() {
+    mockClient.PUT.mockImplementationOnce(async () => ({
+      data: undefined,
+      error: { status: 409, detail: "Changed" },
+      response: { status: 409 },
+    }));
+  }
+
+  it("announces a successful save as a status", async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(<CategoryAssistanceSettings />);
+    await editAndSave(user);
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Assistance settings saved.",
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("raises a failed save as an alert", async () => {
+    mockClient.PUT.mockResolvedValueOnce({
+      data: undefined,
+      error: { status: 400, detail: "Daily limit is too high." },
+      response: { status: 400 },
+    });
+    const user = userEvent.setup();
+    renderWithQueryClient(<CategoryAssistanceSettings />);
+    await editAndSave(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Daily limit is too high.",
+    );
+    expect(screen.getByRole("button", { name: "Save settings" })).toBeEnabled();
+  });
+
+  it("keeps the refresh action and alerts when refreshing after a conflict fails", async () => {
+    let settingsReads = 0;
+    mockClient.GET.mockImplementation(async (path: string) => {
+      if (path.endsWith("/status")) return ok(ready);
+      if (path.endsWith("/settings")) {
+        if (settingsReads++ === 0) return ok(current);
+        return {
+          data: undefined,
+          error: { status: 503, detail: "Settings are unavailable." },
+          response: { status: 503 },
+        };
+      }
+      throw new Error(path);
+    });
+    conflictOnce();
+    const user = userEvent.setup();
+    renderWithQueryClient(<CategoryAssistanceSettings />);
+    await editAndSave(user);
+    await user.click(
+      await screen.findByRole("button", { name: "Refresh revision" }),
+    );
+
+    expect(
+      await screen.findByText("Settings are unavailable."),
+    ).toHaveAttribute("role", "alert");
+    expect(
+      screen.queryByText(/Current settings loaded/),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Refresh revision" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Save settings" }),
+    ).toBeDisabled();
+    expect(mockClient.PUT).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads the current settings after a conflict and re-enables save", async () => {
+    let settingsReads = 0;
+    mockClient.GET.mockImplementation(async (path: string) => {
+      if (path.endsWith("/status")) return ok(ready);
+      if (path.endsWith("/settings"))
+        return ok({
+          ...current,
+          revision: settingsReads++ ? newer : current.revision,
+        });
+      throw new Error(path);
+    });
+    conflictOnce();
+    const user = userEvent.setup();
+    renderWithQueryClient(<CategoryAssistanceSettings />);
+    await editAndSave(user);
+    await user.click(
+      await screen.findByRole("button", { name: "Refresh revision" }),
+    );
+
+    expect(
+      await screen.findByText(/Current settings loaded/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Refresh revision" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save settings" })).toBeEnabled();
+  });
+});

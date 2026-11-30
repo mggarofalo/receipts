@@ -18,6 +18,22 @@ import { assistanceFailureMessage } from "@/lib/assistance-failure";
 type Settings = components["schemas"]["CategoryAssistanceSettings"];
 type Draft = Omit<Settings, "revision">;
 
+/** Success is announced politely; warnings and errors interrupt. */
+interface Message {
+  kind: "success" | "warning" | "error";
+  text: string;
+}
+
+/**
+ * Saving and refreshing are mutually exclusive requests. A conflict blocks
+ * saving until the newer revision has been loaded.
+ */
+type SaveState =
+  | { kind: "editing"; message?: Message }
+  | { kind: "saving" }
+  | { kind: "conflict"; message?: Message }
+  | { kind: "refreshing" };
+
 function toDraft(settings: Settings): Draft {
   return {
     enabled: settings.enabled,
@@ -34,9 +50,7 @@ export function CategoryAssistanceSettings() {
   const cache = useQueryClient();
   const [draft, setDraft] = useState<Draft>();
   const [revision, setRevision] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const [conflict, setConflict] = useState(false);
-  const [message, setMessage] = useState<string>();
+  const [state, setState] = useState<SaveState>({ kind: "editing" });
   const [activityOpen, setActivityOpen] = useState(false);
   const status = useCategoryAssistanceStatus();
   const settings = useCategoryAssistanceSettings();
@@ -49,6 +63,9 @@ export function CategoryAssistanceSettings() {
   const providerReady = capability?.capability === "ready";
   const provider = providerReady ? capability.provider : undefined;
   const models = providerReady ? capability.models : [];
+  const busy = state.kind === "saving" || state.kind === "refreshing";
+  const conflict = state.kind === "conflict";
+  const message = "message" in state ? state.message : undefined;
   const valid =
     !!values &&
     Number.isInteger(values.dailyLimit) &&
@@ -66,47 +83,64 @@ export function CategoryAssistanceSettings() {
   function edit(patch: Partial<Draft>) {
     if (!values) return;
     setDraft({ ...values, ...patch });
-    setMessage(undefined);
+    // Editing clears the last outcome, but not an unresolved conflict.
+    setState((current) =>
+      current.kind === "editing" || current.kind === "conflict"
+        ? { kind: current.kind }
+        : current,
+    );
   }
 
   async function refreshAfterConflict() {
-    setBusy(true);
+    if (state.kind !== "conflict") return;
+    setState({ kind: "refreshing" });
     try {
       const latest = await settings.refetch();
-      if (!latest.data) throw latest.error ?? new Error("Settings unavailable");
+      // A failed refetch resolves with the stale cached data; it is not a refresh.
+      if (latest.isError || !latest.data)
+        throw latest.error ?? new Error("Settings unavailable");
       setRevision(latest.data.revision);
-      setConflict(false);
-      setMessage(
-        "Current settings loaded. Review your edits before saving again.",
-      );
+      setState({
+        kind: "editing",
+        message: {
+          kind: "warning",
+          text: "Current settings loaded. Review your edits before saving again.",
+        },
+      });
     } catch (error) {
-      setMessage(extractErrorMessage(error) ?? "Could not refresh settings.");
-    } finally {
-      setBusy(false);
+      setState({
+        kind: "conflict",
+        message: {
+          kind: "error",
+          text: extractErrorMessage(error) ?? "Could not refresh settings.",
+        },
+      });
     }
   }
 
   async function save() {
-    if (!values || !expectedRevision || !valid || conflict || busy) return;
-    setBusy(true);
-    setMessage(undefined);
+    if (!values || !expectedRevision || !valid || state.kind !== "editing")
+      return;
+    setState({ kind: "saving" });
     try {
       const result = await saveSettings.mutateAsync({
         ...values,
         expectedRevision,
       });
       if (result.response.status === 409) {
-        setConflict(true);
-        setMessage(
-          "Settings changed elsewhere. Refresh the revision, review your edits, then save again.",
-        );
+        setState({
+          kind: "conflict",
+          message: {
+            kind: "error",
+            text: "Settings changed elsewhere. Refresh the revision, review your edits, then save again.",
+          },
+        });
         return;
       }
       if (result.error) throw result.error;
       if (!result.data) throw new Error("Settings could not be saved");
       setDraft(toDraft(result.data));
       setRevision(result.data.revision);
-      setMessage("Assistance settings saved.");
       await Promise.all([
         cache.invalidateQueries({
           queryKey: queryKeys.categoryAssistanceStatus,
@@ -118,10 +152,18 @@ export function CategoryAssistanceSettings() {
           queryKey: queryKeys.categoryAssistanceSettings,
         }),
       ]);
+      setState({
+        kind: "editing",
+        message: { kind: "success", text: "Assistance settings saved." },
+      });
     } catch (error) {
-      setMessage(extractErrorMessage(error) ?? "Settings could not be saved.");
-    } finally {
-      setBusy(false);
+      setState({
+        kind: "editing",
+        message: {
+          kind: "error",
+          text: extractErrorMessage(error) ?? "Settings could not be saved.",
+        },
+      });
     }
   }
 
@@ -306,15 +348,11 @@ export function CategoryAssistanceSettings() {
             disabled={!valid || busy || conflict || !expectedRevision}
             onClick={() => void save()}
           >
-            {busy ? "Saving…" : "Save settings"}
+            {state.kind === "saving" ? "Saving…" : "Save settings"}
           </Button>
           {message && (
-            <p
-              role={
-                conflict || !message.endsWith("saved.") ? "alert" : "status"
-              }
-            >
-              {message}
+            <p role={message.kind === "success" ? "status" : "alert"}>
+              {message.text}
             </p>
           )}
         </section>

@@ -337,3 +337,119 @@ it("recovers the conflicting proposed-name identity rather than searching the so
   expect(mutate).toHaveBeenCalledTimes(1);
   expect(revoke).not.toHaveBeenCalled();
 });
+
+describe("a suggested target without a revision", () => {
+  const suggestion = {
+    targetId: candidate.id,
+    targetRevision: null,
+    newCanonicalName: "Hot dogs",
+  };
+  const previewButton = () =>
+    screen.getByRole("button", { name: "Preview historical changes" });
+  function expectExactlyOneTarget(body: Record<string, unknown>) {
+    expect(body.exclude).toBe(false);
+    expect((body.targetId == null) !== (body.newCanonicalName == null)).toBe(
+      true,
+    );
+  }
+
+  it("keeps preview disabled until the reviewer reviews the candidate revision, then sends only the target", async () => {
+    const user = userEvent.setup();
+    render(
+      <CatalogSourceReview
+        source={source}
+        suggestion={suggestion}
+        onPreview={vi.fn()}
+      />,
+    );
+    expect(previewButton()).toBeDisabled();
+    await user.click(previewButton());
+    expect(mutate).not.toHaveBeenCalled();
+
+    await user.click(
+      screen.getByRole("button", { name: "Use current candidate details" }),
+    );
+    expect(previewButton()).toBeEnabled();
+    await user.click(previewButton());
+
+    expect(mutate).toHaveBeenCalledTimes(1);
+    const body = mutate.mock.calls[0][0];
+    expect(body).toMatchObject({
+      targetId: candidate.id,
+      targetRevision: candidate.revision,
+      newCanonicalName: null,
+    });
+    expectExactlyOneTarget(body);
+  });
+
+  it("enables preview when the reviewer picks a candidate, then sends only that target", async () => {
+    const other = {
+      ...candidate,
+      id: "10000000-0000-0000-0000-000000000002",
+      revision: "20000000-0000-0000-0000-000000000002",
+      canonicalName: "Other franks",
+    };
+    candidateState = { ...candidateState, data: [candidate, other] };
+    const user = userEvent.setup();
+    render(
+      <CatalogSourceReview
+        source={source}
+        suggestion={suggestion}
+        onPreview={vi.fn()}
+      />,
+    );
+    expect(previewButton()).toBeDisabled();
+
+    await user.click(screen.getByRole("radio", { name: /Other franks/ }));
+    expect(previewButton()).toBeEnabled();
+    await user.click(previewButton());
+
+    const body = mutate.mock.calls[0][0];
+    expect(body).toMatchObject({
+      targetId: other.id,
+      targetRevision: other.revision,
+      newCanonicalName: null,
+    });
+    expectExactlyOneTarget(body);
+  });
+
+  it("sends only the new name once the reviewer types one", async () => {
+    const user = userEvent.setup();
+    render(
+      <CatalogSourceReview
+        source={source}
+        suggestion={suggestion}
+        onPreview={vi.fn()}
+      />,
+    );
+    await user.type(
+      screen.getByRole("textbox", { name: "Or propose a new canonical name" }),
+      "  Turkey Franks ",
+    );
+    expect(previewButton()).toBeEnabled();
+    await user.click(previewButton());
+
+    const body = mutate.mock.calls[0][0];
+    expect(body).toMatchObject({
+      targetId: null,
+      targetRevision: null,
+      newCanonicalName: "Turkey Franks",
+    });
+    expectExactlyOneTarget(body);
+  });
+
+  it("keeps preview disabled when the suggested candidate is not in the shortlist", async () => {
+    candidateState = { ...candidateState, data: [] };
+    const user = userEvent.setup();
+    render(
+      <CatalogSourceReview
+        source={source}
+        suggestion={suggestion}
+        onPreview={vi.fn()}
+      />,
+    );
+    expect(previewButton()).toBeDisabled();
+    await user.click(previewButton());
+    expect(mutate).not.toHaveBeenCalled();
+  });
+});

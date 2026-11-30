@@ -392,6 +392,30 @@ it("preserves an uncertain approval when collapsed and reopened", async () => {
   expect(writes()[1][1]?.body).toEqual(writes()[0][1]?.body);
 });
 
+it("explains that a 422 rejection needs a refresh and offers no retry", async () => {
+  post.mockImplementation(async (path) =>
+    path.endsWith("inspect")
+      ? { data: inspection }
+      : { error: { status: 422, detail: "Category is archived" } },
+  );
+  renderPanel();
+  await ready();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Revoke remembered category" }),
+  );
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Category is archived");
+  expect(alert).toHaveTextContent(
+    "Refresh to review the current values and correct this change.",
+  );
+  expect(
+    screen.queryByRole("button", { name: "Retry same change" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Refresh remembered category" }),
+  ).toBeEnabled();
+});
+
 it.each(["Change remembered category", "Revoke remembered category"])(
   "allows %s without requiring a custom note",
   async (name) => {
