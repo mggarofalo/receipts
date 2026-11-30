@@ -23,7 +23,17 @@ public sealed class HistoricalOperationConfiguration : IEntityTypeConfiguration<
 
 	public void Configure(EntityTypeBuilder<HistoricalOperationItemEntity> b)
 	{
-		b.ToTable("HistoricalOperationItems", "taxonomy");
+		// The undo outcome only exists for a purchase the apply moved. Outcomes leave Pending once and never change after
+		// that; the item trigger (MakeHistoricalOperationTransitionsExplicit) refuses the change, as the C# policy does.
+		b.ToTable("HistoricalOperationItems", "taxonomy", t =>
+		{
+			t.HasCheckConstraint("CK_HistoricalOperationItems_State",
+				"\"State\" IN ('Pending', 'Applied', 'Conflicted', 'Skipped')");
+			t.HasCheckConstraint("CK_HistoricalOperationItems_UndoState",
+				"\"UndoState\" IN ('Pending', 'Applied', 'Conflicted', 'Skipped')");
+			t.HasCheckConstraint("CK_HistoricalOperationItems_UndoRequiresApplied",
+				"\"UndoState\" = 'Pending' OR \"State\" = 'Applied'");
+		});
 		b.HasKey(x => new { x.OperationId, x.ItemId });
 		b.Property(x => x.ItemId).ValueGeneratedNever();
 		b.Property(x => x.Store).UseCollation("C");

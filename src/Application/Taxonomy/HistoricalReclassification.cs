@@ -13,6 +13,12 @@ public sealed record HistoricalCurrentState(bool Available, HistoricalGroupKey G
 
 public enum HistoricalOperationState { Preview, Applying, Completed, Cancelled, Undoing, Undone }
 public enum HistoricalItemState { Pending, Applied, Conflicted, Skipped }
+
+/// <summary>
+/// Where an operation's apply stands. Open applies can still move purchases; a completed one ran to the end; a
+/// withdrawn one was cancelled or is being undone, so nothing may resume it.
+/// </summary>
+public enum HistoricalApplyPhase { Open, Completed, Withdrawn }
 public enum HistoricalDecisionKind { Append, Conflict, Skip }
 public sealed record HistoricalDecision(HistoricalDecisionKind Kind, string? Reason = null);
 public sealed record HistoricalItemResult(HistoricalReclassificationItem Item, HistoricalItemState State,

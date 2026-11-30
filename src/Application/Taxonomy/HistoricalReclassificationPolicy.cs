@@ -5,22 +5,72 @@ public static class HistoricalReclassificationPolicy
 	public const int MaximumSelectedGroups = 25;
 	public const int MaximumChunkSize = 100;
 
-	public static HistoricalOperationState BeginApply(HistoricalOperationState state) => state switch
+	/// <summary>
+	/// Every header state change, and nothing else. The database trigger <c>taxonomy.guard_historical_operation</c>
+	/// (AddHistoricalReclassification) enforces this same table; keep the two identical. Staying in the same state is
+	/// always allowed, which is what makes a resumed apply, cancel or undo idempotent.
+	/// </summary>
+	private static readonly HashSet<(HistoricalOperationState From, HistoricalOperationState To)> Transitions =
+	[
+		(HistoricalOperationState.Preview, HistoricalOperationState.Applying),
+		(HistoricalOperationState.Preview, HistoricalOperationState.Cancelled),
+		(HistoricalOperationState.Applying, HistoricalOperationState.Completed),
+		(HistoricalOperationState.Applying, HistoricalOperationState.Cancelled),
+		(HistoricalOperationState.Completed, HistoricalOperationState.Undoing),
+		(HistoricalOperationState.Cancelled, HistoricalOperationState.Undoing),
+		(HistoricalOperationState.Undoing, HistoricalOperationState.Undone)
+	];
+
+	public static bool CanTransition(HistoricalOperationState from, HistoricalOperationState to) =>
+		from == to || Transitions.Contains((from, to));
+
+	public static HistoricalOperationState BeginApply(HistoricalOperationState state) =>
+		Move(state, HistoricalOperationState.Applying, "Only a preview or interrupted apply can begin applying.");
+
+	public static HistoricalOperationState Complete(HistoricalOperationState state) =>
+		Move(state, HistoricalOperationState.Completed, "Only an apply in progress can complete.");
+
+	public static HistoricalOperationState Cancel(HistoricalOperationState state) =>
+		Move(state, HistoricalOperationState.Cancelled, "Only a preview or active apply can be cancelled.");
+
+	public static HistoricalOperationState BeginUndo(HistoricalOperationState state) =>
+		Move(state, HistoricalOperationState.Undoing, "Apply must complete or be cancelled before undo begins.");
+
+	public static HistoricalOperationState FinishUndo(HistoricalOperationState state) =>
+		Move(state, HistoricalOperationState.Undone, "Only an undo in progress can finish.");
+
+	private static HistoricalOperationState Move(HistoricalOperationState from, HistoricalOperationState to, string refusal) =>
+		CanTransition(from, to) ? to : throw new InvalidOperationException(refusal);
+
+	public static HistoricalApplyPhase ApplyPhase(HistoricalOperationState state) => state switch
 	{
-		HistoricalOperationState.Preview or HistoricalOperationState.Applying => HistoricalOperationState.Applying,
-		_ => throw new InvalidOperationException("Only a preview or interrupted apply can begin applying.")
+		HistoricalOperationState.Preview or HistoricalOperationState.Applying => HistoricalApplyPhase.Open,
+		HistoricalOperationState.Completed => HistoricalApplyPhase.Completed,
+		_ => HistoricalApplyPhase.Withdrawn
 	};
 
-	public static HistoricalOperationState Cancel(HistoricalOperationState state) => state switch
-	{
-		HistoricalOperationState.Preview or HistoricalOperationState.Applying or HistoricalOperationState.Cancelled => HistoricalOperationState.Cancelled,
-		_ => throw new InvalidOperationException("Only a preview or active apply can be cancelled.")
-	};
+	public static bool IsApplyOpen(HistoricalOperationState state) => ApplyPhase(state) == HistoricalApplyPhase.Open;
 
-	public static HistoricalOperationState BeginUndo(HistoricalOperationState state) => state switch
+	/// <summary>
+	/// A purchase's apply outcome is decided once, from Pending. The database refuses any later change
+	/// (MakeHistoricalOperationTransitionsExplicit).
+	/// </summary>
+	public static HistoricalItemState ApplyOutcome(HistoricalItemState state, HistoricalDecisionKind decision) =>
+		state == HistoricalItemState.Pending ? Outcome(decision)
+			: throw new InvalidOperationException("A purchase's apply outcome is already recorded.");
+
+	/// <summary>Only a purchase the apply moved has an undo to decide, and it is decided once, from Pending.</summary>
+	public static HistoricalItemState UndoOutcome(HistoricalItemState state, HistoricalItemState undoState,
+		HistoricalDecisionKind decision) =>
+		state == HistoricalItemState.Applied && undoState == HistoricalItemState.Pending ? Outcome(decision)
+			: throw new InvalidOperationException("Only an applied purchase with no undo outcome can be undone.");
+
+	private static HistoricalItemState Outcome(HistoricalDecisionKind decision) => decision switch
 	{
-		HistoricalOperationState.Completed or HistoricalOperationState.Cancelled or HistoricalOperationState.Undoing => HistoricalOperationState.Undoing,
-		_ => throw new InvalidOperationException("Apply must complete or be cancelled before undo begins.")
+		HistoricalDecisionKind.Append => HistoricalItemState.Applied,
+		HistoricalDecisionKind.Conflict => HistoricalItemState.Conflicted,
+		HistoricalDecisionKind.Skip => HistoricalItemState.Skipped,
+		_ => throw new ArgumentOutOfRangeException(nameof(decision))
 	};
 
 	public static void ValidateSelection(IReadOnlyList<HistoricalGroupKey> selectedGroups,
@@ -49,10 +99,21 @@ public static class HistoricalReclassificationPolicy
 		return new(HistoricalDecisionKind.Append);
 	}
 
+	/// <summary>
+	/// The one undo guard. A recorded effect is compensated only while the exact assignment it wrote is still current;
+	/// category equality never proves ownership, so a later edit blocks undo even if it chose the same category. History
+	/// is never deleted: the caller appends compensation. CategorySelectable refers to the previous category here.
+	/// </summary>
+	/// <remarks>
+	/// Unlike <see cref="Apply"/>, this deliberately ignores the purchase's source. Source text edits alone do not
+	/// prevent undo (docs/historical-reclassification.md, "Conditional undo"; the automatic-classification-activity
+	/// spec's conditional correction), so neither the raw source nor the item and receipt revisions are compared: a
+	/// description edit gives the purchase a new revision. The exact-assignment check alone decides ownership.
+	/// </remarks>
 	public static HistoricalDecision Undo(HistoricalReclassificationItem item, Guid? appliedAssignmentId,
 		Guid expectedTaxonomyRevision, HistoricalCurrentState current)
 	{
-		if (appliedAssignmentId == null) { return new(HistoricalDecisionKind.Skip, "not-applied"); }
+		if (appliedAssignmentId is null || appliedAssignmentId == Guid.Empty) { return new(HistoricalDecisionKind.Skip, "not-applied"); }
 		if (!current.Available) { return new(HistoricalDecisionKind.Skip, "source-unavailable"); }
 		if (current.AssignmentId != appliedAssignmentId) { return new(HistoricalDecisionKind.Conflict, "assignment-no-longer-owned"); }
 		if (current.TaxonomyRevisionId != expectedTaxonomyRevision) { return new(HistoricalDecisionKind.Conflict, "taxonomy-changed"); }
@@ -70,7 +131,7 @@ public static class HistoricalReclassificationPolicy
 		IReadOnlyList<HistoricalItemResult> items, int limit)
 	{
 		if (limit is < 1 or > MaximumChunkSize) { throw new ArgumentOutOfRangeException(nameof(limit)); }
-		return state is HistoricalOperationState.Preview or HistoricalOperationState.Applying
+		return IsApplyOpen(state)
 			? items.Where(item => item.State == HistoricalItemState.Pending).Take(limit).ToArray()
 			: [];
 	}
