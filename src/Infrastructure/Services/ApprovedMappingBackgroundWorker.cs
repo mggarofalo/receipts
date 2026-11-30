@@ -118,6 +118,14 @@ public sealed class ApprovedMappingBackgroundWorker(
 	/// requires the current generation. Close them so no checkpoint stays open forever. One statement reads the current
 	/// generation and closes in the same snapshot, so a sweep a concurrent restore's new generation started is never closed.
 	/// </summary>
+	/// <remarks>
+	/// Unlike <see cref="FinishAsync"/>, this deliberately takes neither the write gate nor
+	/// <see cref="HistoricalRestoreGeneration.RequireCurrentAsync"/>. Those fence a sweep that may still advance; this only
+	/// closes sweeps that never can. A sweep's generation is fixed when it is created, and settings is a single row whose
+	/// generation a restore changes inside its own transaction, holding that row FOR UPDATE until commit
+	/// (<see cref="CategoryAssistanceRestoreFence"/>). So this statement sees either the old generation or the new one,
+	/// never a half-finished restore, and every sweep it closes would fail the generation check on its next step anyway.
+	/// </remarks>
 	internal static Task<int> RetireStaleSweepsAsync(ApplicationDbContext db, CancellationToken ct) =>
 		db.Set<HistoricalMappingSweepEntity>()
 			.Where(sweep => !sweep.Completed && !db.CategoryAssistanceSettings.Any(x => x.RestoreGeneration == sweep.RestoreGeneration))
