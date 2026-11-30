@@ -57,7 +57,7 @@ public sealed partial class NormalizationReviewInboxService
 			await AuthorizeAsync(context, preference.OwnerUserId, cancellationToken);
 			DateTimeOffset now = clock.GetUtcNow();
 			selected = await context.NormalizationAssistanceAttempts.Where(value => value.OwnerUserId == preference.OwnerUserId && value.RunId == null
-				&& ((value.State == "pending" && value.NextAttemptAt <= now) || (value.State == "admitting" && value.LeaseExpiresAt <= now)))
+				&& ((value.State == NormalizationAssistanceAttemptState.Pending && value.NextAttemptAt <= now) || (value.State == NormalizationAssistanceAttemptState.Admitting && value.LeaseExpiresAt <= now)))
 				.OrderBy(value => value.CreatedAt).FirstOrDefaultAsync(cancellationToken);
 			if (selected is null)
 			{
@@ -87,14 +87,13 @@ public sealed partial class NormalizationReviewInboxService
 				};
 				context.NormalizationAssistanceAttempts.Add(selected);
 			}
-			if (selected.AdmissionAttempts >= NormalizationAssistancePolicy.MaximumAdmissionAttempts) { selected.State = "paused"; selected.ErrorCode = "admission_limit"; }
-			else if (selected.PreferenceRevision != preference.Revision) { selected.State = "paused"; selected.ErrorCode = "settings_changed"; }
-			else { selected.State = "admitting"; selected.AdmissionAttempts++; selected.LeaseExpiresAt = now.AddMinutes(5); }
-			selected.Revision = Guid.NewGuid();
+			if (selected.AdmissionAttempts >= NormalizationAssistancePolicy.MaximumAdmissionAttempts) { selected.Pause("admission_limit"); }
+			else if (selected.PreferenceRevision != preference.Revision) { selected.Pause("settings_changed"); }
+			else { selected.BeginAdmission(now.AddMinutes(5)); }
 			await context.SaveChangesAsync(cancellationToken);
 			await lease.CommitAsync(cancellationToken);
 		}
-		if (selected.State != "admitting") { return true; }
+		if (selected.State != NormalizationAssistanceAttemptState.Admitting) { return true; }
 		try { await ai.StartAutomaticSourceAsync(selected, cancellationToken); }
 		catch (NormalizationAiException exception) { await AdmissionFailedAsync(selected, exception.Code, exception.Message, cancellationToken); }
 		catch (NormalizationCatalogException exception) { await AdmissionFailedAsync(selected, exception.Code, exception.Message, cancellationToken); }
@@ -109,11 +108,10 @@ public sealed partial class NormalizationReviewInboxService
 		await using var lease = await NormalizationAiStoreLock.AcquireAsync(context, ct);
 		var attempt = await context.NormalizationAssistanceAttempts.SingleAsync(value => value.Id == claim.Id, ct);
 		if (attempt.Revision != claim.Revision || attempt.RunId != null) { return; }
-		attempt.State = code is "not_connected" or "not_configured" or "connection_changed" ? "auth_required"
-			: code is "source_changed" or "source_reserved" or "invalid_model" || attempt.AdmissionAttempts >= NormalizationAssistancePolicy.MaximumAdmissionAttempts ? "paused" : "pending";
-		attempt.ErrorCode = code; attempt.ErrorDetail = detail.Length > 1000 ? detail[..1000] : detail;
-		attempt.NextAttemptAt = clock.GetUtcNow() + NormalizationAssistancePolicy.AdmissionBackoff(attempt.AdmissionAttempts);
-		attempt.LeaseExpiresAt = null; attempt.Revision = Guid.NewGuid();
+		var state = code is "not_connected" or "not_configured" or "connection_changed" ? NormalizationAssistanceAttemptState.AuthRequired
+			: code is "source_changed" or "source_reserved" or "invalid_model" || attempt.AdmissionAttempts >= NormalizationAssistancePolicy.MaximumAdmissionAttempts ? NormalizationAssistanceAttemptState.Paused : NormalizationAssistanceAttemptState.Pending;
+		attempt.Refuse(state, code, detail.Length > 1000 ? detail[..1000] : detail,
+			clock.GetUtcNow() + NormalizationAssistancePolicy.AdmissionBackoff(attempt.AdmissionAttempts));
 		await context.SaveChangesAsync(ct);
 		await lease.CommitAsync(ct);
 	}

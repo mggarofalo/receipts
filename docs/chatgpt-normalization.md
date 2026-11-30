@@ -366,6 +366,38 @@ current source group. An uncertain run can also be cancelled without requesting
 another inference. Changing the connection or importing a backup invalidates
 outstanding work.
 
+### Run, proposal and admission lifecycles
+
+Each of the three lifecycles is a typed state with one table of legal moves, in
+`src/Application/NormalizationAi/NormalizationAiLifecycle.cs`. Entities change state
+only through methods that check that table, and a database check constraint limits
+each `State` column to the table's wire names. A move that is not in the table fails
+instead of being written.
+
+| Run state | Moves to |
+|---|---|
+| `queued` | `running` (claimed), `failed` (retired or unsupported protocol), `cancelled`, `expired` (retention) |
+| `running` | `ready`, `failed`, `unknown`, `queued` (local contention, no inference started), `cancelled` |
+| `ready` | `applied` (every proposal decided), `cancelled`, `expired` |
+| `unknown`, `failed` | `cancelled` (also when an explicit retry replaces it), `expired` |
+| `cancelled` | `applied` or `expired` (retention keeps accepted evidence as `applied`) |
+| `applied`, `expired` | nothing |
+
+A running run holds a claim token and a lease (`LeaseExpiresAt`); no other state
+does. A queued run that backed off after local contention records when it may be
+dispatched again in `NotBefore`. Only `queued`, `running`, `ready`, `failed` and
+`unknown` runs can be cancelled; cancelling an already-cancelled run is a no-op.
+
+Proposals start `pending` and move once, to `applied`, `overridden`, `abstained` or
+`no_change`. Rows saved by the retired per-purchase apply may also read `discarded`.
+
+| Admission attempt | Moves to |
+|---|---|
+| `pending` | `admitting`, `paused` |
+| `admitting` | `admitted` (a run now owns it), `pending` (back off), `auth_required`, `paused`, `admitting` (lease lapsed) |
+| `paused`, `auth_required` | `pending`, only through an explicit owner retry |
+| `admitted` | nothing; the run reports the outcome |
+
 ### Responsibility boundaries
 
 Application owns payload minimization, strict model-output validation, source/target

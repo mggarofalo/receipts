@@ -46,7 +46,7 @@ public class NormalizationAiDecisionPolicyTests
 	[InlineData("unknown", true)]
 	public void Retry_RequiresAnExplicitRecoverableTerminalState(string state, bool allowed)
 	{
-		Action retry = () => NormalizationAiDecisionPolicy.RequireRetryable(state);
+		Action retry = () => NormalizationAiDecisionPolicy.RequireRetryable(NormalizationAiLifecycles.Run.FromWire(state));
 		if (allowed)
 		{
 			retry.Should().NotThrow();
@@ -54,6 +54,30 @@ public class NormalizationAiDecisionPolicyTests
 		else
 		{
 			retry.Should().Throw<NormalizationAiException>().Which.Code.Should().Be("run_conflict");
+		}
+	}
+
+	[Theory]
+	[InlineData("applied", false)]
+	[InlineData("expired", false)]
+	[InlineData("queued", true)]
+	[InlineData("running", true)]
+	[InlineData("ready", true)]
+	[InlineData("unknown", true)]
+	[InlineData("failed", true)]
+	[InlineData("cancelled", true)]
+	public void Cancel_RefusesOnlyFinalRunsAndRepeatsAsANoOp(string state, bool allowed)
+	{
+		Action cancel = () => NormalizationAiDecisionPolicy.RequireCancellable(NormalizationAiLifecycles.Run.FromWire(state));
+		if (allowed)
+		{
+			cancel.Should().NotThrow();
+		}
+		else
+		{
+			var refused = cancel.Should().Throw<NormalizationAiException>().Which;
+			refused.Code.Should().Be("run_conflict");
+			refused.Status.Should().Be(409);
 		}
 	}
 
@@ -68,6 +92,22 @@ public class NormalizationAiDecisionPolicyTests
 	[InlineData("cancelled", true)]
 	public void RetentionSweep_NeverFinalizesRunningOrFinalRuns(string state, bool sweepable)
 	{
-		NormalizationAiDecisionPolicy.RetentionSweepStates.Contains(state).Should().Be(sweepable);
+		NormalizationAiDecisionPolicy.RetentionSweepStates.Contains(NormalizationAiLifecycles.Run.FromWire(state)).Should().Be(sweepable);
+	}
+
+	// The worker's sweep finishes every swept run as expired when no accepted proposal survives. A table edit that
+	// dropped one of these moves would make RequireMove throw inside the sweep and stall the worker on every pass.
+	[Fact]
+	public void RetentionSweep_EverySweptStateMayMoveToExpired()
+	{
+		NormalizationAiDecisionPolicy.RetentionSweepStates.Should().NotBeEmpty()
+			.And.OnlyContain(state => NormalizationAiLifecycles.Run.CanMove(state, NormalizationAiRunState.Expired));
+	}
+
+	// Recovery records a running run whose lease lapsed as unknown before the sweep runs.
+	[Fact]
+	public void LeaseRecovery_RunningMayMoveToUnknown()
+	{
+		NormalizationAiLifecycles.Run.CanMove(NormalizationAiRunState.Running, NormalizationAiRunState.Unknown).Should().BeTrue();
 	}
 }

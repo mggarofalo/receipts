@@ -13,7 +13,12 @@ public sealed record NormalizationAiSourceState(Guid Revision, string Descriptio
 /// </summary>
 public static class NormalizationAiDecisionPolicy
 {
-	public static readonly string[] ReservingStates = ["queued", "running", "ready", "unknown"];
+	/// <summary>Run states whose pending proposals reserve their source items against other runs and resolution.</summary>
+	public static readonly NormalizationAiRunState[] ReservingStates =
+		[NormalizationAiRunState.Queued, NormalizationAiRunState.Running, NormalizationAiRunState.Ready, NormalizationAiRunState.Unknown];
+
+	/// <summary>Run states a worker owns or will own; credential refreshes and assistance changes stop them.</summary>
+	public static readonly NormalizationAiRunState[] InFlightStates = [NormalizationAiRunState.Queued, NormalizationAiRunState.Running];
 
 	/// <summary>
 	/// Run states the retention sweep may finalize. A running run is claimed by a worker that will publish its
@@ -22,7 +27,8 @@ public static class NormalizationAiDecisionPolicy
 	/// queued: a queued run past the cutoff has waited out its retention, and dispatching it would spend usage on
 	/// a result the next sweep deletes.
 	/// </summary>
-	public static readonly string[] RetentionSweepStates = ["queued", "ready", "unknown", "failed", "cancelled"];
+	public static readonly NormalizationAiRunState[] RetentionSweepStates = [NormalizationAiRunState.Queued, NormalizationAiRunState.Ready,
+		NormalizationAiRunState.Unknown, NormalizationAiRunState.Failed, NormalizationAiRunState.Cancelled];
 
 	public static void RequireAdmission(int pendingRuns, int configuredLimit)
 	{
@@ -41,15 +47,16 @@ public static class NormalizationAiDecisionPolicy
 			&& !string.IsNullOrWhiteSpace(source.Description)
 			&& (source.CanonicalId is null || source.CanonicalStatus == NormalizedDescriptionStatus.PendingReview);
 
-	public static void RequireRetryable(string state)
+	public static void RequireRetryable(NormalizationAiRunState state)
 	{
-		if (state is not ("failed" or "unknown"))
+		if (state is not (NormalizationAiRunState.Failed or NormalizationAiRunState.Unknown))
 		{ throw new NormalizationAiException(409, "run_conflict", "Only a failed or unknown run can be retried explicitly."); }
 	}
 
-	public static void RequireCancellable(string state)
+	/// <summary>A run the lifecycle lets move to cancelled, or one already cancelled (a repeat cancel is a no-op).</summary>
+	public static void RequireCancellable(NormalizationAiRunState state)
 	{
-		if (state == "applied")
-		{ throw new NormalizationAiException(409, "run_conflict", "An applied run cannot be cancelled."); }
+		if (state != NormalizationAiRunState.Cancelled && !NormalizationAiLifecycles.Run.CanMove(state, NormalizationAiRunState.Cancelled))
+		{ throw new NormalizationAiException(409, "run_conflict", "An applied or expired run cannot be cancelled."); }
 	}
 }

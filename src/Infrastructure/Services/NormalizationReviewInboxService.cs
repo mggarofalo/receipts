@@ -1,4 +1,5 @@
 using Application.Normalization;
+using Application.NormalizationAi;
 using Common;
 using Domain.NormalizedDescriptions;
 using Infrastructure.Entities.Core;
@@ -57,15 +58,15 @@ public sealed partial class NormalizationReviewInboxService(
 	}
 	internal static async Task CancelOutstandingAsync(ApplicationDbContext context, string reason, DateTimeOffset now, CancellationToken ct)
 	{
-		var attempts = await context.NormalizationAssistanceAttempts.Where(attempt => attempt.RunId == null && (attempt.State == "pending" || attempt.State == "admitting")).ToListAsync(ct);
-		foreach (var attempt in attempts) { attempt.State = "paused"; attempt.ErrorCode = reason; attempt.Revision = Guid.NewGuid(); attempt.LeaseExpiresAt = null; }
+		var attempts = await context.NormalizationAssistanceAttempts.Where(attempt => attempt.RunId == null && (attempt.State == NormalizationAssistanceAttemptState.Pending || attempt.State == NormalizationAssistanceAttemptState.Admitting)).ToListAsync(ct);
+		foreach (var attempt in attempts.Where(attempt => attempt.State is NormalizationAssistanceAttemptState.Pending or NormalizationAssistanceAttemptState.Admitting)) { attempt.Pause(reason); }
 		Guid[] ids = await context.NormalizationAssistanceAttempts.Where(attempt => attempt.RunId != null).Select(attempt => attempt.RunId!.Value).ToArrayAsync(ct);
-		var runs = await context.NormalizationAiRuns.Where(run => ids.Contains(run.Id) && (run.State == "queued" || run.State == "running")).ToListAsync(ct);
-		foreach (var run in runs)
+		var runs = await context.NormalizationAiRuns.Where(run => ids.Contains(run.Id) && NormalizationAiDecisionPolicy.InFlightStates.Contains(run.State)).ToListAsync(ct);
+		// A caller may already have finished a tracked run in this context; judge by its current, unsaved state.
+		foreach (var run in runs.Where(run => NormalizationAiDecisionPolicy.InFlightStates.Contains(run.State)))
 		{
-			run.State = "cancelled"; run.ErrorCode = reason; run.Revision = Guid.NewGuid();
-			run.ClaimToken = null; run.LeaseExpiresAt = null; run.CompletedAt = now;
-			run.ErrorDetail = "Post-save assistance settings or connection context changed. Review this source manually or explicitly request suggestions again.";
+			run.Finish(NormalizationAiRunState.Cancelled, now, reason,
+				"Post-save assistance settings or connection context changed. Review this source manually or explicitly request suggestions again.");
 		}
 	}
 	public async Task RetryAdmissionAsync(string actor, string sourceHash, Guid expectedRevision, CancellationToken cancellationToken)
@@ -77,11 +78,9 @@ public sealed partial class NormalizationReviewInboxService(
 		var preference = await context.NormalizationAssistancePreferences.SingleOrDefaultAsync(cancellationToken);
 		var attempt = await context.NormalizationAssistanceAttempts.SingleOrDefaultAsync(value => value.OwnerUserId == actor && value.SourceHash == sourceHash, cancellationToken);
 		if (attempt is null) { throw Error(404, "attempt_not_found", "The assistance attempt was not found."); }
-		if (attempt.Revision != expectedRevision || attempt.RunId != null || attempt.State is not ("paused" or "auth_required") || preference is not { Enabled: true } || preference.OwnerUserId != actor)
+		if (attempt.Revision != expectedRevision || attempt.RunId != null || attempt.State is not (NormalizationAssistanceAttemptState.Paused or NormalizationAssistanceAttemptState.AuthRequired) || preference is not { Enabled: true } || preference.OwnerUserId != actor)
 		{ throw Error(409, "attempt_changed", "Refresh the inbox. Only a paused request that never started inference can be retried here."); }
-		attempt.State = "pending"; attempt.Revision = Guid.NewGuid(); attempt.PreferenceRevision = preference.Revision;
-		attempt.Model = preference.Model!; attempt.AdmissionAttempts = 0; attempt.NextAttemptAt = clock.GetUtcNow();
-		attempt.ErrorCode = null; attempt.ErrorDetail = null;
+		attempt.Resume(preference.Revision, preference.Model!, clock.GetUtcNow());
 		await context.SaveChangesAsync(cancellationToken);
 		await lease.CommitAsync(cancellationToken);
 	}
@@ -118,7 +117,7 @@ public sealed partial class NormalizationReviewInboxService(
 			attempts.TryGetValue(hash, out var attempt);
 			var run = attempt?.RunId is Guid id ? runs.GetValueOrDefault(id) : null;
 			result.Add(new(hash, new(group.Key.Location, group.Key.Description, group.Key.Code), group.Count, group.Receipts, group.FirstSeen, receipts,
-				run?.State ?? attempt?.State ?? "manual", attempt?.Revision, run?.Id, run?.ErrorCode ?? attempt?.ErrorCode, run?.ErrorDetail ?? attempt?.ErrorDetail));
+				run?.State.ToWire() ?? attempt?.State.ToWire() ?? "manual", attempt?.Revision, run?.Id, run?.ErrorCode ?? attempt?.ErrorCode, run?.ErrorDetail ?? attempt?.ErrorDetail));
 		}
 		return new(result, total, offset, limit);
 	}

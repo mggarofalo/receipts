@@ -41,7 +41,7 @@ public sealed class ChatGptConnectionRecoveryTests : IDisposable
 		await using (var db = factory.CreateDbContext())
 		{
 			db.NormalizationAssistancePreferences.Add(new() { Enabled = true });
-			db.NormalizationAiRuns.Add(new() { OwnerUserId = "owner", State = "queued", Model = "fake", ClientRequestId = Guid.NewGuid(), RequestHash = "fake" });
+			db.NormalizationAiRuns.Add(new() { OwnerUserId = "owner", Model = "fake", ClientRequestId = Guid.NewGuid(), RequestHash = "fake" });
 			await db.SaveChangesAsync();
 		}
 		(await Service("changed-owner").RecoverConnectionChangeAsync(default)).Should().BeTrue();
@@ -50,7 +50,7 @@ public sealed class ChatGptConnectionRecoveryTests : IDisposable
 			var current = await db.NormalizationAiConnection.SingleAsync();
 			current.Changing.Should().BeFalse(); current.Generation.Should().NotBe(change);
 			(await db.NormalizationAssistancePreferences.SingleAsync()).Enabled.Should().BeFalse();
-			(await db.NormalizationAiRuns.SingleAsync()).State.Should().Be("cancelled");
+			(await db.NormalizationAiRuns.SingleAsync()).State.Should().Be(Application.NormalizationAi.NormalizationAiRunState.Cancelled);
 			current.Generation = change; await db.SaveChangesAsync();
 		}
 		binding.Exists.Should().BeFalse();

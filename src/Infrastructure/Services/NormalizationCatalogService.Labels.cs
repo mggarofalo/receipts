@@ -55,17 +55,13 @@ public sealed partial class NormalizationCatalogService
 		if (references != 3) { throw Error(400, "invalid_suggestion", "Supply all three suggestion references together."); }
 		var run = await context.NormalizationAiRuns.Include(run => run.Proposals).SingleOrDefaultAsync(run => run.Id == request.SuggestionRunId, ct);
 		var proposal = run?.Proposals.SingleOrDefault(proposal => proposal.Id == request.SuggestionProposalId);
-		if (run is null || run.OwnerUserId != actor || run.State != "ready" || run.Revision != request.SuggestionRunRevision
-			|| proposal is null || !proposal.LabelOnly || proposal.State != "pending" || proposal.TargetId != targetId
+		if (run is null || run.OwnerUserId != actor || run.State != Application.NormalizationAi.NormalizationAiRunState.Ready || run.Revision != request.SuggestionRunRevision
+			|| proposal is null || !proposal.LabelOnly || proposal.State != Application.NormalizationAi.NormalizationAiProposalState.Pending || proposal.TargetId != targetId
 			|| !await context.NormalizationAiConnection.AnyAsync(connection => !connection.Changing && connection.Generation == run.ConnectionGeneration, ct))
 		{ throw Error(409, "suggestion_changed", "The label suggestion or connection changed. Refresh before approving its label."); }
-		proposal.State = string.Equals(proposal.SuggestedDisplayLabel, request.DisplayLabel?.Trim(), StringComparison.Ordinal) ? "applied" : "overridden";
-		if (run.Proposals.All(proposal => proposal.State != "pending"))
-		{
-			run.State = "applied";
-			run.CompletedAt = timeProvider.GetUtcNow();
-			run.Revision = Guid.NewGuid();
-		}
+		proposal.Decide(string.Equals(proposal.SuggestedDisplayLabel, request.DisplayLabel?.Trim(), StringComparison.Ordinal)
+			? Application.NormalizationAi.NormalizationAiProposalState.Applied : Application.NormalizationAi.NormalizationAiProposalState.Overridden);
+		run.CompleteWhenDecided(timeProvider.GetUtcNow());
 	}
 
 	private static async Task<NormalizedDescriptionEntity> LabelTargetAsync(ApplicationDbContext context, Guid id, CancellationToken ct)
