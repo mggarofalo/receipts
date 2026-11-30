@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Application.Classification;
+using Application.Models.Reports;
 using Application.Taxonomy;
 using Common;
 using Domain.Taxonomy;
@@ -822,19 +823,23 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 	}
 
 	[Fact]
-	public async Task PortableRestoreRetiresAnAbstentionSoItNoLongerHoldsAPendingSlot()
+	public async Task PortableRestoreRetiresAnAbstentionSoItNoLongerHoldsAPendingSlotButKeepsItsAnswer()
 	{
 		var seed = await SeedAsync("abstained restore " + Guid.NewGuid());
 		var store = Dispatch();
 		var work = (await store.ClaimQueuedAsync(default))!;
 		var claim = (await store.TryStartDispatchAsync(work, Ready, DateTimeOffset.UtcNow, default))!;
-		await store.CompleteAsync(claim, new(CategoryAssistanceAttemptOutcome.Abstained), Ready, default);
+		await store.CompleteAsync(claim, new(CategoryAssistanceAttemptOutcome.Abstained,
+			new CategorySuggestion(null, [], "no_fit", 0.2, 0, 0.2, new SuggestionProvenance("jev", work.Model,
+				work.QuestionPolicyVersion, seed.Taxonomy.ToString(), 1, 1))), Ready, default);
 		var day = DateOnly.FromDateTime(DateTime.UtcNow);
+		string? answer;
 		await using (var beforeDb = fixture.CreateDbContext())
 		{
 			var abstained = await beforeDb.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == work.AttemptId);
 			abstained.State.Should().Be(CategoryAssistanceAttemptState.Abstained);
-			abstained.ResultJson.Should().NotBeNull();
+			answer = abstained.ResultJson;
+			answer.Should().NotBeNull();
 		}
 		int debited;
 		await using (var beforeDb = fixture.CreateDbContext())
@@ -845,7 +850,7 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 		await using var verify = fixture.CreateDbContext();
 		var attempt = await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == work.AttemptId);
 		attempt.State.Should().Be(CategoryAssistanceAttemptState.Stale, "a pre-restore abstention is retired with the rest of the retire set");
-		attempt.ResultJson.Should().BeNull();
+		attempt.ResultJson.Should().Be(answer, "a retired abstention keeps its reason, as a settings save keeps it");
 		attempt.ClaimToken.Should().BeNull();
 		attempt.LeaseExpiresAt.Should().BeNull();
 		attempt.NextEligibleAt.Should().BeNull();
@@ -854,6 +859,25 @@ public sealed class CategoryAssistanceDispatchStoreTests : IAsyncLifetime, IClas
 			&& CategoryAssistanceAttemptLifecycle.HoldsPendingSlot.Contains(x.State))).Should().Be(0);
 		(await verify.CategoryAssistanceDailyUsage.SingleAsync(x => x.UtcDay == day))
 			.DispatchAttempts.Should().Be(debited, "the abstention's call was billed and stays debited");
+		UncategorizedItemSuggestion reported = (await ReportedSuggestionAsync(seed.ItemId))!;
+		reported.Should().NotBeNull("the uncategorized-items report still lists the abstention as an answer");
+		reported.AttemptId.Should().Be(work.AttemptId);
+		reported.State.Should().Be("stale");
+		reported.CategoryId.Should().BeNull();
+		reported.AbstentionReason.Should().Be("no_fit");
+	}
+
+	/// <summary>The suggestion the uncategorized-items report attaches to one item, paging past other tests' items.</summary>
+	private async Task<UncategorizedItemSuggestion?> ReportedSuggestionAsync(Guid itemId)
+	{
+		var report = new ReportService(new Factory(fixture));
+		for (int page = 1; ; page++)
+		{
+			var result = await report.GetUncategorizedItemsAsync("description", "asc", page, 200, "with", true, CancellationToken.None);
+			var item = result.Items.SingleOrDefault(x => x.Id == itemId);
+			if (item != null) { return item.Suggestion; }
+			if (result.Items.Count == 0 || page * 200 >= result.TotalCount) { return null; }
+		}
 	}
 
 	[Fact]

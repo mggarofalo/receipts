@@ -427,7 +427,6 @@ public class CategoryAssistanceAttemptEntityTransitionTests
 	[Theory]
 	[InlineData(S.Queued)]
 	[InlineData(S.Suggested)]
-	[InlineData(S.Abstained)]
 	public void RevokeForRestore_RetiresAnUndecidedAttemptAndDropsItsResult(S state)
 	{
 		CategoryAssistanceAttemptEntity attempt = In(state);
@@ -437,6 +436,19 @@ public class CategoryAssistanceAttemptEntityTransitionTests
 
 		attempt.State.Should().Be(S.Stale);
 		attempt.ResultJson.Should().BeNull();
+		ShouldBeReleased(attempt, Now.AddMinutes(5));
+	}
+
+	[Fact]
+	public void RevokeForRestore_RetiresAnAbstentionAndKeepsItsResult()
+	{
+		CategoryAssistanceAttemptEntity attempt = In(S.Abstained);
+		attempt.ResultJson = "abstention reason";
+
+		attempt.RevokeForRestore(Now.AddMinutes(5));
+
+		attempt.State.Should().Be(S.Stale);
+		attempt.ResultJson.Should().Be("abstention reason", "the uncategorized-items report still shows why Jev abstained");
 		ShouldBeReleased(attempt, Now.AddMinutes(5));
 	}
 
@@ -455,6 +467,7 @@ public class CategoryAssistanceAttemptEntityTransitionTests
 	public void RevokeForRestore_MakesAStartedDispatchIndeterminateAndKeepsItsDebit()
 	{
 		CategoryAssistanceAttemptEntity attempt = Dispatching();
+		attempt.ResultJson = "from the replaced deployment";
 
 		attempt.RevokeForRestore(Now.AddMinutes(1));
 

@@ -192,13 +192,15 @@ public sealed class CategoryAssistanceAttemptEntity
 
 	/// <summary>
 	/// A restore revokes local assistance: retirable attempts become stale and a started dispatch indeterminate,
-	/// its debit kept. Their results came from the replaced deployment, so they are dropped.
+	/// its debit kept. A suggestion or an in-flight result is dropped. An abstention keeps its result, as a settings
+	/// save keeps it, so its reason stays in the uncategorized-items report.
 	/// </summary>
 	public void RevokeForRestore(DateTimeOffset now)
 	{
+		bool keepResult = State == CategoryAssistanceAttemptState.Abstained;
 		if (State == CategoryAssistanceAttemptState.Dispatching) { ExpireDispatch(now); }
 		else { Retire(now); }
-		ResultJson = null;
+		if (!keepResult) { ResultJson = null; }
 	}
 
 	/// <summary>Suggested or abstained → accepted or dismissed by a reviewer.</summary>

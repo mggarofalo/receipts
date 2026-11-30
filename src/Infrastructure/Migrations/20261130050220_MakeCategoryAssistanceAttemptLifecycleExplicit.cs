@@ -35,10 +35,11 @@ public partial class MakeCategoryAssistanceAttemptLifecycleExplicit : Migration
                 """);
 
 		// Restores used to retire queued and suggested attempts but not abstentions, which kept holding pending
-		// slots. Retire whatever of the retire set an earlier restore generation left behind, as a restore does now.
+		// slots. Retire whatever of the retire set an earlier restore generation left behind, as a restore does now:
+		// an abstention keeps its result, so its reason stays in the uncategorized-items report.
 		migrationBuilder.Sql("""
                 UPDATE category_assistance."Attempts" AS a
-                SET "State" = 'stale', "ResultJson" = NULL, "ClaimToken" = NULL, "LeaseExpiresAt" = NULL,
+                SET "State" = 'stale', "ResultJson" = CASE WHEN a."State" = 'abstained' THEN a."ResultJson" END, "ClaimToken" = NULL, "LeaseExpiresAt" = NULL,
                     "NextEligibleAt" = NULL, "StagedBaselineJson" = NULL, "CompletedAt" = COALESCE(a."CompletedAt", now())
                 FROM category_assistance."Settings" AS s
                 WHERE s."Id" = 1 AND a."RestoreGeneration" <> s."RestoreGeneration"

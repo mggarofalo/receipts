@@ -46,7 +46,7 @@ INSERT INTO category_assistance."DailyUsage" VALUES ('2026-10-25', 4), ('2026-10
 CREATE TABLE category_assistance."SettingsAudit" ("Id" uuid PRIMARY KEY, "Actor" text, "PreviousRevision" uuid, "Revision" uuid, "Before" text, "After" text, "RecordedAt" timestamptz);
 CREATE TABLE category_assistance."Attempts" ("Id" integer PRIMARY KEY, "State" text, "ResultJson" text, "ClaimToken" uuid, "LeaseExpiresAt" timestamptz, "NextEligibleAt" timestamptz, "CompletedAt" timestamptz$baselineColumn);
 INSERT INTO category_assistance."Attempts" ("Id", "State", "ResultJson", "ClaimToken") VALUES
-  (1, 'queued', 'old', gen_random_uuid()), (2, 'dispatching', 'old', gen_random_uuid()), (3, 'suggested', 'old', gen_random_uuid()), (4, 'abstained', 'old', NULL);
+  (1, 'queued', 'old', gen_random_uuid()), (2, 'dispatching', 'old', gen_random_uuid()), (3, 'suggested', 'old', gen_random_uuid()), (4, 'abstained', 'keep', NULL);
 INSERT INTO category_assistance."Attempts" ("Id", "State", "ResultJson", "ClaimToken", "CompletedAt") VALUES
   (5, 'accepted', 'keep', NULL, '2026-10-01T00:00:00Z');$stagedRow
 "@
@@ -66,7 +66,8 @@ INSERT INTO category_assistance."Attempts" ("Id", "State", "ResultJson", "ClaimT
         if ($rows[2] -ne '2026-10-25|7' -or $rows[3] -ne '2026-10-26|5') { throw "Daily usage max merge failed ($database)" }
         $suffix = if ($staged) { '|null' } else { '' }
         # The retire set (queued, suggested, abstained) becomes stale; a started dispatch becomes indeterminate.
-        $expected = @("1|stale|null|null$suffix", "2|indeterminate|null|null$suffix", "3|stale|null|null$suffix", "4|stale|null|null$suffix")
+        # Results are dropped except an abstention's, which keeps its reason in the uncategorized-items report.
+        $expected = @("1|stale|null|null$suffix", "2|indeterminate|null|null$suffix", "3|stale|null|null$suffix", "4|stale|keep|null$suffix")
         for ($n = 0; $n -lt 4; $n++) {
             if ($rows[4 + $n] -ne $expected[$n]) { throw "Outstanding attempt not invalidated ($database): expected '$($expected[$n])', found '$($rows[4 + $n])'" }
         }

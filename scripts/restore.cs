@@ -147,7 +147,8 @@ static string FenceSql(string ledger, bool unknown)
           SELECT gen_random_uuid(), 'backup_restore', p.previous_revision, c.revision, p.before::text, c.after::text, now() FROM previous p CROSS JOIN changed c;
         UPDATE category_assistance."Connection" SET "Generation"=gen_random_uuid(), "Changing"=true, "ConfigurationFingerprint"='' WHERE "Id"=1;
         -- The same transition as the portable fence (CategoryAssistanceAttemptEntity.RevokeForRestore): the retire set
-        -- (queued, suggested, abstained) becomes stale and a started dispatch indeterminate. A dump taken before the
+        -- (queued, suggested, abstained) becomes stale and a started dispatch indeterminate. Results are dropped except an
+        -- abstention's, which keeps its reason in the uncategorized-items report. A dump taken before the
         -- staged-baseline column existed has none to clear; the migration that adds it moves any staged baseline.
         DO $$ BEGIN
           IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='category_assistance'
@@ -156,7 +157,8 @@ static string FenceSql(string ledger, bool unknown)
           END IF;
         END $$;
         UPDATE category_assistance."Attempts" SET "State"=CASE WHEN "State"='dispatching' THEN 'indeterminate' ELSE 'stale' END,
-          "ResultJson"=NULL, "ClaimToken"=NULL, "LeaseExpiresAt"=NULL, "NextEligibleAt"=NULL, "CompletedAt"=now()
+          "ResultJson"=CASE WHEN "State"='abstained' THEN "ResultJson" END,
+          "ClaimToken"=NULL, "LeaseExpiresAt"=NULL, "NextEligibleAt"=NULL, "CompletedAt"=now()
           WHERE "State" IN ('queued', 'dispatching', 'suggested', 'abstained');
         DO $$ BEGIN
           IF NOT EXISTS (SELECT 1 FROM category_assistance."SettingsAudit" a

@@ -1,5 +1,10 @@
+using System.Text.Json;
+using Application.Classification;
+using Application.Models.Reports;
 using FluentAssertions;
+using Infrastructure.Entities.Core;
 using Infrastructure.IntegrationTests.Fixtures;
+using Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -25,7 +30,7 @@ public class CategoryAssistanceAttemptLifecycleMigrationTests(PostgresFixture fi
 		DateTimeOffset? LeaseExpiresAt, DateTimeOffset? NextEligibleAt, DateTimeOffset? CompletedAt);
 
 	private sealed record Seeded(Guid Id, string State, Guid Generation, string? ResultJson = null, Guid? Claim = null,
-		DateTimeOffset? Lease = null, DateTimeOffset? NextEligible = null, DateTimeOffset? Completed = null);
+		DateTimeOffset? Lease = null, DateTimeOffset? NextEligible = null, DateTimeOffset? Completed = null, Guid? ItemId = null);
 
 	[Fact]
 	public async Task UpMovesTheStagedBaselineToItsColumnThenDownPutsItBackBehindThePrefix()
@@ -82,8 +87,8 @@ public class CategoryAssistanceAttemptLifecycleMigrationTests(PostgresFixture fi
 
 		await migrator.MigrateAsync(Migration);
 
-		(await ReadAsync(connection, oldAbstained)).Should().Be(new AttemptRow("stale", null, null, null, null, null, Earlier),
-			"an abstention from a replaced deployment no longer holds a pending slot, and keeps when it completed");
+		(await ReadAsync(connection, oldAbstained)).Should().Be(new AttemptRow("stale", "{\"Outcome\":1}", null, null, null, null, Earlier),
+			"an abstention from a replaced deployment no longer holds a pending slot, but keeps its answer and when it completed");
 		(await ReadAsync(connection, oldSuggested)).Should().Be(new AttemptRow("stale", null, null, null, null, null, Earlier));
 		AttemptRow retired = await ReadAsync(connection, oldStaged);
 		retired.Should().BeEquivalentTo(new
@@ -102,6 +107,44 @@ public class CategoryAssistanceAttemptLifecycleMigrationTests(PostgresFixture fi
 		(await ReadAsync(connection, oldAccepted)).Should().Be(new AttemptRow("accepted", "keep", null, null, null, null, Earlier));
 		(await ReadAsync(connection, currentAbstained)).Should()
 			.Be(new AttemptRow("abstained", "{\"Outcome\":1}", null, null, null, null, Earlier));
+	}
+
+	[Fact]
+	public async Task AnAbstentionRetiredByUpStillAnswersItsItemInTheUncategorizedReport()
+	{
+		await using MigrationDatabase database = await MigrationDatabase.CreateAsync(fixture, Previous);
+		await using ApplicationDbContext db = database.CreateDbContext();
+		IMigrator migrator = db.GetInfrastructure().GetRequiredService<IMigrator>();
+		await using NpgsqlConnection connection = await database.OpenConnectionAsync();
+		Guid itemId = Guid.NewGuid();
+		string abstention = JsonSerializer.Serialize(new CategoryAssistanceCompletion(CategoryAssistanceAttemptOutcome.Abstained,
+			new CategorySuggestion(null, [], "no_fit", 0.2, 0, 0.2,
+				new SuggestionProvenance("jev", CategorySuggestionPolicy.Model, CategorySuggestionPolicy.Version, Guid.NewGuid().ToString(), 1, 1))));
+		Guid attempt = await InsertAsync(connection, new(Guid.NewGuid(), "abstained", Guid.NewGuid(), abstention, Completed: Earlier, ItemId: itemId));
+
+		await migrator.MigrateAsync(Migration);
+		Guid receiptId = Guid.NewGuid();
+		db.Receipts.Add(new ReceiptEntity { Id = receiptId, Location = "Migrated store", Date = new DateOnly(2026, 9, 1), TaxAmount = 0m });
+		db.ReceiptItems.Add(new ReceiptItemEntity
+		{
+			Id = itemId,
+			ReceiptId = receiptId,
+			Description = "Mystery",
+			Quantity = 1,
+			UnitPrice = 1m,
+			TotalAmount = 1m,
+			Category = "Uncategorized"
+		});
+		await db.SaveChangesAsync();
+		UncategorizedItemsResult report = await new ReportService(new DatabaseFactory(database))
+			.GetUncategorizedItemsAsync("description", "asc", 1, 50, "with", true, CancellationToken.None);
+
+		(await ReadAsync(connection, attempt)).State.Should().Be("stale");
+		UncategorizedItemSuggestion suggestion = report.Items.Should().ContainSingle(x => x.Id == itemId).Subject.Suggestion!;
+		suggestion.AttemptId.Should().Be(attempt);
+		suggestion.State.Should().Be("stale");
+		suggestion.CategoryId.Should().BeNull();
+		suggestion.AbstentionReason.Should().Be("no_fit");
 	}
 
 	[Fact]
@@ -127,6 +170,11 @@ public class CategoryAssistanceAttemptLifecycleMigrationTests(PostgresFixture fi
 		(await ReadAsync(connection, staged)).StagedBaselineJson.Should().Be(Baseline);
 	}
 
+	private sealed class DatabaseFactory(MigrationDatabase database) : IDbContextFactory<ApplicationDbContext>
+	{
+		public ApplicationDbContext CreateDbContext() => database.CreateDbContext();
+	}
+
 	private static async Task<Guid> CurrentGenerationAsync(NpgsqlConnection connection)
 	{
 		await using NpgsqlCommand command = new("""SELECT "RestoreGeneration" FROM category_assistance."Settings" WHERE "Id" = 1""", connection);
@@ -150,7 +198,7 @@ public class CategoryAssistanceAttemptLifecycleMigrationTests(PostgresFixture fi
 				 "Deferrals", "CreatedAt", "ResultJson", "ClaimToken", "LeaseExpiresAt", "NextEligibleAt", "CompletedAt")
 			VALUES (@id, gen_random_uuid(), gen_random_uuid(), @generation, md5(@id::text), 'Store', 'Item', '',
 				gen_random_uuid(), gen_random_uuid(), 'jev', 'jev-1.14.0', 'test', gen_random_uuid(),
-				gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), '{}', @state,
+				gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), COALESCE(@item, gen_random_uuid()), gen_random_uuid(), '{}', @state,
 				0, now(), @result, @claim, @lease, @next, @completed)
 			""", connection);
 		command.Parameters.AddWithValue("id", row.Id);
@@ -161,6 +209,7 @@ public class CategoryAssistanceAttemptLifecycleMigrationTests(PostgresFixture fi
 		command.Parameters.AddWithValue("lease", (object?)row.Lease ?? DBNull.Value);
 		command.Parameters.AddWithValue("next", (object?)row.NextEligible ?? DBNull.Value);
 		command.Parameters.AddWithValue("completed", (object?)row.Completed ?? DBNull.Value);
+		command.Parameters.Add(new NpgsqlParameter("item", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)row.ItemId ?? DBNull.Value });
 		await command.ExecuteNonQueryAsync();
 		return row.Id;
 	}
