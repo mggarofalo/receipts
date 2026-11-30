@@ -341,11 +341,12 @@ public class YnabMemoMatchingOwnershipTests
 			records.Setup(service => service.GetByTransactionTypeAndBudgetAsync(It.IsAny<Guid>(), It.IsAny<YnabSyncType>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
 				.ReturnsAsync((Guid id, YnabSyncType type, string selectedBudget, CancellationToken _) => Records.GetValueOrDefault((id, type, selectedBudget)));
 			records.Setup(service => service.CreateAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<YnabSyncType>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid id, string selectedBudget, YnabSyncType type, CancellationToken _) => Records[(id, type, selectedBudget)] = new(Guid.NewGuid(), id, null, selectedBudget, null, type, YnabSyncStatus.Pending, null, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
-			records.Setup(service => service.UpdateStatusAsync(It.IsAny<Guid>(), It.IsAny<YnabSyncStatus>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).Callback((Guid id, YnabSyncStatus status, string? remoteId, string? error, CancellationToken _) =>
+			records.Setup(service => service.TryClaimMemoUpdateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => Guid.NewGuid());
+			records.Setup(service => service.CompleteMemoUpdateAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<YnabSyncStatus>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).Callback((Guid id, Guid _, YnabSyncStatus status, string? remoteId, string? error, CancellationToken _) =>
 			{
 				var entry = Records.Single(entry => entry.Value.Id == id);
 				Records[entry.Key] = entry.Value with { SyncStatus = status, YnabTransactionId = remoteId ?? entry.Value.YnabTransactionId, LastError = error };
-			}).Returns(Task.CompletedTask);
+			}).ReturnsAsync(true);
 			ServiceCollection services = new();
 			services.AddSingleton<IYnabApiClient>(api).AddSingleton(budget.Object).AddSingleton(mappings.Object).AddSingleton(records.Object).AddSingleton(receipts.Object).AddSingleton(transactions.Object).AddSingleton<ILogger<YnabMemoSyncService>>(NullLogger<YnabMemoSyncService>.Instance).AddTransient<YnabMemoSyncService>();
 			_provider = services.BuildServiceProvider();
@@ -389,8 +390,11 @@ public class YnabMemoMatchingOwnershipTests
 				fixture.OnRead?.Invoke();
 				List<YnabTransaction> remote = [new("remote-payment", new(2025, 1, 1), -10000, fixture.RemoteMemo, fixture.ClearedStatus, true, fixture.RemoteAccount, null, fixture.RemotePayee), .. fixture.ExtraTransactions];
 				var rows = remote.Select(row => new { id = row.Id, date = row.Date.ToString("yyyy-MM-dd"), amount = row.Amount, memo = row.Memo, cleared = row.ClearedStatus, approved = true, account_id = row.AccountId, payee_name = row.PayeeName, deleted = false }).ToList();
-				return request.RequestUri!.AbsolutePath.EndsWith("/transactions/remote-payment", StringComparison.Ordinal)
-					? new(HttpStatusCode.OK) { Content = JsonContent.Create(new { data = new { transaction = rows[0] } }) }
+				// A single-transaction read answers for whichever row it names, as YNAB does.
+				string path = request.RequestUri!.AbsolutePath;
+				int single = remote.FindIndex(row => path.EndsWith("/transactions/" + row.Id, StringComparison.Ordinal));
+				return single >= 0
+					? new(HttpStatusCode.OK) { Content = JsonContent.Create(new { data = new { transaction = rows[single] } }) }
 					: new(HttpStatusCode.OK) { Content = JsonContent.Create(new { data = new { transactions = rows, server_knowledge = 1 } }) };
 			}
 			if (request.Method == HttpMethod.Patch)

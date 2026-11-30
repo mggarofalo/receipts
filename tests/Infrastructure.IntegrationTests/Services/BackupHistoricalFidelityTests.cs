@@ -59,31 +59,8 @@ public class BackupHistoricalFidelityTests : IAsyncLifetime
 	[InlineData("Failed")]
 	public async Task Import_LegacyV5NonTerminalPushWithoutSnapshot_IsConservativelyUnknown(string status)
 	{
-		Guid accountId = Guid.NewGuid();
-		Guid receiptId = Guid.NewGuid();
-		Guid transactionId = Guid.NewGuid();
 		Guid syncId = Guid.NewGuid();
-		string path = Path.Combine(_tempDir, $"{Guid.NewGuid():N}.sqlite");
-		await using (SqliteConnection connection = new($"Data Source={path};Pooling=False"))
-		{
-			await connection.OpenAsync();
-			await BackupService.CreateSchemaAsync(connection, CancellationToken.None);
-			Exec(connection, "INSERT INTO backup_metadata VALUES ('export_version', '5')");
-			Exec(connection, $"INSERT INTO accounts VALUES ('{accountId}', 'Checking', 1)");
-			Exec(connection, $"INSERT INTO cards VALUES ('{accountId}', '1000', 'Checking', 1, '{accountId}')");
-			Exec(connection, $"INSERT INTO receipts VALUES ('{receiptId}', 'Legacy Store', '2024-01-15', '0', 'USD', NULL, NULL)");
-			Exec(connection, $"INSERT INTO transactions VALUES ('{transactionId}', '{receiptId}', '{accountId}', '10', 'USD', '2024-01-15')");
-			Exec(connection, $"""
-				INSERT INTO ynab_sync_records
-					(id, local_transaction_id, ynab_transaction_id, ynab_budget_id, ynab_account_id,
-					 import_id, request_payload_json, payload_hash, source_version, attempt_count,
-					 claim_token, claimed_at_utc, last_attempt_at_utc, sync_type, sync_status,
-					 synced_at_utc, last_error, created_at, updated_at)
-				VALUES ('{syncId}', '{transactionId}', NULL, 'legacy-budget', 'legacy-account',
-					NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, 'TransactionPush', '{status}',
-					NULL, 'legacy error', '2024-01-15T00:00:00Z', '2024-01-15T00:00:00Z')
-				""");
-		}
+		string path = await CreateV5BackupWithSyncRecordAsync(syncId, "TransactionPush", status, "NULL", "'legacy error'", "2024-01-15T00:00:00Z");
 
 		await using FileStream stream = File.OpenRead(path);
 		await _importService.ImportFromSqliteAsync(stream, CancellationToken.None);
@@ -94,6 +71,51 @@ public class BackupHistoricalFidelityTests : IAsyncLifetime
 		restored.LastError.Should().Contain("no immutable operation snapshot");
 		restored.ImportId.Should().BeNull();
 		restored.RequestPayloadJson.Should().BeNull();
+	}
+
+	// RECEIPTS-1161: older exports could carry a Synced row without synced_at_utc, which the
+	// CK_YnabSyncRecords_SyncedAt constraint now rejects. Import stamps it with updated_at.
+	[Fact]
+	public async Task Import_SyncedRecordWithoutSyncedAt_UsesUpdatedAtAsSyncedAt()
+	{
+		Guid syncId = Guid.NewGuid();
+		string path = await CreateV5BackupWithSyncRecordAsync(syncId, "MemoUpdate", "Synced", "NULL", "NULL", "2024-02-20T08:30:00Z");
+
+		await using FileStream stream = File.OpenRead(path);
+		await _importService.ImportFromSqliteAsync(stream, CancellationToken.None);
+
+		await using ApplicationDbContext assert = Target();
+		YnabSyncRecordEntity restored = (await assert.YnabSyncRecords.FindAsync(syncId))!;
+		restored.SyncStatus.Should().Be(YnabSyncStatus.Synced);
+		restored.SyncedAtUtc.Should().Be(new DateTimeOffset(2024, 2, 20, 8, 30, 0, TimeSpan.Zero));
+	}
+
+	private async Task<string> CreateV5BackupWithSyncRecordAsync(
+		Guid syncId, string syncType, string status, string syncedAtSql, string lastErrorSql, string updatedAt)
+	{
+		Guid accountId = Guid.NewGuid();
+		Guid receiptId = Guid.NewGuid();
+		Guid transactionId = Guid.NewGuid();
+		string path = Path.Combine(_tempDir, $"{Guid.NewGuid():N}.sqlite");
+		await using SqliteConnection connection = new($"Data Source={path};Pooling=False");
+		await connection.OpenAsync();
+		await BackupService.CreateSchemaAsync(connection, CancellationToken.None);
+		Exec(connection, "INSERT INTO backup_metadata VALUES ('export_version', '5')");
+		Exec(connection, $"INSERT INTO accounts VALUES ('{accountId}', 'Checking', 1)");
+		Exec(connection, $"INSERT INTO cards VALUES ('{accountId}', '1000', 'Checking', 1, '{accountId}')");
+		Exec(connection, $"INSERT INTO receipts VALUES ('{receiptId}', 'Legacy Store', '2024-01-15', '0', 'USD', NULL, NULL)");
+		Exec(connection, $"INSERT INTO transactions VALUES ('{transactionId}', '{receiptId}', '{accountId}', '10', 'USD', '2024-01-15')");
+		Exec(connection, $"""
+			INSERT INTO ynab_sync_records
+				(id, local_transaction_id, ynab_transaction_id, ynab_budget_id, ynab_account_id,
+				 import_id, request_payload_json, payload_hash, source_version, attempt_count,
+				 claim_token, claimed_at_utc, last_attempt_at_utc, sync_type, sync_status,
+				 synced_at_utc, last_error, created_at, updated_at)
+			VALUES ('{syncId}', '{transactionId}', NULL, 'legacy-budget', 'legacy-account',
+				NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, '{syncType}', '{status}',
+				{syncedAtSql}, {lastErrorSql}, '2024-01-15T00:00:00Z', '{updatedAt}')
+			""");
+		return path;
 	}
 
 	// RECEIPTS-789 regression guard: importing a v3 backup (no image-path columns) over an

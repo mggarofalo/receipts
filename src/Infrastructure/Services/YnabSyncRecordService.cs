@@ -31,12 +31,15 @@ public class YnabSyncRecordService(
 			UpdatedAt = now,
 		};
 
-		YnabSyncRecordEntity created = await repository.CreateAsync(entity, cancellationToken);
-		await committedChangePublisher.PublishAsync(new CommittedEntityChange(
-			CommittedEntityType.YnabSyncRecord,
-			CommittedChangeType.Created,
-			created.Id));
-		return ToDto(created);
+		// A concurrent caller may create the same record first; return that winner
+		// instead of failing on the unique (transaction, type, budget) index.
+		PreparedYnabPushOperation prepared = await repository.GetOrCreateAsync(entity, cancellationToken);
+		if (prepared.Created)
+		{
+			await PublishChangeAsync(prepared.Record.Id, CommittedChangeType.Created);
+		}
+
+		return ToDto(prepared.Record);
 	}
 
 	public async Task<YnabSyncRecordDto?> GetByTransactionTypeAndBudgetAsync(
@@ -109,7 +112,7 @@ public class YnabSyncRecordService(
 			UpdatedAt = now,
 		};
 
-		PreparedYnabPushOperation prepared = await repository.GetOrCreatePushOperationAsync(proposed, cancellationToken);
+		PreparedYnabPushOperation prepared = await repository.GetOrCreateAsync(proposed, cancellationToken);
 		if (prepared.Created)
 		{
 			await PublishChangeAsync(prepared.Record.Id, CommittedChangeType.Created);
@@ -129,10 +132,7 @@ public class YnabSyncRecordService(
 			const string legacyError = "This YNAB attempt predates immutable operation tracking and cannot be retried automatically. Review the destination transaction before resolving it.";
 			if (record.SyncStatus != YnabSyncStatus.Unknown || record.LastError != legacyError)
 			{
-				record.SyncStatus = YnabSyncStatus.Unknown;
-				record.LastError = legacyError;
-				record.UpdatedAt = now;
-				if (await repository.UpdateAsync(record, cancellationToken))
+				if (await repository.MarkLegacyPushOperationUnknownAsync(record.Id, legacyError, now, cancellationToken))
 				{
 					await PublishChangeAsync(record.Id, CommittedChangeType.Updated);
 				}
@@ -193,31 +193,82 @@ public class YnabSyncRecordService(
 		return completed;
 	}
 
-	public async Task UpdateStatusAsync(Guid id, YnabSyncStatus status, string? ynabTransactionId, string? lastError, CancellationToken cancellationToken)
+	public async Task<Guid?> TryClaimMemoUpdateAsync(Guid syncRecordId, CancellationToken cancellationToken)
 	{
-		YnabSyncRecordEntity? entity = await repository.GetByIdAsync(id, cancellationToken);
-		if (entity is null)
+		DateTimeOffset now = timeProvider.GetUtcNow();
+		Guid claimToken = Guid.NewGuid();
+		if (!await repository.TryClaimMemoUpdateAsync(syncRecordId, claimToken, now, now - ClaimLease, cancellationToken))
 		{
-			return;
+			return null;
 		}
 
-		entity.SyncStatus = status;
-		entity.YnabTransactionId = ynabTransactionId ?? entity.YnabTransactionId;
-		entity.LastError = lastError;
-		entity.UpdatedAt = timeProvider.GetUtcNow();
-
-		if (status == YnabSyncStatus.Synced)
+		try
 		{
-			entity.SyncedAtUtc = timeProvider.GetUtcNow();
+			await PublishChangeAsync(syncRecordId, CommittedChangeType.Updated);
+		}
+		catch (Exception)
+		{
+			// The caller never receives the token, so release the claim here rather
+			// than leaving it held for the lease. The publish failure is the error to report.
+			await ReleaseMemoUpdateClaimIgnoringErrorsAsync(syncRecordId, claimToken);
+			throw;
 		}
 
-		if (await repository.UpdateAsync(entity, cancellationToken))
+		return claimToken;
+	}
+
+	public async Task<bool> ReleaseMemoUpdateClaimAsync(Guid syncRecordId, Guid claimToken)
+	{
+		bool released = await repository.ReleaseMemoUpdateClaimAsync(
+			syncRecordId, claimToken, timeProvider.GetUtcNow(), CancellationToken.None);
+		if (released)
 		{
-			await committedChangePublisher.PublishAsync(new CommittedEntityChange(
-				CommittedEntityType.YnabSyncRecord,
-				CommittedChangeType.Updated,
-				id));
+			await PublishChangeAsync(syncRecordId, CommittedChangeType.Updated);
 		}
+
+		return released;
+	}
+
+	private async Task ReleaseMemoUpdateClaimIgnoringErrorsAsync(Guid syncRecordId, Guid claimToken)
+	{
+		try
+		{
+			await repository.ReleaseMemoUpdateClaimAsync(
+				syncRecordId, claimToken, timeProvider.GetUtcNow(), CancellationToken.None);
+		}
+		catch (Exception)
+		{
+			// The claim lapses with its lease; the caller's original error takes precedence.
+		}
+	}
+
+	public async Task<bool> CompleteMemoUpdateAsync(
+		Guid syncRecordId,
+		Guid claimToken,
+		YnabSyncStatus status,
+		string? ynabTransactionId,
+		string? lastError,
+		CancellationToken cancellationToken)
+	{
+		if (status is not (YnabSyncStatus.Synced or YnabSyncStatus.Failed))
+		{
+			throw new ArgumentOutOfRangeException(nameof(status), status, "A claimed memo update can only complete as Synced or Failed.");
+		}
+
+		bool completed = await repository.CompleteMemoUpdateAsync(
+			syncRecordId,
+			claimToken,
+			status,
+			ynabTransactionId,
+			lastError,
+			timeProvider.GetUtcNow(),
+			cancellationToken);
+		if (completed)
+		{
+			await PublishChangeAsync(syncRecordId, CommittedChangeType.Updated);
+		}
+
+		return completed;
 	}
 
 	public async Task<List<ReceiptYnabSyncStatusDto>> GetSyncStatusesByReceiptIdsAndBudgetAsync(

@@ -1228,6 +1228,13 @@ public partial class BackupImportService(
 				lastError = "This imported YNAB attempt has no immutable operation snapshot. Review the destination transaction before resolving it.";
 			}
 
+			if (syncStatus == YnabSyncStatus.Synced && syncedAtUtc is null)
+			{
+				// Older exports could carry a Synced row without its timestamp. The row's last
+				// update is the latest moment the sync can have completed.
+				syncedAtUtc = updatedAt;
+			}
+
 			YnabSyncRecordEntity? existing = await context.YnabSyncRecords
 				.IgnoreQueryFilters()
 				.FirstOrDefaultAsync(r => r.Id == id, cancellationToken);

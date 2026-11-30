@@ -19,6 +19,9 @@ public class YnabSyncRecordEntityConfiguration : IEntityTypeConfiguration<YnabSy
 			table.HasCheckConstraint(
 				"CK_YnabSyncRecords_PushSnapshot",
 				"\"RequestPayloadJson\" IS NULL OR (\"ImportId\" IS NOT NULL AND \"PayloadHash\" IS NOT NULL AND \"SourceVersion\" IS NOT NULL AND \"YnabAccountId\" IS NOT NULL)");
+			table.HasCheckConstraint(
+				"CK_YnabSyncRecords_SyncedAt",
+				"\"SyncStatus\" <> 'Synced' OR \"SyncedAtUtc\" IS NOT NULL");
 		});
 
 		builder.HasKey(e => e.Id);
