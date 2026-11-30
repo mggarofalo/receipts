@@ -142,7 +142,7 @@ public sealed partial class NormalizationCatalogService
 				|| !decisions[item.Id].Eligible)
 			{ member.State = "conflicted"; continue; }
 			item.NormalizedDescriptionId = operation.TargetId;
-			item.NormalizationOrigin = operation.Exclude ? "excluded" : "mapped";
+			item.NormalizationOrigin = operation.Exclude ? NormalizationOrigin.Excluded : NormalizationOrigin.Mapped;
 			item.NormalizationMappingId = mapping.Id;
 			item.NormalizationAssignmentId = Guid.NewGuid();
 			member.AssignmentId = item.NormalizationAssignmentId;

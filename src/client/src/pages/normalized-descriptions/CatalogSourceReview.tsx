@@ -13,6 +13,11 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { RequestFailure } from "@/components/RequestFailure";
 import { extractErrorMessage } from "@/lib/problem-details";
+import {
+  decideCatalogChange,
+  initialChoice,
+  type TargetChoice,
+} from "@/lib/catalog-target-choice";
 
 export type CatalogSuggestion = {
   targetId?: string | null;
@@ -22,6 +27,39 @@ export type CatalogSuggestion = {
   suggestionRunId?: string;
   suggestionProposalId?: string;
   suggestionRunRevision?: string;
+};
+
+type CatalogAction = "preview" | "revoke";
+
+/** The latest catalog request this review sent, and how it ended. */
+type CatalogRequestState =
+  | { kind: "idle" }
+  | { kind: "pending"; action: CatalogAction }
+  | { kind: "failed"; action: CatalogAction; error: Error };
+
+interface MutationView {
+  isPending: boolean;
+  error: Error | null;
+}
+
+/**
+ * Only the latest action speaks for the form, so an older preview failure
+ * never masks a revoke outcome (or survives a successful revoke).
+ */
+function catalogRequest(
+  latest: CatalogAction | null,
+  mutations: Record<CatalogAction, MutationView>,
+): CatalogRequestState {
+  if (!latest) return { kind: "idle" };
+  const { isPending, error } = mutations[latest];
+  if (isPending) return { kind: "pending", action: latest };
+  if (error) return { kind: "failed", action: latest, error };
+  return { kind: "idle" };
+}
+
+const failureFallback: Record<CatalogAction, string> = {
+  preview: "The preview could not be prepared. Try again.",
+  revoke: "The mapping could not be revoked. Try again.",
 };
 
 export function CatalogSourceReview({
@@ -38,31 +76,26 @@ export function CatalogSourceReview({
   const controlId = useId();
   const mappings = useCatalogMappings(source);
   const { preview, revoke } = useCatalogActions(onPreview);
-  const [targetId, setTargetId] = useState(suggestion?.targetId ?? "");
-  const [reviewedTarget, setReviewedTarget] = useState<{
-    id: string;
-    revision: string;
-  } | null>(null);
-  const [newName, setNewName] = useState(suggestion?.newCanonicalName ?? "");
+  const [target, setTarget] = useState<TargetChoice>(() =>
+    initialChoice(suggestion),
+  );
   const [exclude, setExclude] = useState(false);
   const [includeLegacy, setIncludeLegacy] = useState(
     suggestion?.includeLegacyUnknown ?? false,
   );
   const [revokeId, setRevokeId] = useState<string | null>(null);
+  const [latestAction, setLatestAction] = useState<CatalogAction | null>(null);
   const intent = useRef<{ fingerprint: string; id: string } | null>(null);
+  const targetId = target.kind === "existing" ? target.id : undefined;
   const selected = candidates.data?.find(
     (candidate) => candidate.id === targetId,
   );
-  // Preserve the observed revision until the user explicitly reviews a newer candidate.
-  const targetRevision =
-    reviewedTarget?.id === targetId
-      ? reviewedTarget.revision
-      : targetId === suggestion?.targetId
-        ? suggestion.targetRevision
-        : null;
-  const validTarget = !!targetId && !!targetRevision;
-  const pending = preview.isPending || revoke.isPending;
-  const error = preview.error ?? revoke.error;
+  // The existing choice keeps the revision the reviewer saw until they
+  // explicitly review a newer one.
+  const decision = decideCatalogChange(exclude, target);
+  const request = catalogRequest(latestAction, { preview, revoke });
+  const pending = request.kind === "pending";
+  const failed = request.kind === "failed" ? request : undefined;
   return (
     <section
       className="space-y-4 rounded-lg border p-4"
@@ -86,9 +119,7 @@ export function CatalogSourceReview({
             new FormData(event.currentTarget).get("lookup") ?? "",
           ).trim();
           setLookup(query || source.description);
-          setTargetId("");
-          setReviewedTarget(null);
-          setNewName("");
+          setTarget({ kind: "none" });
         }}
       >
         <Input
@@ -133,14 +164,13 @@ export function CatalogSourceReview({
                 name="catalog-target"
                 value={candidate.id}
                 checked={targetId === candidate.id}
-                onChange={() => {
-                  setTargetId(candidate.id);
-                  setReviewedTarget({
+                onChange={() =>
+                  setTarget({
+                    kind: "existing",
                     id: candidate.id,
                     revision: candidate.revision,
-                  });
-                  setNewName("");
-                }}
+                  })
+                }
               />{" "}
               {candidate.displayLabel ?? candidate.canonicalName}
               <span className="block text-sm text-muted-foreground">
@@ -156,26 +186,29 @@ export function CatalogSourceReview({
           ))}
         </fieldset>
       )}
-      {selected && targetRevision !== selected.revision && (
-        <div className="space-y-2">
-          <p role="status">
-            This product changed after the original selection. Review its
-            current details above before continuing.
-          </p>
-          <Button
-            variant="outline"
-            disabled={pending || exclude}
-            onClick={() =>
-              setReviewedTarget({
-                id: selected.id,
-                revision: selected.revision,
-              })
-            }
-          >
-            Use current candidate details
-          </Button>
-        </div>
-      )}
+      {selected &&
+        target.kind === "existing" &&
+        target.revision !== selected.revision && (
+          <div className="space-y-2">
+            <p role="status">
+              This product changed after the original selection. Review its
+              current details above before continuing.
+            </p>
+            <Button
+              variant="outline"
+              disabled={pending || exclude}
+              onClick={() =>
+                setTarget({
+                  kind: "existing",
+                  id: selected.id,
+                  revision: selected.revision,
+                })
+              }
+            >
+              Use current candidate details
+            </Button>
+          </div>
+        )}
       {targetId && !selected && (
         <p role="status">
           The suggested existing name is bound to its original revision. The
@@ -186,14 +219,12 @@ export function CatalogSourceReview({
         <span>Or propose a new canonical name</span>
         <Input
           id={`${controlId}-name`}
-          value={newName}
+          value={target.kind === "new" ? target.name : ""}
           disabled={pending || exclude}
           maxLength={200}
-          onChange={(event) => {
-            setNewName(event.target.value);
-            setTargetId("");
-            setReviewedTarget(null);
-          }}
+          onChange={(event) =>
+            setTarget({ kind: "new", name: event.target.value })
+          }
         />
       </label>
       <label
@@ -225,15 +256,17 @@ export function CatalogSourceReview({
         historical purchases eligible for this change before you approve it.
       </p>
       <Button
-        disabled={pending || (!exclude && !validTarget && !newName.trim())}
+        disabled={pending || !decision}
         onClick={() => {
+          if (!decision) return;
           const body = {
             source,
             includeLegacyUnknown: includeLegacy,
-            exclude,
-            targetId: !exclude && validTarget ? targetId : null,
-            targetRevision: !exclude && validTarget ? targetRevision : null,
-            newCanonicalName: !exclude && !targetId ? newName.trim() : null,
+            exclude: decision.kind === "exclude",
+            targetId: decision.kind === "existing" ? decision.id : null,
+            targetRevision:
+              decision.kind === "existing" ? decision.revision : null,
+            newCanonicalName: decision.kind === "new" ? decision.name : null,
             suggestionRunId: suggestion?.suggestionRunId,
             suggestionProposalId: suggestion?.suggestionProposalId,
             suggestionRunRevision: suggestion?.suggestionRunRevision,
@@ -241,17 +274,21 @@ export function CatalogSourceReview({
           const fingerprint = JSON.stringify(body);
           if (intent.current?.fingerprint !== fingerprint)
             intent.current = { fingerprint, id: crypto.randomUUID() };
+          setLatestAction("preview");
           preview.mutate({ ...body, clientRequestId: intent.current.id });
         }}
       >
-        {preview.isPending
+        {request.kind === "pending" && request.action === "preview"
           ? "Preparing preview..."
           : "Preview historical changes"}
       </Button>
-      {error && (
+      {failed && (
         <div role="alert" className="space-y-2 text-destructive">
-          <p>{extractErrorMessage(error)}</p>
-          <PendingIdentityRecovery error={error} source={source} />
+          <p>
+            {extractErrorMessage(failed.error) ??
+              failureFallback[failed.action]}
+          </p>
+          <PendingIdentityRecovery error={failed.error} source={source} />
         </div>
       )}
       <section className="space-y-2" aria-label="Saved source mappings">
@@ -283,11 +320,12 @@ export function CatalogSourceReview({
                     <Button
                       variant="destructive"
                       disabled={pending}
-                      onClick={() =>
+                      onClick={() => {
+                        setLatestAction("revoke");
                         revoke.mutate(mapping, {
                           onSuccess: () => setRevokeId(null),
-                        })
-                      }
+                        });
+                      }}
                     >
                       Confirm revoke
                     </Button>

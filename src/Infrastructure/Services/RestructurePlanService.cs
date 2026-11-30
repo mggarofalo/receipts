@@ -61,11 +61,12 @@ public sealed class RestructurePlanService(IDbContextFactory<ApplicationDbContex
 		DateTimeOffset now = Truncate(clock.GetUtcNow());
 		if (!await TaxonomyService.IsEnabledAdminAsync(db, actor, now, ct))
 		{ throw new TaxonomyException(403, "An enabled administrator is required to restructure categories."); }
-		if (await (from application in db.RestructureApplications
-				   join operation in db.HistoricalOperations on application.Id equals operation.Id
-				   where operation.State != HistoricalOperationState.Undone
-					   && (application.PlanId == plan.PlanId || operation.State != HistoricalOperationState.Completed)
-				   select application.Id).AnyAsync(ct))
+		// Restructures are a handful of administrator actions, so the rule is evaluated here rather than translated to SQL.
+		var others = await (from application in db.RestructureApplications
+							join operation in db.HistoricalOperations on application.Id equals operation.Id
+							where operation.State != HistoricalOperationState.Undone
+							select new { application.PlanId, operation.State }).ToListAsync(ct);
+		if (others.Any(other => RestructureAdmission.Blocks(other.State, other.PlanId == plan.PlanId)))
 		{ throw new TaxonomyException(409, "This plan is already applied, or another restructure is still running. Undo or finish it first."); }
 
 		RestructureState state = await LoadStateAsync(db, head.RevisionId, plan.BaseTaxonomyRevisionId, ct);
@@ -265,6 +266,10 @@ public sealed class RestructurePlanService(IDbContextFactory<ApplicationDbContex
 		DateTimeOffset now = Truncate(clock.GetUtcNow());
 		if (!await TaxonomyService.IsEnabledAdminAsync(db, actor, now, ct))
 		{ throw new TaxonomyException(403, "An enabled administrator is required to restructure categories."); }
+		List<HistoricalOperationState> others = await db.HistoricalOperations.AsNoTracking()
+			.Where(x => x.Kind == HistoricalOperationKind.RestructureV1 && x.Id != applicationId).Select(x => x.State).ToListAsync(ct);
+		if (others.Any(RestructureAdmission.IsUnfinished))
+		{ throw new TaxonomyException(409, "Another restructure is still running. Finish or cancel it before undoing this one."); }
 		List<TaxonomyNode> current = [.. (await NodesAsync(db, head.RevisionId, ct)).Values];
 		// Content, not revision identity: an edit that was itself put back, or a later restructure that was undone, is fine.
 		if (!RestructurePlanner.Unchanged([.. (await NodesAsync(db, application.AppliedRevisionId, ct)).Values], current))

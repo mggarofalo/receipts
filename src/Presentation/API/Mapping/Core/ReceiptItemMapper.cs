@@ -15,7 +15,26 @@ public partial class ReceiptItemMapper
 	[MapperIgnoreSource(nameof(ReceiptItem.NormalizationIntent))]
 	[MapperIgnoreSource(nameof(ReceiptItem.EnvelopeOverrideId))]
 	[MapperIgnoreTarget(nameof(ReceiptItemResponse.AdditionalProperties))]
-	public partial ReceiptItemResponse ToResponse(ReceiptItem source);
+	[MapperIgnoreSource(nameof(ReceiptItem.NormalizationReview))]
+	[MapperIgnoreTarget(nameof(ReceiptItemResponse.NormalizationReviewState))]
+	[MapperIgnoreTarget(nameof(ReceiptItemResponse.NormalizationReviewReason))]
+	[MapperIgnoreTarget(nameof(ReceiptItemResponse.NormalizationExclusionReason))]
+	[MapperIgnoreTarget(nameof(ReceiptItemResponse.NormalizationReviewDecisionId))]
+	private partial ReceiptItemResponse ToResponsePartial(ReceiptItem source);
+
+	public ReceiptItemResponse ToResponse(ReceiptItem source)
+	{
+		ReceiptItemResponse response = ToResponsePartial(source);
+		// The review is one value; the response flattens it, sending the reason as its stored wire name.
+		Domain.NormalizedDescriptions.NormalizationReview review = source.NormalizationReview;
+		response.NormalizationReviewState = MapReviewState(review.State);
+		response.NormalizationReviewReason = review.Reason is { } reason ? Domain.NormalizedDescriptions.NormalizationVocabulary.ToWire(reason) : null;
+		response.NormalizationExclusionReason = review.ExclusionReasonIfExcluded;
+		response.NormalizationReviewDecisionId = review.Decision?.DecisionId;
+		return response;
+	}
+
+	private partial NormalizationReviewState MapReviewState(Domain.NormalizedDescriptions.NormalizationReviewState state);
 
 	public ReceiptItem ToDomain(CreateReceiptItemRequest source)
 	{

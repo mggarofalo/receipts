@@ -1,4 +1,5 @@
 using Application.Normalization;
+using Domain.NormalizedDescriptions;
 using FluentAssertions;
 using Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
@@ -28,7 +29,7 @@ public sealed partial class NormalizationCatalogTests
 				await new BackupImportService(new Factory(fixture), NullLogger<BackupImportService>.Instance, TimeProvider.System).ImportFromSqliteAsync(stream, CancellationToken.None);
 			}
 			(await FactsAsync(ids)).Should().BeEquivalentTo(before);
-			(await ReadAsync(ids)).Should().OnlyContain(x => x.NormalizationOrigin == "mapped" && x.NormalizedDescriptionId == target.Id && x.NormalizationMappingId == mappingBefore.Id);
+			(await ReadAsync(ids)).Should().OnlyContain(x => x.NormalizationOrigin == NormalizationOrigin.Mapped && x.NormalizedDescriptionId == target.Id && x.NormalizationMappingId == mappingBefore.Id);
 			var restored = (await service.GetOperationAsync(Actor, approved.Id, CancellationToken.None))!;
 			restored.State.Should().Be("restored");
 			restored.Applied.Should().Be(2);

@@ -35,7 +35,7 @@ public sealed partial class NormalizationAiWorkflowTests
 		(await check.NormalizedDescriptions.SingleAsync(x => x.Id == target.Id)).Status.Should().Be(status);
 		var item = await check.ReceiptItems.SingleAsync(x => x.Id == ids[0]);
 		item.NormalizedDescriptionId.Should().Be(target.Id);
-		item.NormalizationOrigin.Should().Be("manual");
+		item.NormalizationOrigin.Should().Be(NormalizationOrigin.Manual);
 		item.Quantity.Should().Be(1.2345m);
 		item.UnitPrice.Should().Be(2.3456m);
 		item.TotalAmount.Should().Be(2.90m);

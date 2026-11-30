@@ -1,4 +1,5 @@
 using Application.Normalization;
+using Domain.NormalizedDescriptions;
 using FluentAssertions;
 
 namespace Infrastructure.IntegrationTests.Services;
@@ -6,10 +7,10 @@ namespace Infrastructure.IntegrationTests.Services;
 public sealed partial class NormalizationCatalogTests
 {
 	[Theory]
-	[InlineData("manual")]
-	[InlineData("template")]
-	[InlineData("reviewed")]
-	public async Task ReceiptClassification_UnverifiedLegacyLinksRequireConsentButAreNotPermanentlyProtected(string origin)
+	[InlineData(NormalizationOrigin.Manual)]
+	[InlineData(NormalizationOrigin.Template)]
+	[InlineData(NormalizationOrigin.Reviewed)]
+	public async Task ReceiptClassification_UnverifiedLegacyLinksRequireConsentButAreNotPermanentlyProtected(NormalizationOrigin origin)
 	{
 		await ResetAsync();
 		var target = await CanonicalAsync("Historical identity");

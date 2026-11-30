@@ -49,9 +49,9 @@ public sealed partial class OfflinePortableBackupNormalizationTests : IDisposabl
 			for (int i = 1; i <= 5; i++)
 			{
 				Guid decision = Id(400 + i);
-				await WriteEvidenceAsync(db, "assignment", Id(i), new PortableCatalogArchive.Assignment(Id(i), i == 3 ? "reviewed" : "legacy_unknown", null, decision));
+				await WriteEvidenceAsync(db, "assignment", Id(i), new PortableCatalogArchive.Assignment(Id(i), i == 3 ? NormalizationOrigin.Reviewed : NormalizationOrigin.LegacyUnknown, null, decision));
 				await WriteEvidenceAsync(db, "review_evidence", Id(i), i == 3
-					? new PortableCatalogArchive.ReviewEvidence(Id(i), NormalizationReviewState.Verified, NormalizationCatalogPolicy.Hash(new("Shop", "TURKEY FRANK", "3")), Turkey, "purchase_review", null, decision, "existing-reviewer", ReviewedAt.AddDays(-1), null)
+					? new PortableCatalogArchive.ReviewEvidence(Id(i), NormalizationReviewState.Verified, NormalizationCatalogPolicy.Hash(new("Shop", "TURKEY FRANK", "3")), Turkey, NormalizationReviewReason.PurchaseReview, null, decision, "existing-reviewer", ReviewedAt.AddDays(-1), null)
 					: new PortableCatalogArchive.ReviewEvidence(Id(i), NormalizationReviewState.NeedsReview, null, null, null, null, null, null, null, null));
 			}
 			await WriteEvidenceAsync(db, "operation", Id(800), new NormalizationCatalogOperationEntity { Id = Id(800), Actor = "historical-actor" });
@@ -146,7 +146,7 @@ public sealed partial class OfflinePortableBackupNormalizationTests : IDisposabl
 		var mappings = (await QueryAsync(Output, "SELECT payload FROM normalization_catalog WHERE kind='mapping'")).Select(r => JsonSerializer.Deserialize<NormalizationSourceMappingEntity>(r[0])!).ToArray();
 		mappings.Should().ContainSingle(); mappings[0].TargetId.Should().Be(Beef); mappings[0].Location.Should().Be("Shop"); mappings[0].Description.Should().Be("BF FRANK"); mappings[0].ItemCode.Should().Be("42");
 		var reviews = (await QueryAsync(Output, "SELECT payload FROM normalization_catalog WHERE kind='review_evidence'")).Select(r => JsonSerializer.Deserialize<PortableCatalogArchive.ReviewEvidence>(r[0])!).ToDictionary(r => r.Id);
-		reviews[Id(3)].Reason.Should().Be("purchase_review"); reviews[Id(4)].Reason.Should().Be("purchase_exclusion"); reviews[Id(5)].State.Should().Be(NormalizationReviewState.NeedsReview);
+		reviews[Id(3)].Reason.Should().Be(NormalizationReviewReason.PurchaseReview); reviews[Id(4)].Reason.Should().Be(NormalizationReviewReason.PurchaseExclusion); reviews[Id(5)].State.Should().Be(NormalizationReviewState.NeedsReview);
 		reviews[Id(1)].ReviewedBy.Should().Be($"offline-agent:synthetic-reviewer;manifest-sha256:{first.ManifestSha256}");
 		(await QueryAsync(Output, factsSql)).Should().BeEquivalentTo(facts, options => options.WithStrictOrdering());
 		(await QueryAsync(Output, "SELECT tax_amount,tax_amount_currency FROM receipts")).Single().Should().Equal("0.1000000000000000000000000001", "USD");
@@ -255,8 +255,8 @@ public sealed partial class OfflinePortableBackupNormalizationTests : IDisposabl
 		{
 			await db.OpenAsync();
 			await WriteEvidenceAsync(db, "mapping", mapping.Id, mapping);
-			await WriteEvidenceAsync(db, "assignment", Id(1), new PortableCatalogArchive.Assignment(Id(1), "mapped", mapping.Id, Id(902)));
-			await WriteEvidenceAsync(db, "review_evidence", Id(1), new PortableCatalogArchive.ReviewEvidence(Id(1), NormalizationReviewState.Verified, mapping.SourceHash, Fragment, "approved_mapping", null, Id(902), "original-reviewer", ReviewedAt.AddDays(-1), mapping.Revision));
+			await WriteEvidenceAsync(db, "assignment", Id(1), new PortableCatalogArchive.Assignment(Id(1), NormalizationOrigin.Mapped, mapping.Id, Id(902)));
+			await WriteEvidenceAsync(db, "review_evidence", Id(1), new PortableCatalogArchive.ReviewEvidence(Id(1), NormalizationReviewState.Verified, mapping.SourceHash, Fragment, NormalizationReviewReason.ApprovedMapping, null, Id(902), "original-reviewer", ReviewedAt.AddDays(-1), mapping.Revision));
 		}
 		var manifest = await ManifestAsync(source, false);
 		var name = new OfflineCanonicalDecision(Id(910), Beef, "Beef franks 8 count", null);

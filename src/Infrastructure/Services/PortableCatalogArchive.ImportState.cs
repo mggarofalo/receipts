@@ -19,7 +19,7 @@ internal static partial class PortableCatalogArchive
 		while (await reader.ReadAsync(ct))
 		{
 			Assignment assignment = Read<Assignment>(reader.GetString(0));
-			if (assignment.Origin == "legacy_unknown" && assignment.MappingId is null && assignment.AssignmentId is Guid id)
+			if (assignment.Origin == NormalizationOrigin.LegacyUnknown && assignment.MappingId is null && assignment.AssignmentId is Guid id)
 			{ assignments.Add(assignment.Id, id); }
 		}
 		return assignments;

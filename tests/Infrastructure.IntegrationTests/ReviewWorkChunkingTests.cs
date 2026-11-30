@@ -79,7 +79,7 @@ public sealed class ReviewWorkChunkingTests(PostgresFixture server) : IsolatedPo
 			TotalAmount = 1.25m,
 			TotalAmountCurrency = Currency.USD,
 			Category = "Food",
-			NormalizationOrigin = "unassigned",
+			NormalizationOrigin = NormalizationOrigin.Unassigned,
 		}).ToArray();
 		db.ReceiptItems.AddRange(items);
 		await db.SaveChangesAsync();

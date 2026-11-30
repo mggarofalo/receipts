@@ -38,10 +38,14 @@ public sealed class NormalizationCatalogMemberConfiguration : IEntityTypeConfigu
 {
 	public void Configure(EntityTypeBuilder<NormalizationCatalogMemberEntity> builder)
 	{
-		builder.ToTable("NormalizationCatalogMembers", "matching");
+		builder.ToTable("NormalizationCatalogMembers", "matching", table => table.HasCheckConstraint(
+			"CK_NormalizationCatalogMembers_PreviousOrigin", Domain.NormalizedDescriptions.NormalizationVocabulary.Origins.CheckSql("PreviousOrigin")));
 		builder.HasKey(e => e.Id);
 		builder.HasIndex(e => new { e.OperationId, e.ItemId }).IsUnique();
 		builder.HasIndex(e => new { e.OperationId, e.State });
 		builder.HasIndex(e => e.ItemId).HasFilter("\"State\" = 'pending'");
+		builder.Property(e => e.PreviousOrigin).HasConversion(
+			origin => Domain.NormalizedDescriptions.NormalizationVocabulary.Origins.ToWire(origin),
+			wire => Domain.NormalizedDescriptions.NormalizationVocabulary.Origins.Parse(wire));
 	}
 }

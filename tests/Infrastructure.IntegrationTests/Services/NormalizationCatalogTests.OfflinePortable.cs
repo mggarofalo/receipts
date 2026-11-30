@@ -27,7 +27,7 @@ public sealed partial class NormalizationCatalogTests
 		var beforeTrash = (await ReadAsync(trashedIds)).Single();
 		var trashedFacts = await FactsAsync(trashedIds);
 		beforeTrash.NormalizationReviewState.Should().Be(NormalizationReviewState.Verified);
-		beforeTrash.NormalizationOrigin.Should().Be("mapped");
+		beforeTrash.NormalizationOrigin.Should().Be(NormalizationOrigin.Mapped);
 		beforeTrash.NormalizationMappingId.Should().NotBeNull();
 		var deletedAt = DateTimeOffset.UtcNow;
 		await using (var db = fixture.CreateDbContext())
@@ -40,12 +40,12 @@ public sealed partial class NormalizationCatalogTests
 		{
 			var afterTrash = await db.ReceiptItems.IgnoreQueryFilters().SingleAsync(x => x.Id == trashedId);
 			afterTrash.NormalizationReviewState.Should().Be(NormalizationReviewState.NeedsReview);
-			afterTrash.NormalizationReviewReason.Should().Be("unavailable");
+			afterTrash.NormalizationReviewReason.Should().Be(NormalizationReviewReason.Unavailable);
 			afterTrash.NormalizationMappingId.Should().Be(beforeTrash.NormalizationMappingId);
 			afterTrash.NormalizationReviewDecisionId.Should().BeNull();
 			afterTrash.ReviewedSourceHash.Should().BeNull();
 		}
-		var liveIds = await ItemsAsync(Source with { Description = "Legacy live beef", ItemCode = "999" }, 1, "legacy_unknown", loser.Id);
+		var liveIds = await ItemsAsync(Source with { Description = "Legacy live beef", ItemCode = "999" }, 1, NormalizationOrigin.LegacyUnknown, loser.Id);
 		Guid[] all = [trashedId, .. liveIds];
 		var facts = trashedFacts.Concat(await FactsAsync(liveIds)).ToArray();
 		Guid[] auditIds;
@@ -113,9 +113,9 @@ public sealed partial class NormalizationCatalogTests
 			void AssertNoAuthority(Infrastructure.Entities.Core.ReceiptItemEntity item)
 			{
 				item.NormalizedDescriptionId.Should().Be(survivor.Id);
-				item.NormalizationOrigin.Should().Be("legacy_unknown");
+				item.NormalizationOrigin.Should().Be(NormalizationOrigin.LegacyUnknown);
 				item.NormalizationReviewState.Should().Be(NormalizationReviewState.NeedsReview);
-				item.NormalizationReviewReason.Should().Be("legacy_unknown");
+				item.NormalizationReviewReason.Should().Be(NormalizationReviewReason.LegacyUnknown);
 				item.NormalizationMappingId.Should().BeNull();
 				item.NormalizationReviewDecisionId.Should().BeNull();
 				item.ReviewedTargetId.Should().BeNull();
@@ -140,7 +140,7 @@ public sealed partial class NormalizationCatalogTests
 		var beefIds = await ItemsAsync(Source, 2);
 		var turkeyIds = await ItemsAsync(Source with { Description = "TURKEY FRANK", ItemCode = "456" }, 1);
 		var ambiguous = await ItemsAsync(Source with { Description = "HOT DOG", ItemCode = null }, 1);
-		var legacy = await ItemsAsync(Source with { Description = "Legacy unknown", ItemCode = "789" }, 1, "legacy_unknown", fragment.Id);
+		var legacy = await ItemsAsync(Source with { Description = "Legacy unknown", ItemCode = "789" }, 1, NormalizationOrigin.LegacyUnknown, fragment.Id);
 		var all = beefIds.Concat(turkeyIds).Concat(ambiguous).Concat(legacy).ToArray();
 		var originalFacts = await FactsAsync(all);
 		string source = await new BackupService(new Factory(fixture), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
@@ -195,7 +195,7 @@ public sealed partial class NormalizationCatalogTests
 					await using var read = target.CreateDbContext();
 					var rows = await read.ReceiptItems.IgnoreAutoIncludes().Where(x => all.Contains(x.Id)).OrderBy(x => x.Id).ToListAsync();
 					rows.Should().HaveCount(all.Length);
-					rows.Where(x => beefIds.Contains(x.Id)).Should().OnlyContain(x => x.NormalizedDescriptionId == beef.Id && x.NormalizationReviewState == NormalizationReviewState.Verified && x.NormalizationOrigin == "mapped");
+					rows.Where(x => beefIds.Contains(x.Id)).Should().OnlyContain(x => x.NormalizedDescriptionId == beef.Id && x.NormalizationReviewState == NormalizationReviewState.Verified && x.NormalizationOrigin == NormalizationOrigin.Mapped);
 					rows.Single(x => x.Id == turkeyIds.Single()).NormalizedDescriptionId.Should().Be(turkey.Id);
 					var excluded = rows.Single(x => x.Id == ambiguous.Single());
 					excluded.NormalizedDescriptionId.Should().BeNull(); excluded.NormalizationReviewState.Should().Be(NormalizationReviewState.Excluded); excluded.NormalizationExclusionReason.Should().Be("Cannot distinguish beef from turkey");

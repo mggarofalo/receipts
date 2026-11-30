@@ -19,7 +19,7 @@ public sealed partial class NormalizationCatalogTests
 	{
 		await ResetAsync();
 		var original = await CanonicalAsync("Original identity");
-		var ids = await ItemsAsync(Source, 2, "manual", original.Id);
+		var ids = await ItemsAsync(Source, 2, NormalizationOrigin.Manual, original.Id);
 		var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		var vector = new float[OnnxEmbeddingService.EmbeddingDimension];
@@ -70,7 +70,7 @@ public sealed partial class NormalizationCatalogTests
 		var discard = await CanonicalAsync("Discarded identity");
 		var other = await CanonicalAsync("Separate identity");
 		var reviewed = await EntryWriter().CreateAsync(EntryReceipt(), [], [EntryItem(new(ReceiptNormalizationIntentKind.ConfirmExisting, Guid.NewGuid(), Application.Normalization.NormalizationCatalogPolicy.Hash(Source), discard.Id, discard.NormalizationRevision))], [], CancellationToken.None);
-		var movedId = (await ItemsAsync(Source, 1, "manual", discard.Id)).Single();
+		var movedId = (await ItemsAsync(Source, 1, NormalizationOrigin.Manual, discard.Id)).Single();
 		// Hold the merge just before it takes the write gate: membership read earlier would be stale.
 		var gate = new PauseBeforeWriteGate();
 		var options = new DbContextOptionsBuilder<ApplicationDbContext>(fixture.CreateOptions()).AddInterceptors(gate).Options;
@@ -86,7 +86,7 @@ public sealed partial class NormalizationCatalogTests
 				(await edit.ReceiptItems.SingleAsync(x => x.Id == movedId, deadline.Token)).NormalizedDescriptionId = other.Id;
 				await edit.SaveChangesAsync(deadline.Token);
 			}
-			lateId = (await ItemsAsync(Source with { Description = "New observation before the lock" }, 1, "manual", discard.Id)).Single();
+			lateId = (await ItemsAsync(Source with { Description = "New observation before the lock" }, 1, NormalizationOrigin.Manual, discard.Id)).Single();
 		}
 		finally { gate.Release.TrySetResult(); }
 
@@ -110,7 +110,7 @@ public sealed partial class NormalizationCatalogTests
 	{
 		await ResetAsync();
 		var original = await CanonicalAsync("Original identity");
-		var ids = await ItemsAsync(Source, 2, "manual", original.Id);
+		var ids = await ItemsAsync(Source, 2, NormalizationOrigin.Manual, original.Id);
 		var facts = await FactsAsync(ids);
 		var audits = await AuditCountAsync(ids);
 		var options = new DbContextOptionsBuilder<ApplicationDbContext>(fixture.CreateOptions()).AddInterceptors(new FailReceiptAssignmentWrite()).Options;
