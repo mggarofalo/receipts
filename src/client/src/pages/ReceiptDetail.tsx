@@ -91,6 +91,7 @@ export function ReceiptDetail() {
     selectedBudgetId != null;
   const {
     statusMap: ynabStatusMap,
+    statusesUpdatedAt: ynabStatusUpdatedAt,
     isError: ynabStatusError,
     isLoading: ynabStatusLoading,
     refetch: retryStatus,
@@ -383,6 +384,7 @@ export function ReceiptDetail() {
             isUnavailable={ynabUnavailable}
             syncStatusUnavailable={ynabStatusError || ynabStatusLoading}
             persistedSyncStatus={persistedYnabStatus}
+            persistedSyncStatusUpdatedAt={ynabStatusUpdatedAt}
           />
 
           <Card>

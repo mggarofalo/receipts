@@ -7,11 +7,17 @@ import { Spinner } from "@/components/ui/spinner";
 import { YnabSyncBadge } from "@/components/YnabSyncBadge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { extractErrorMessage } from "@/lib/problem-details";
+import {
+  isPushAttemptCurrent,
+  resolveYnabPushStatus,
+} from "@/lib/ynab-push-status";
 
 interface YnabPushButtonProps {
   receiptId: string;
   hasTransactions: boolean;
   persistedSyncStatus?: ReceiptYnabSyncStatusValue;
+  /** Client time the persisted status was last read (TanStack `dataUpdatedAt`). */
+  persistedSyncStatusUpdatedAt?: number;
   syncStatusUnavailable?: boolean;
 }
 
@@ -19,6 +25,7 @@ export function YnabPushButton({
   receiptId,
   hasTransactions,
   persistedSyncStatus,
+  persistedSyncStatusUpdatedAt,
   syncStatusUnavailable = false,
 }: YnabPushButtonProps) {
   const pushMutation = usePushYnabTransactions();
@@ -28,12 +35,15 @@ export function YnabPushButton({
   };
 
   const result = pushMutation.data;
-  const mutationSucceeded = result?.operationStatus === "synced";
-
-  // Effective status: a fresh mutation result trumps whatever was persisted.
-  // Otherwise fall back to the status fetched on page load.
-  const effectiveStatus: ReceiptYnabSyncStatusValue | undefined =
-    result?.operationStatus ?? persistedSyncStatus;
+  const persisted = {
+    status: persistedSyncStatus,
+    updatedAt: persistedSyncStatusUpdatedAt,
+  };
+  // The push response stands in only until a later persisted read lands; then the
+  // server's record wins, so later transitions (pending → synced) show through.
+  const effectiveStatus = resolveYnabPushStatus(result, persisted);
+  const mutationSucceeded =
+    isPushAttemptCurrent(result, persisted) && result.operationStatus === "synced";
 
   const isSynced = effectiveStatus === "synced";
 

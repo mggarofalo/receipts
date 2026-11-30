@@ -114,6 +114,7 @@ describe("YnabPushButton", () => {
           ],
           error: null,
           unmappedCategories: [],
+          receivedAt: 1000,
         },
       }),
     );
@@ -146,6 +147,7 @@ describe("YnabPushButton", () => {
           pushedTransactions: [],
           error: "YNAB 500",
           unmappedCategories: [],
+          receivedAt: 1000,
         },
       }),
     );
@@ -218,6 +220,7 @@ describe("YnabPushButton", () => {
           ],
           error: null,
           unmappedCategories: [],
+          receivedAt: 1000,
         },
       }),
     );
@@ -242,6 +245,7 @@ describe("YnabPushButton", () => {
           pushedTransactions: [],
           error: "Server error",
           unmappedCategories: [],
+          receivedAt: 1000,
         },
       }),
     );
@@ -272,6 +276,7 @@ describe("YnabPushButton", () => {
             pushedTransactions: [],
             error: "Refresh status before retrying",
             unmappedCategories: [],
+            receivedAt: 1000,
           },
         }),
       );
@@ -297,6 +302,99 @@ describe("YnabPushButton", () => {
       );
     },
   );
+  describe("when a persisted status is read after the push response", () => {
+    async function mockPushResult(
+      operationStatus: "pending" | "synced",
+      receivedAt: number,
+    ) {
+      const ynab = await import("@/hooks/useYnab");
+      vi.mocked(ynab.usePushYnabTransactions).mockReturnValue(
+        mockMutationResult({
+          mutate: mockPushMutate,
+          data: {
+            success: operationStatus === "synced",
+            operationStatus,
+            pushedTransactions:
+              operationStatus === "synced"
+                ? [
+                    {
+                      localTransactionId: "tx-1",
+                      ynabTransactionId: "ynab-tx-1",
+                      milliunits: -11000,
+                      subTransactionCount: 1,
+                    },
+                  ]
+                : [],
+            error: operationStatus === "pending" ? "Push still settling" : null,
+            unmappedCategories: [],
+            receivedAt,
+          },
+        }),
+      );
+    }
+
+    it("shows a later persisted Synced status instead of the stale pending push result", async () => {
+      await mockPushResult("pending", 1000);
+
+      renderWithProviders(
+        <YnabPushButton
+          receiptId="r1"
+          hasTransactions
+          persistedSyncStatus="synced"
+          persistedSyncStatusUpdatedAt={2000}
+        />,
+      );
+
+      expect(
+        screen.getByRole("button", { name: /already pushed/i }),
+      ).toBeDisabled();
+      expect(
+        screen.getByLabelText("YNAB sync status: Synced"),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByLabelText("YNAB sync status: Pending"),
+      ).not.toBeInTheDocument();
+    });
+
+    it("keeps the pending push result while the persisted read predates it", async () => {
+      await mockPushResult("pending", 1000);
+
+      renderWithProviders(
+        <YnabPushButton
+          receiptId="r1"
+          hasTransactions
+          persistedSyncStatus="synced"
+          persistedSyncStatusUpdatedAt={500}
+        />,
+      );
+
+      expect(
+        screen.getByLabelText("YNAB sync status: Pending"),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /push to ynab/i })).toBeEnabled();
+    });
+
+    it("shows a later persisted Failed status over a synced push result and allows a retry", async () => {
+      await mockPushResult("synced", 1000);
+
+      renderWithProviders(
+        <YnabPushButton
+          receiptId="r1"
+          hasTransactions
+          persistedSyncStatus="failed"
+          persistedSyncStatusUpdatedAt={2000}
+        />,
+      );
+
+      expect(
+        screen.getByLabelText("YNAB sync status: Failed"),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /push to ynab/i })).toBeEnabled();
+      expect(
+        screen.queryByRole("button", { name: /pushed to ynab/i }),
+      ).not.toBeInTheDocument();
+    });
+  });
 });
 
 it("blocks a receipt with transactions while its persisted sync state is unknown", async () => {

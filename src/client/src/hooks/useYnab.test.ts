@@ -1,5 +1,13 @@
-import { describe, it, expect, vi, beforeEach, type Mock } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import {
+  describe,
+  it,
+  expect,
+  vi,
+  beforeEach,
+  afterEach,
+  type Mock,
+} from "vitest";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import {
   QueryClient,
   QueryClientProvider,
@@ -50,6 +58,7 @@ import {
   useClearStaleMappings,
   useReceiptYnabSyncStatuses,
   useYnabSplitComparison,
+  UNSETTLED_SYNC_STATUS_POLL_MS,
 } from "./useYnab";
 
 // Verify what the supplied middleware does on a real SDK Request, without
@@ -1043,6 +1052,30 @@ describe("useYnab", () => {
     );
   });
 
+  it("usePushYnabTransactions stamps the response with the client time it arrived", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
+    const pushResult = {
+      success: true,
+      operationStatus: "pending" as const,
+      pushedTransactions: [],
+      unmappedCategories: null,
+      error: null,
+    };
+    (client.POST as Mock).mockResolvedValue({
+      data: pushResult,
+      error: undefined,
+    });
+
+    const { result } = renderHook(() => usePushYnabTransactions(), {
+      wrapper: createWrapper(),
+    });
+
+    const data = await result.current.mutateAsync("receipt-123");
+
+    expect(data).toEqual({ ...pushResult, receivedAt: 1_700_000_000_000 });
+    vi.mocked(Date.now).mockRestore();
+  });
+
   it("usePushYnabTransactions does not add a hook toast on transport failure (owned by the component) response", async () => {
     const pushResult = {
       success: false,
@@ -1402,6 +1435,105 @@ describe("useYnab", () => {
       middleware: expect.any(Array),
       params: { query: { receiptIds: ["r1", "r2", "r3"] } },
     });
+  });
+
+  it("useReceiptYnabSyncStatuses exposes when the statuses were last read", async () => {
+    const statuses = { data: [{ receiptId: "r1", syncStatus: "synced" }] };
+    (client.GET as Mock).mockResolvedValue({
+      data: statuses,
+      response: Response.json(statuses),
+    });
+
+    const { result } = renderHook(() => useReceiptYnabSyncStatuses(["r1"]), {
+      wrapper: createWrapper(),
+    });
+
+    expect(result.current.statusesUpdatedAt).toBe(0);
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.statusesUpdatedAt).toBeGreaterThan(0);
+  });
+
+  describe("useReceiptYnabSyncStatuses polling", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    function mockStatuses(syncStatus: string) {
+      const statuses = {
+        data: [
+          { receiptId: "r1", syncStatus: "synced" },
+          { receiptId: "r2", syncStatus },
+        ],
+      };
+      (client.GET as Mock).mockResolvedValue({
+        data: statuses,
+        response: Response.json(statuses),
+      });
+    }
+
+    function statusRequestCount() {
+      return (client.GET as Mock).mock.calls.filter(
+        ([url]) => url === "/api/ynab/receipt-sync-statuses",
+      ).length;
+    }
+
+    it.each(["pending", "unknown"])(
+      "re-reads statuses every poll interval while one is %s",
+      async (syncStatus) => {
+        mockStatuses(syncStatus);
+        renderHook(() => useReceiptYnabSyncStatuses(["r1", "r2"]), {
+          wrapper: createWrapper(),
+        });
+        await act(async () => vi.advanceTimersByTimeAsync(0));
+        expect(statusRequestCount()).toBe(1);
+
+        await act(async () =>
+          vi.advanceTimersByTimeAsync(UNSETTLED_SYNC_STATUS_POLL_MS),
+        );
+
+        expect(statusRequestCount()).toBe(2);
+      },
+    );
+
+    it("stops polling once every status has settled", async () => {
+      mockStatuses("pending");
+      const { result } = renderHook(
+        () => useReceiptYnabSyncStatuses(["r1", "r2"]),
+        { wrapper: createWrapper() },
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      mockStatuses("synced");
+      await act(async () =>
+        vi.advanceTimersByTimeAsync(UNSETTLED_SYNC_STATUS_POLL_MS),
+      );
+      // TanStack notifies observers on a timer queued at the poll instant; flush it.
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(statusRequestCount()).toBe(2);
+      expect(result.current.statusMap.get("r2")).toBe("synced");
+
+      await act(async () =>
+        vi.advanceTimersByTimeAsync(UNSETTLED_SYNC_STATUS_POLL_MS * 3),
+      );
+
+      expect(statusRequestCount()).toBe(2);
+    });
+
+    it.each(["synced", "failed", "notSynced"])(
+      "does not poll when every status is settled (%s)",
+      async (syncStatus) => {
+        mockStatuses(syncStatus);
+        renderHook(() => useReceiptYnabSyncStatuses(["r1", "r2"]), {
+          wrapper: createWrapper(),
+        });
+        await act(async () => vi.advanceTimersByTimeAsync(0));
+        expect(statusRequestCount()).toBe(1);
+
+        await act(async () =>
+          vi.advanceTimersByTimeAsync(UNSETTLED_SYNC_STATUS_POLL_MS * 3),
+        );
+
+        expect(statusRequestCount()).toBe(1);
+      },
+    );
   });
 
   it("useReceiptYnabSyncStatuses exposes a failed lookup instead of reporting a successful empty map", async () => {

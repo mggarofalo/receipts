@@ -8,6 +8,7 @@ import { client } from "@/lib/api-client";
 import { fetchAllOffsetPages } from "@/lib/fetch-all-offset-pages";
 import type { components } from "@/generated/api";
 import { toast } from "sonner";
+import { isUnsettledYnabSyncStatus } from "@/lib/ynab-push-status";
 import {
   queryKeys,
   repairDomainChanges,
@@ -609,7 +610,8 @@ export function usePushYnabTransactions() {
       });
       if (error) throw error;
       if (!data) throw new Error("YNAB push response was empty");
-      return data;
+      // Stamp arrival so readers can tell a later persisted status from this one.
+      return { ...data, receivedAt: Date.now() };
     },
     onSuccess: (data) => {
       if (
@@ -742,6 +744,8 @@ export function useAllReceiptIds(enabled = true) {
   );
 }
 
+export const UNSETTLED_SYNC_STATUS_POLL_MS = 10_000;
+
 export type ReceiptYnabSyncStatusValue =
   components["schemas"]["ReceiptYnabSyncStatusValue"];
 type ReceiptYnabSyncStatusListResponse =
@@ -767,6 +771,13 @@ export function useReceiptYnabSyncStatuses(
     enabled: enabled && receiptIds.length > 0,
     retry: false,
     staleTime: 30_000,
+    // Pending and unknown pushes settle server-side; keep reading until they do.
+    refetchInterval: (query) =>
+      query.state.data?.data.some((item) =>
+        isUnsettledYnabSyncStatus(item.syncStatus),
+      )
+        ? UNSETTLED_SYNC_STATUS_POLL_MS
+        : false,
   });
   const base = useStableQuery(query);
   return useMemo(() => {
@@ -774,8 +785,8 @@ export function useReceiptYnabSyncStatuses(
     for (const item of query.data?.data ?? []) {
       statusMap.set(item.receiptId, item.syncStatus);
     }
-    return { ...base, statusMap };
-  }, [base, query.data]);
+    return { ...base, statusMap, statusesUpdatedAt: query.dataUpdatedAt };
+  }, [base, query.data, query.dataUpdatedAt]);
 }
 
 export function useYnabRateLimitStatus(enabled = true) {
