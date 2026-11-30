@@ -123,7 +123,9 @@ state is excluded there, like a manual cancel); it is attributable through the c
 triggered it, whose revision records the actor, reason and time and commits in the same transaction.
 
 A plan ID can be applied again only after its previous application is undone, and only one
-application can be unfinished at a time. Every endpoint requires the admin role. A restructure
+application can be unfinished (being applied or undone) at a time. A cancelled application is
+finished: it does not stop another plan from being applied, so one whose undo is refused because
+the categories changed since can simply be kept. Every endpoint requires the admin role. A restructure
 belongs to the deployment, not to the administrator who started it: any enabled administrator can
 resume, cancel or undo it.
 

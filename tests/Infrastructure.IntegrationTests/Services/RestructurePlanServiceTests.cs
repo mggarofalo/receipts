@@ -241,6 +241,54 @@ public sealed class RestructurePlanServiceTests(PostgresFixture server) : Restru
 	}
 
 	[Fact]
+	public async Task ACancelledRestructureWhoseUndoIsRefusedDoesNotBlockADifferentPlan()
+	{
+		// Arrange: a restructure cancelled partway, then a category edit, so its undo is refused.
+		Seed seed = await SeedAsync();
+		await AddItemsAsync(seed, seed.Placeholder, 3, seed.Pantry);
+		RestructurePlan cancelledPlan = Plan(seed, DateTimeOffset.UtcNow);
+		RestructureApplicationSummary begun = await Service().BeginAsync(Actor, Guid.NewGuid(), cancelledPlan);
+		await Service().ApplyChunkAsync(Actor, begun.Id, 1);
+		RestructureApplicationSummary cancelled = await Service().CancelAsync(Actor, begun.Id);
+		TaxonomyRevision edited = await RenameAsync(seed.Household, "Home");
+		Func<Task> undo = () => Service().UndoChunkAsync(Actor, begun.Id, 100);
+		TaxonomyException undoRefused = (await undo.Should().ThrowAsync<TaxonomyException>()).Which;
+		RestructurePlan nextPlan = new(RestructurePlan.FormatName, 1, Guid.NewGuid(), "Sharper household definition", edited.Id,
+			DateTimeOffset.UtcNow, [Define(seed.Household, "Includes cleaning, paper and laundry products. Not food.")], []);
+
+		// Act
+		Func<Task> samePlanAgain = () => Service().BeginAsync(Actor, Guid.NewGuid(), cancelledPlan);
+		TaxonomyException samePlanRefused = (await samePlanAgain.Should().ThrowAsync<TaxonomyException>()).Which;
+		RestructureApplicationSummary next = await Service().BeginAsync(Actor, Guid.NewGuid(), nextPlan);
+		RestructureApplicationSummary applied = await ApplyAllAsync(next.Id);
+
+		// Assert
+		cancelled.State.Should().Be(HistoricalOperationState.Cancelled);
+		undoRefused.Status.Should().Be(409);
+		samePlanRefused.Status.Should().Be(409);
+		applied.State.Should().Be(HistoricalOperationState.Completed);
+		(await CurrentTreeAsync()).Single(node => node.Id == seed.Household).Definition
+			.Should().Be("Includes cleaning, paper and laundry products. Not food.");
+		(await Service().ReadAsync(begun.Id)).State.Should().Be(HistoricalOperationState.Cancelled);
+	}
+
+	[Fact]
+	public async Task AnUnappliedRestructureBlocksADifferentPlan()
+	{
+		// Arrange
+		Seed seed = await SeedAsync();
+		await AddItemsAsync(seed, seed.Placeholder, 1, seed.Pantry);
+		RestructureApplicationSummary begun = await Service().BeginAsync(Actor, Guid.NewGuid(), Plan(seed, DateTimeOffset.UtcNow));
+
+		// Act
+		Func<Task> other = () => Service().BeginAsync(Actor, Guid.NewGuid(), Plan(seed, DateTimeOffset.UtcNow));
+
+		// Assert
+		begun.State.Should().Be(HistoricalOperationState.Preview);
+		(await other.Should().ThrowAsync<TaxonomyException>()).Which.Status.Should().Be(409);
+	}
+
+	[Fact]
 	public async Task APlanThatCreatesACategoryAppliesAgainAfterItWasUndone()
 	{
 		// Arrange
