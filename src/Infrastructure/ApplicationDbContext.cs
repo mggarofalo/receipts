@@ -604,6 +604,8 @@ public partial class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 			DateOnly d => d.ToString("O"),
 			Guid g => g.ToString(),
 			bool b => b.ToString(),
+			// Audit the stored wire name, as the column held when State was a string.
+			Application.Normalization.CatalogOperationState state => Application.Normalization.CatalogOperationLifecycle.ToWire(state),
 			_ => JsonSerializer.Serialize(value),
 		};
 	}

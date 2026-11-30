@@ -32,7 +32,7 @@ public sealed partial class NormalizationCatalogService
 	{
 		await using ApplicationDbContext context = await contextFactory.CreateDbContextAsync(cancellationToken);
 		var next = await context.NormalizationCatalogOperations.AsNoTracking()
-			.Where(operation => operation.State == "applying" || operation.State == "undoing")
+			.WhereState(CatalogOperationLifecycle.Processing)
 			.OrderBy(operation => operation.CreatedAt).FirstOrDefaultAsync(cancellationToken);
 		if (next is null) { return false; }
 		string approver = next.MappingId is Guid mappingId
@@ -45,10 +45,10 @@ public sealed partial class NormalizationCatalogService
 			await using ApplicationDbContext failure = await contextFactory.CreateDbContextAsync(cancellationToken);
 			await using var lease = await NormalizationAi.NormalizationAiStoreLock.AcquireAsync(failure, cancellationToken);
 			var operation = await failure.NormalizationCatalogOperations.SingleOrDefaultAsync(value => value.Id == next.Id, cancellationToken);
-			if (operation is not null && operation.State is "applying" or "undoing")
+			// Only an operation still being processed pauses; one a user or a fence settled meanwhile stays settled.
+			if (operation is not null && CatalogOperationLifecycle.TryNext(operation.State, CatalogOperationEvent.ProcessingFailed, out _))
 			{
-				operation.State = operation.State == "undoing" ? "undo_paused" : "paused";
-				operation.Revision = Guid.NewGuid();
+				operation.Transition(CatalogOperationEvent.ProcessingFailed);
 				operation.ErrorCode = exception is NormalizationCatalogException catalog ? catalog.Code : "storage_failure";
 				operation.ErrorDetail = exception is NormalizationCatalogException reason ? reason.Message
 					: "Historical processing stopped after a storage failure. Committed progress is preserved; resume deliberately.";

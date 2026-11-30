@@ -1,3 +1,4 @@
+using Application.Normalization;
 using Infrastructure.Entities.Core;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -22,8 +23,12 @@ public sealed class NormalizationCatalogOperationConfiguration : IEntityTypeConf
 {
 	public void Configure(EntityTypeBuilder<NormalizationCatalogOperationEntity> builder)
 	{
-		builder.ToTable("NormalizationCatalogOperations", "matching");
+		builder.ToTable("NormalizationCatalogOperations", "matching", table => table.HasCheckConstraint("CK_NormalizationCatalogOperation_State",
+			$"\"State\" IN ({string.Join(", ", CatalogOperationLifecycle.WireNames.Select(name => $"'{name}'"))})"));
 		builder.HasKey(e => e.Id);
+		builder.Property(e => e.State).HasConversion(state => state.ToWire(), wire => CatalogOperationLifecycle.Parse(wire));
+		// Every transition rotates Revision, so a writer holding a stale row fails instead of overwriting.
+		builder.Property(e => e.Revision).IsConcurrencyToken();
 		builder.HasIndex(e => new { e.Actor, e.ClientRequestId }).IsUnique();
 		builder.HasMany(e => e.Members).WithOne().HasForeignKey(e => e.OperationId).OnDelete(DeleteBehavior.Cascade);
 	}
