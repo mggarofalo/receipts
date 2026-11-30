@@ -8,10 +8,7 @@ import {
   useRefetchCurrentTaxonomy,
   useTaxonomyRevision,
 } from "@/hooks/useCategoryTaxonomy";
-import {
-  useTaxonomyChange,
-  type TaxonomyChangeRequest,
-} from "@/hooks/useTaxonomyChange";
+import { useTaxonomyChangeRequest } from "@/hooks/useTaxonomyChangeRequest";
 import { useCategoryAssistanceStatus } from "@/hooks/useCategoryAssistance";
 import { usePermission } from "@/hooks/usePermission";
 import { usePageTitle } from "@/hooks/usePageTitle";
@@ -100,9 +97,6 @@ function TaxonomyEditor({
     action === "move" ? (node?.parentId ?? "") : (editor.parentId ?? ""),
   );
   const [reason, setReason] = useState("");
-  const [request, setRequest] = useState<TaxonomyChangeRequest>();
-  const [refreshError, setRefreshError] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
   const rows = useMemo(() => project(revision.nodes), [revision.nodes]);
   const subtree = rows.filter((row) => node && row.ancestors.has(node.id));
   const scope =
@@ -113,60 +107,46 @@ function TaxonomyEditor({
         : action === "move" || action === "rename"
           ? subtree.length
           : 1;
-  const mutation = useTaxonomyChange({
-    onError: (error) => {
-      const status = (error as { status?: number }).status;
-      if (status && status >= 400 && status < 500 && status !== 409)
-        setRequest(undefined);
-    },
-    onSuccess: (saved, body) => {
+  const { state, submit, refresh, discard } = useTaxonomyChangeRequest({
+    refetch: refetchCurrentTaxonomy,
+    onSaved: (saved, body) => {
       const change = body.changes[0];
       if (change.kind === "create") onCreated(change.categoryId, saved);
       onClose();
     },
-  });
-  const conflict =
-    (mutation.error as { status?: number } | null)?.status === 409;
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!isAdmin() || conflict) return;
-    const change: Change = {
-      kind: action,
-      categoryId: node?.id ?? crypto.randomUUID(),
-    };
-    if (action === "create" || action === "rename") change.name = name;
-    if (action === "create" || action === "move")
-      change.parentId = parentId || null;
-    const body = request ?? {
-      expectedRevisionId: revision.id,
-      operationId: crypto.randomUUID(),
-      reason,
-      changes: [change],
-    };
-    setRequest(body);
-    mutation.mutate(body);
-  }
-  async function refresh() {
-    setRefreshing(true);
-    setRefreshError(false);
-    try {
-      const latest = await refetchCurrentTaxonomy();
+    onRefreshed: (latest) => {
       setRevision(latest);
-      setRequest(undefined);
       setRefreshed(true);
-      mutation.reset();
-    } catch {
-      setRefreshError(true);
-    } finally {
-      setRefreshing(false);
-    }
+    },
+  });
+  const saving = state.kind === "saving";
+  const conflict = state.kind === "conflict";
+  // A retained request (or a stale one) keeps the draft as it was sent.
+  const locked = saving || state.kind === "retryable" || conflict;
+  function save(event: FormEvent) {
+    event.preventDefault();
+    if (!isAdmin()) return;
+    submit(() => {
+      const change: Change = {
+        kind: action,
+        categoryId: node?.id ?? crypto.randomUUID(),
+      };
+      if (action === "create" || action === "rename") change.name = name;
+      if (action === "create" || action === "move")
+        change.parentId = parentId || null;
+      return {
+        expectedRevisionId: revision.id,
+        operationId: crypto.randomUUID(),
+        reason,
+        changes: [change],
+      };
+    });
   }
-  const locked = mutation.isPending || !!request;
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !mutation.isPending) onClose();
+        if (!open && !saving) onClose();
       }}
     >
       <DialogContent
@@ -188,7 +168,7 @@ function TaxonomyEditor({
                 : "Choose a place in the hierarchy."}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="space-y-4">
+        <form onSubmit={save} className="space-y-4">
           <p className="text-sm" aria-live="polite">
             {scope} {scope === 1 ? "category" : "categories"} affected.{" "}
             {action === "archive"
@@ -211,7 +191,10 @@ function TaxonomyEditor({
                   id="taxonomy-name"
                   required
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    discard();
+                  }}
                 />
               </div>
             )}
@@ -222,7 +205,10 @@ function TaxonomyEditor({
                   id="taxonomy-parent"
                   className="w-full rounded-md border bg-background p-2"
                   value={parentId}
-                  onChange={(e) => setParentId(e.target.value)}
+                  onChange={(e) => {
+                    setParentId(e.target.value);
+                    discard();
+                  }}
                 >
                   <option value="">Top level (no parent)</option>
                   {rows
@@ -249,14 +235,17 @@ function TaxonomyEditor({
                 id="taxonomy-reason"
                 required
                 value={reason}
-                onChange={(e) => setReason(e.target.value)}
+                onChange={(e) => {
+                  setReason(e.target.value);
+                  discard();
+                }}
               />
             </div>
           </fieldset>
-          {mutation.error && (
+          {"error" in state && (
             <div role="alert" className="space-y-2 text-sm">
               <p>
-                {extractErrorMessage(mutation.error) ??
+                {extractErrorMessage(state.error) ??
                   "The change could not be saved. Try again."}
               </p>
               {conflict && (
@@ -268,21 +257,25 @@ function TaxonomyEditor({
                   <Button
                     type="button"
                     variant="outline"
-                    disabled={refreshing}
+                    disabled={state.refresh === "refreshing"}
                     onClick={() => void refresh()}
                   >
-                    {refreshing ? "Refreshing…" : "Refresh tree"}
+                    {state.refresh === "refreshing"
+                      ? "Refreshing…"
+                      : "Refresh tree"}
                   </Button>
+                  {state.refresh === "failed" && (
+                    <p>Refresh failed. Try again.</p>
+                  )}
                 </>
               )}
-              {refreshError && <p>Refresh failed. Try again.</p>}
             </div>
           )}
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"
               variant="outline"
-              disabled={mutation.isPending}
+              disabled={saving}
               onClick={onClose}
             >
               Cancel
@@ -292,15 +285,15 @@ function TaxonomyEditor({
               disabled={
                 !isAdmin() ||
                 conflict ||
-                mutation.isPending ||
+                saving ||
                 !reason.trim() ||
                 ((action === "create" || action === "rename") &&
                   (!name || name !== name.trim()))
               }
             >
-              {mutation.isPending
+              {saving
                 ? "Saving…"
-                : request
+                : state.kind === "retryable" || conflict
                   ? "Retry change"
                   : titles[action]}
             </Button>

@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import {
-  useTaxonomyChange,
-  type TaxonomyChangeRequest,
-} from "@/hooks/useTaxonomyChange";
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useTaxonomyChangeRequest } from "@/hooks/useTaxonomyChangeRequest";
 import { queryKeys } from "@/lib/query-invalidation";
 import { fetchCurrentTaxonomy } from "@/hooks/useCategoryTaxonomy";
 import { extractErrorMessage } from "@/lib/problem-details";
@@ -39,15 +43,24 @@ export function CategoryCreation({
   const [latest, setLatest] = useState(revision);
   const [parentId, setParentId] = useState(suggestedParentId ?? "");
   const [name, setName] = useState(initialName);
-  const [request, setRequest] = useState<TaxonomyChangeRequest>();
   const [review, setReview] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [refreshError, setRefreshError] = useState(false);
   const rows = useMemo(() => categoryPaths(latest.nodes), [latest.nodes]);
   const parentAvailable =
     !parentId || rows.some((row) => row.node.id === parentId);
-  const mutation = useTaxonomyChange({
-    onSuccess: (saved, body) => {
+  // Publish the refreshed revision to the shared cache, cancelling any older
+  // read that could land after it.
+  const refetch = useCallback(async () => {
+    const data = await fetchCurrentTaxonomy();
+    await cache.cancelQueries({
+      queryKey: queryKeys.taxonomyCurrent,
+      exact: true,
+    });
+    cache.setQueryData(queryKeys.taxonomyCurrent, data);
+    return data;
+  }, [cache]);
+  const { state, submit, refresh, discard } = useTaxonomyChangeRequest({
+    refetch,
+    onSaved: (saved, body) => {
       const row = categoryPaths(saved.nodes).find(
         (entry) => entry.node.id === body.changes[0].categoryId,
       );
@@ -58,29 +71,26 @@ export function CategoryCreation({
           path: row.path,
         });
     },
+    onRefreshed: (data) => {
+      setLatest(data);
+      setReview(true);
+    },
   });
-  const conflict =
-    (mutation.error as { status?: number } | null)?.status === 409;
+  const saving = state.kind === "saving";
+  const conflict = state.kind === "conflict";
 
   function updateDraft(update: () => void) {
     update();
-    setRequest(undefined);
     setReview(false);
-    mutation.reset();
+    discard();
   }
 
-  function submit(event: FormEvent) {
+  function save(event: FormEvent) {
     event.preventDefault();
     event.stopPropagation();
-    if (
-      mutation.isPending ||
-      conflict ||
-      !parentAvailable ||
-      !name.trim() ||
-      name !== name.trim()
-    )
+    if (conflict || !parentAvailable || !name.trim() || name !== name.trim())
       return;
-    const body: TaxonomyChangeRequest = request ?? {
+    submit(() => ({
       expectedRevisionId: latest.id,
       operationId: crypto.randomUUID(),
       reason: "Created during receipt item entry",
@@ -92,70 +102,49 @@ export function CategoryCreation({
           name,
         },
       ],
-    };
-    setRequest(body);
-    mutation.mutate(body);
-  }
-
-  async function refresh() {
-    setRefreshing(true);
-    setRefreshError(false);
-    try {
-      const data = await fetchCurrentTaxonomy();
-      await cache.cancelQueries({
-        queryKey: queryKeys.taxonomyCurrent,
-        exact: true,
-      });
-      cache.setQueryData(queryKeys.taxonomyCurrent, data);
-      setLatest(data);
-      setRequest(undefined);
-      setReview(true);
-      mutation.reset();
-    } catch {
-      setRefreshError(true);
-    } finally {
-      setRefreshing(false);
-    }
+    }));
   }
 
   return (
     <form
-      onSubmit={submit}
+      onSubmit={save}
       className="space-y-3 border-t p-3"
       aria-label="Create category"
     >
-      <div className="space-y-1">
-        <Label htmlFor="receipt-category-name">New category</Label>
-        <Input
-          id="receipt-category-name"
-          ref={nameRef}
-          required
-          maxLength={200}
-          value={name}
-          onChange={(event) => updateDraft(() => setName(event.target.value))}
-        />
-      </div>
-      <div className="space-y-1">
-        <Label htmlFor="receipt-category-parent">Parent</Label>
-        <select
-          id="receipt-category-parent"
-          className="h-9 w-full rounded-md border bg-background px-2 text-sm"
-          value={parentId}
-          onChange={(event) =>
-            updateDraft(() => setParentId(event.target.value))
-          }
-        >
-          <option value="">Root</option>
-          {parentId && !parentAvailable && (
-            <option value={parentId}>Previous parent unavailable</option>
-          )}
-          {rows.map((row) => (
-            <option key={row.node.id} value={row.node.id}>
-              {row.label}
-            </option>
-          ))}
-        </select>
-      </div>
+      <fieldset disabled={saving} className="space-y-3">
+        <div className="space-y-1">
+          <Label htmlFor="receipt-category-name">New category</Label>
+          <Input
+            id="receipt-category-name"
+            ref={nameRef}
+            required
+            maxLength={200}
+            value={name}
+            onChange={(event) => updateDraft(() => setName(event.target.value))}
+          />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="receipt-category-parent">Parent</Label>
+          <select
+            id="receipt-category-parent"
+            className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+            value={parentId}
+            onChange={(event) =>
+              updateDraft(() => setParentId(event.target.value))
+            }
+          >
+            <option value="">Root</option>
+            {parentId && !parentAvailable && (
+              <option value={parentId}>Previous parent unavailable</option>
+            )}
+            {rows.map((row) => (
+              <option key={row.node.id} value={row.node.id}>
+                {row.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </fieldset>
       {review && (
         <p role="status" className="text-sm">
           Tree refreshed. Review the parent, then save.
@@ -166,25 +155,25 @@ export function CategoryCreation({
           Choose an active parent.
         </p>
       )}
-      {mutation.error && (
+      {"error" in state && (
         <div role="alert" className="space-y-2 text-sm">
           <p>
-            {extractErrorMessage(mutation.error) ??
+            {extractErrorMessage(state.error) ??
               "Category could not be created. Try again."}
           </p>
           {conflict && (
             <Button
               type="button"
               variant="outline"
-              disabled={refreshing}
+              disabled={state.refresh === "refreshing"}
               onClick={() => void refresh()}
             >
-              {refreshing ? "Refreshing…" : "Refresh tree"}
+              {state.refresh === "refreshing" ? "Refreshing…" : "Refresh tree"}
             </Button>
           )}
         </div>
       )}
-      {refreshError && (
+      {conflict && state.refresh === "failed" && (
         <p role="alert" className="text-sm">
           Refresh failed. Try again.
         </p>
@@ -193,7 +182,7 @@ export function CategoryCreation({
         <Button
           type="button"
           variant="ghost"
-          disabled={mutation.isPending}
+          disabled={saving}
           onClick={onCancel}
         >
           Cancel
@@ -201,16 +190,16 @@ export function CategoryCreation({
         <Button
           type="submit"
           disabled={
-            mutation.isPending ||
+            saving ||
             conflict ||
             !parentAvailable ||
             !name.trim() ||
             name !== name.trim()
           }
         >
-          {mutation.isPending
+          {saving
             ? "Creating…"
-            : request
+            : state.kind === "retryable" || conflict
               ? "Retry creation"
               : "Create and select"}
         </Button>

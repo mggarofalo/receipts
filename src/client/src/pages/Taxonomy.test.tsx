@@ -454,6 +454,61 @@ describe("Category tree", () => {
       mockClient.POST.mock.calls[0][1].body,
     );
   });
+  it("treats a 408 timeout as uncertain and resends the identical body", async () => {
+    mockClient.POST.mockResolvedValueOnce(failure(408, "Request timed out."));
+    await renderTree();
+    const d = await open("Rename", "Food");
+    await userEvent.type(d.getByLabelText("Reason"), "Update");
+    await userEvent.click(d.getByRole("button", { name: "Rename category" }));
+    expect(await d.findByRole("alert")).toHaveTextContent("Request timed out.");
+    expect(d.getByLabelText("Reason")).toBeDisabled();
+    await userEvent.click(d.getByRole("button", { name: "Retry change" }));
+    await waitFor(() => expect(mockClient.POST).toHaveBeenCalledTimes(2));
+    expect(mockClient.POST.mock.calls[1][1].body).toEqual(
+      mockClient.POST.mock.calls[0][1].body,
+    );
+  });
+  it("keeps the draft editable after a 400 and saves a new operation next", async () => {
+    mockClient.POST.mockResolvedValueOnce(failure(400, "Name is invalid."));
+    await renderTree();
+    const d = await open("Rename", "Food");
+    await userEvent.type(d.getByLabelText("Reason"), "Update");
+    await userEvent.click(d.getByRole("button", { name: "Rename category" }));
+    expect(await d.findByRole("alert")).toHaveTextContent("Name is invalid.");
+    expect(d.getByLabelText("Name")).toBeEnabled();
+    expect(d.getByLabelText("Reason")).toBeEnabled();
+    expect(
+      d.queryByRole("button", { name: "Retry change" }),
+    ).not.toBeInTheDocument();
+    await userEvent.clear(d.getByLabelText("Name"));
+    await userEvent.type(d.getByLabelText("Name"), "Groceries");
+    await userEvent.click(d.getByRole("button", { name: "Rename category" }));
+    await waitFor(() => expect(mockClient.POST).toHaveBeenCalledTimes(2));
+    const [first, second] = mockClient.POST.mock.calls.map(
+      ([, options]) => options.body,
+    );
+    expect(second.operationId).not.toBe(first.operationId);
+    expect(second.changes).toEqual([
+      { kind: "rename", categoryId: "food", name: "Groceries" },
+    ]);
+  });
+  it("clears a 400 rejection as soon as the reviewer edits the draft", async () => {
+    mockClient.POST.mockResolvedValueOnce(failure(400, "Name is invalid."));
+    await renderTree();
+    const d = await open("Rename", "Food");
+    await userEvent.type(d.getByLabelText("Reason"), "Update");
+    await userEvent.click(d.getByRole("button", { name: "Rename category" }));
+    expect(await d.findByRole("alert")).toHaveTextContent("Name is invalid.");
+    await userEvent.type(d.getByLabelText("Reason"), "d");
+    expect(d.queryByRole("alert")).not.toBeInTheDocument();
+    await userEvent.click(d.getByRole("button", { name: "Rename category" }));
+    await waitFor(() => expect(mockClient.POST).toHaveBeenCalledTimes(2));
+    const [first, second] = mockClient.POST.mock.calls.map(
+      ([, options]) => options.body,
+    );
+    expect(second.operationId).not.toBe(first.operationId);
+    expect(second.reason).toBe("Updated");
+  });
   it("supports opening and cancelling with the keyboard", async () => {
     await renderTree();
     const button = screen.getByRole("button", {

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
   useCategoryMapping,
   type MappingSource,
@@ -11,10 +11,11 @@ import {
   type CategoryChoice,
   type CurrentClassification,
 } from "@/lib/category-paths";
+import { extractErrorMessage } from "@/lib/problem-details";
 import {
-  extractErrorMessage,
-  parseProblemDetails,
-} from "@/lib/problem-details";
+  classifyRequestFailure,
+  type RequestFailure,
+} from "@/lib/request-failure";
 import { generateId } from "@/lib/id";
 import { CategoryPathPicker } from "./CategoryPathPicker";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,22 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+
+/**
+ * The one mapping change this form has in flight or awaiting a decision. A
+ * failed request stays locked: an uncertain failure is resent unchanged, and a
+ * rejection or conflict needs a refresh before a new change is built.
+ */
+type MappingRequestState =
+  | { kind: "idle" }
+  | { kind: "saving"; request: MappingChange }
+  | { kind: "saved" }
+  | {
+      kind: "failed";
+      request: MappingChange;
+      failure: RequestFailure;
+      error: Error;
+    };
 
 /** Approval is an independent operation; it never saves or reclassifies a receipt. */
 export function RememberCategory({
@@ -47,18 +64,14 @@ export function RememberCategory({
   const taxonomy = useCategoryTaxonomy();
   const [choice, setChoice] = useState<CategoryChoice>();
   const [reason, setReason] = useState("");
-  const [saved, setSaved] = useState(false);
+  const [state, setState] = useState<MappingRequestState>({ kind: "idle" });
   const [confirmedHeadId, setConfirmedHeadId] = useState<string>();
-  const request = useRef<MappingChange | null>(null);
-  const busy = useRef(false);
-  const status = parseProblemDetails(change.error)?.status;
-  const conflict = status === 409;
-  const rejected =
-    typeof status === "number" &&
-    status >= 400 &&
-    status < 500 &&
-    status !== 408;
-  const locked = change.isPending || change.isError;
+  const saving = state.kind === "saving";
+  const failed = state.kind === "failed" ? state : undefined;
+  const locked = saving || !!failed;
+  // Either read failing (including a failed refresh, which keeps stale data)
+  // means the values on screen cannot back a new change.
+  const stale = inspection.isError || taxonomy.isError;
   const currentRows = categoryPaths(taxonomy.data?.nodes ?? []);
   const preselectedCategoryId =
     classification?.categoryId || preferredCategoryId;
@@ -94,61 +107,72 @@ export function RememberCategory({
     (row) => row.node.id === head?.category?.id,
   )?.label;
 
-  function submit(revoke: boolean) {
-    if (
-      !isAdmin() ||
-      busy.current ||
-      conflict ||
-      alreadyRemembered ||
-      (differentMapping && confirmedHeadId !== head?.id)
-    )
-      return;
-    if (!request.current) {
-      if (
-        !inspected ||
-        !taxonomy.data ||
-        inspected.taxonomyRevisionId !== taxonomy.data.id ||
-        (!revoke && !valid)
-      )
-        return;
-      request.current = {
-        source: inspected.source,
-        sourceFingerprint: inspected.sourceFingerprint,
-        expectedMappingRevisionId: head?.id ?? null,
-        expectedTaxonomyRevisionId: taxonomy.data.id,
-        category: revoke ? null : { id: selected!.categoryId! },
-        operationId: generateId(),
-        reason:
-          reason.trim() ||
-          (revoke
-            ? "Remembered category explicitly revoked"
-            : head?.category
-              ? "Remembered category explicitly changed"
-              : "Category explicitly remembered from saved receipt item"),
-      };
-    }
-    busy.current = true;
-    setSaved(false);
-    change.mutate(request.current, {
+  function send(request: MappingChange) {
+    setState({ kind: "saving", request });
+    change.mutate(request, {
       onSuccess: () => {
-        request.current = null;
-        setSaved(true);
+        setState({ kind: "saved" });
         setReason("");
         onSaved?.();
       },
-      onSettled: () => {
-        busy.current = false;
-      },
+      onError: (error) =>
+        setState({
+          kind: "failed",
+          request,
+          failure: classifyRequestFailure(error),
+          error,
+        }),
     });
   }
 
+  function submit(revoke: boolean) {
+    if (
+      !isAdmin() ||
+      locked ||
+      stale ||
+      alreadyRemembered ||
+      (differentMapping && confirmedHeadId !== head?.id) ||
+      !inspected ||
+      !taxonomy.data ||
+      inspected.taxonomyRevisionId !== taxonomy.data.id ||
+      (!revoke && !valid)
+    )
+      return;
+    send({
+      source: inspected.source,
+      sourceFingerprint: inspected.sourceFingerprint,
+      expectedMappingRevisionId: head?.id ?? null,
+      expectedTaxonomyRevisionId: taxonomy.data.id,
+      category: revoke ? null : { id: selected!.categoryId! },
+      operationId: generateId(),
+      reason:
+        reason.trim() ||
+        (revoke
+          ? "Remembered category explicitly revoked"
+          : head?.category
+            ? "Remembered category explicitly changed"
+            : "Category explicitly remembered from saved receipt item"),
+    });
+  }
+
+  /** Resends the exact failed request, approval or revocation alike. */
+  function retry() {
+    if (!isAdmin() || failed?.failure !== "retryable") return;
+    send(failed.request);
+  }
+
   async function refresh() {
-    if (busy.current) return;
-    request.current = null;
+    if (saving) return;
+    const [inspectionResult, taxonomyResult] = await Promise.all([
+      inspection.refetch(),
+      taxonomy.refetch(),
+    ]);
+    // A failed refetch resolves with the stale cached data; it is not a
+    // refresh. Keep any failed request locked; the query alerts say why.
+    if (inspectionResult.isError || taxonomyResult.isError) return;
+    setState({ kind: "idle" });
     change.reset();
-    setSaved(false);
     setConfirmedHeadId(undefined);
-    await Promise.all([inspection.refetch(), taxonomy.refetch()]);
   }
 
   const content = (
@@ -234,7 +258,7 @@ export function RememberCategory({
             disabled={locked}
             onValueChange={(value) => {
               setChoice(value);
-              setSaved(false);
+              if (state.kind === "saved") setState({ kind: "idle" });
             }}
           />
           <Input
@@ -252,13 +276,14 @@ export function RememberCategory({
                 The category list changed. Refresh before approving.
               </p>
             )}
-          {!change.isError && (
+          {!failed && (
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
                 size="sm"
                 disabled={
                   locked ||
+                  stale ||
                   !valid ||
                   alreadyRemembered ||
                   (differentMapping && confirmedHeadId !== head?.id) ||
@@ -280,6 +305,7 @@ export function RememberCategory({
                   variant="outline"
                   disabled={
                     locked ||
+                    stale ||
                     inspection.isFetching ||
                     taxonomy.isFetching ||
                     inspected?.taxonomyRevisionId !== taxonomy.data?.id
@@ -291,27 +317,27 @@ export function RememberCategory({
               )}
             </div>
           )}
-          {change.isPending && <p role="status">Saving remembered category…</p>}
-          {change.isError && (
+          {saving && <p role="status">Saving remembered category…</p>}
+          {failed && (
             <div role="alert">
               <p>
-                {extractErrorMessage(change.error) ??
+                {extractErrorMessage(failed.error) ??
                   "Could not confirm the change."}
               </p>
-              {rejected ? (
+              {failed.failure === "retryable" ? (
+                <Button type="button" size="sm" onClick={retry}>
+                  Retry same change
+                </Button>
+              ) : (
                 <p>
-                  {conflict
+                  {failed.failure === "conflict"
                     ? "The mapping or categories changed. Refresh and review before approving again."
                     : "Refresh to review the current values and correct this change."}
                 </p>
-              ) : (
-                <Button type="button" size="sm" onClick={() => submit(false)}>
-                  Retry same change
-                </Button>
               )}
             </div>
           )}
-          {saved && (
+          {state.kind === "saved" && (
             <p role="status">
               Remembered category updated. Existing receipts keep their
               categories.
@@ -328,10 +354,10 @@ export function RememberCategory({
         size="sm"
         variant="outline"
         disabled={
-          change.isPending ||
+          saving ||
           inspection.isFetching ||
           taxonomy.isFetching ||
-          (change.isError && !rejected)
+          failed?.failure === "retryable"
         }
         onClick={() => void refresh()}
       >
