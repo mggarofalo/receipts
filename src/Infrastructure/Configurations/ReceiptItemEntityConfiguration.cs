@@ -8,22 +8,31 @@ namespace Infrastructure.Configurations;
 public class ReceiptItemEntityConfiguration : IEntityTypeConfiguration<ReceiptItemEntity>
 {
 	/// <summary>
-	/// The SQL form of <see cref="NormalizationReview"/>'s invariants. NeedsReview may keep leftover evidence columns,
-	/// because the SQL downgrade guards do not clear all of them; the application ignores them.
-	/// Line endings are normalised so the constraint text does not depend on how this file was checked out.
+	/// The SQL form of <see cref="NormalizationReview"/>'s invariants, matching its constructors exactly: a decided row
+	/// needs a reason, non-blank reviewer and source (and exclusion reason when Excluded), and non-empty ids, where blank
+	/// is <see cref="ReviewText"/>'s definition. So a row the database accepts never makes FromStored throw.
+	/// NeedsReview may keep leftover evidence columns, because the SQL downgrade guards do not clear all of them; the
+	/// application ignores them. Line endings are normalised so the constraint text does not depend on checkout.
 	/// </summary>
 	internal static readonly string ReviewEvidenceCheckSql =
 		$"""
 		("NormalizationReviewState" = 'NeedsReview' AND ("NormalizationReviewReason" IS NULL OR "NormalizationReviewReason" IN ({Quoted(Enum.GetValues<NormalizationReviewReason>().Where(reason => reason.IsPending()))})))
-		OR ("NormalizationReviewReason" IS NOT NULL AND "NormalizationReviewDecisionId" IS NOT NULL AND "ReviewedSourceHash" IS NOT NULL AND "ReviewedBy" IS NOT NULL AND "ReviewedAt" IS NOT NULL
-			AND (("NormalizationReviewState" = 'Verified' AND "ReviewedTargetId" IS NOT NULL AND "NormalizationExclusionReason" IS NULL)
-				OR ("NormalizationReviewState" = 'Excluded' AND "ReviewedTargetId" IS NULL AND "NormalizationExclusionReason" IS NOT NULL))
-			AND (("NormalizationReviewReason" = '{NormalizationReviewReason.ApprovedMapping.ToWire()}' AND "ReviewMappingRevision" IS NOT NULL)
+		OR ("NormalizationReviewReason" IS NOT NULL AND {Id("NormalizationReviewDecisionId")} AND {Text("ReviewedSourceHash")} AND {Text("ReviewedBy")} AND "ReviewedAt" IS NOT NULL
+			AND (("NormalizationReviewState" = 'Verified' AND {Id("ReviewedTargetId")} AND "NormalizationExclusionReason" IS NULL)
+				OR ("NormalizationReviewState" = 'Excluded' AND "ReviewedTargetId" IS NULL AND {Text("NormalizationExclusionReason")}))
+			AND (("NormalizationReviewReason" = '{NormalizationReviewReason.ApprovedMapping.ToWire()}' AND {Id("ReviewMappingRevision")})
 				OR ("ReviewMappingRevision" IS NULL AND "NormalizationReviewReason" = CASE "NormalizationReviewState"
 					WHEN 'Verified' THEN '{NormalizationReviewReason.PurchaseReview.ToWire()}' ELSE '{NormalizationReviewReason.PurchaseExclusion.ToWire()}' END)))
 		""".ReplaceLineEndings("\n");
 
 	private static string Quoted(IEnumerable<NormalizationReviewReason> reasons) => string.Join(", ", reasons.Select(reason => $"'{reason.ToWire()}'"));
+
+	/// <summary>Present and not Guid.Empty.</summary>
+	private static string Id(string column) => $"(\"{column}\" IS NOT NULL AND \"{column}\" <> '{Guid.Empty}')";
+
+	/// <summary>Present and not blank under <see cref="ReviewText.IsBlank"/>: btrim of exactly <see cref="ReviewText.Whitespace"/>.</summary>
+	private static string Text(string column)
+		=> $"(\"{column}\" IS NOT NULL AND btrim(\"{column}\", {string.Join(" || ", ReviewText.Whitespace.Select(ch => $"chr({(int)ch})"))}) <> '')";
 
 	public void Configure(EntityTypeBuilder<ReceiptItemEntity> builder)
 	{

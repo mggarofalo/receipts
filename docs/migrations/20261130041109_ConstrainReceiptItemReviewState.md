@@ -19,7 +19,7 @@ and one to `matching."NormalizationCatalogMembers"`.
 | Rows | Change | Why they can exist |
 |---|---|---|
 | Verified with an exclusion reason | clear the exclusion reason | split/relink of an excluded purchase kept the reason before the stale-evidence fix |
-| Verified or Excluded with incomplete or contradictory evidence | move to NeedsReview, clearing exclusion reason, reviewer and review time | not expected; incomplete evidence was never trusted |
+| Verified or Excluded with incomplete or contradictory evidence: a missing reason, a missing or blank reviewer or source, a blank exclusion reason on Excluded, an all-zero id | move to NeedsReview, clearing exclusion reason, reviewer and review time | not expected; incomplete evidence was never trusted |
 | NeedsReview whose reason is a decision authority (`purchase_review`, `purchase_exclusion`, `approved_mapping`) | clear the reason | not expected |
 
 The last two updates fire the existing review-evidence guard, because they change guarded columns outside a prepared
@@ -33,8 +33,13 @@ and the source hash, and the review-work trigger registers the purchase for revi
 | `CK_ReceiptItems_NormalizationReviewState` | `NeedsReview`, `Verified` or `Excluded` |
 | `CK_ReceiptItems_NormalizationReviewReason` | null or a `NormalizationReviewReason` wire name |
 | `CK_ReceiptItems_NormalizationOrigin` | a `NormalizationOrigin` wire name |
-| `CK_ReceiptItems_ReviewEvidence` | NeedsReview carries only a pending reason (or none); Verified carries a product and no exclusion reason; Excluded carries an exclusion reason and no product; a decided row has a decision id, reviewed source, reviewer and review time, and its reason matches its authority (`approved_mapping` exactly when a mapping revision is recorded) |
+| `CK_ReceiptItems_ReviewEvidence` | NeedsReview carries only a pending reason (or none); Verified carries a product and no exclusion reason; Excluded carries an exclusion reason and no product; a decided row has a reason, a non-empty decision id, a non-blank reviewed source and reviewer, a review time, and a reason matching its authority (`approved_mapping` exactly when a non-empty mapping revision is recorded); a Verified product id and an Excluded exclusion reason must be non-empty and non-blank. "Blank" is `ReviewText.IsBlank`: empty or only space, tab, LF, CR, VT or FF, the characters the constraint passes to `btrim`. The constraint matches the application's reader exactly, so a row the database accepts always reads back |
 | `CK_NormalizationCatalogMembers_PreviousOrigin` | a `NormalizationOrigin` wire name |
+
+The migration and backup restore treat a NeedsReview row whose reason is a decision authority differently. The
+migration clears the reason, the evidence guard then writes `source_changed`, and the purchase is registered for
+review. Restoring such a row from an archive gives `NeedsReview` with no reason (`PortableCatalogArchive.ToReview`),
+because restore is a prepared write that the guard does not rewrite. Both leave the purchase awaiting review.
 
 NeedsReview rows may still carry leftover evidence columns: the SQL guards do not clear the exclusion reason, reviewer
 or review time when they downgrade (RECEIPTS-1188). The application ignores those columns on NeedsReview rows.

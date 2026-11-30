@@ -25,7 +25,13 @@ and it writes all nine every time. `RequireReview(reason)` is `RecordReview(new 
 
 `ReceiptItemEntity.NormalizationReview` reads the columns back through `NormalizationReview.FromStored`. A NeedsReview row
 ignores leftover evidence columns, because NeedsReview evidence is never trusted (see the SQL guards below). A decided
-row that is incomplete, or whose columns disagree with its reason, is corrupt and fails fast.
+row that is incomplete, or whose columns disagree with its reason, is corrupt and fails fast. "Blank" text is defined once,
+by `ReviewText.IsBlank` (empty or only ASCII whitespace), and the database check constraint uses the same definition,
+so any row the database accepts reads back.
+
+An exclusion's reason is the choice's own reason, else the deciding mapping's, else `Approved source exclusion`. A blank
+reason counts as none, so a known-source choice sent with `reason: ""` keeps the mapping's reason
+(`ApplicationDbContext.ExclusionReasonFor`).
 
 The writers that call `RecordReview`:
 

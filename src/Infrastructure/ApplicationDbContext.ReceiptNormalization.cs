@@ -274,7 +274,7 @@ public partial class ApplicationDbContext
 			ReviewEvidence evidence = new(assignment, hash, explicitChoice ? _currentUserAccessor!.UserId! : mapping!.ApprovedBy,
 				_timeProvider.GetUtcNow(), explicitChoice ? null : mapping!.Revision);
 			NormalizationReview review = excluded
-				? new NormalizationReview.Excluded(intent?.Reason ?? mapping?.ExclusionReason ?? "Approved source exclusion", evidence)
+				? new NormalizationReview.Excluded(ExclusionReasonFor(intent, mapping), evidence)
 				: new NormalizationReview.Verified(item.NormalizedDescriptionId ?? throw new InvalidOperationException("A verified purchase needs a product."), evidence);
 			if (review.Reason != decision.Reason)
 			{ throw new InvalidOperationException($"Review authority {review.Reason} disagrees with the policy decision {decision.Reason}."); }
@@ -339,6 +339,17 @@ public partial class ApplicationDbContext
 			WHERE i."Id" = w."ItemId" AND i."DeletedAt" IS NULL AND r."DeletedAt" IS NULL AND i."NormalizationReviewState" = 'NeedsReview');
 			""", ct).ConfigureAwait(false);
 	}
+
+	/// <summary>The fallback when neither the choice nor the mapping says why a source is excluded.</summary>
+	internal const string DefaultExclusionReason = "Approved source exclusion";
+
+	/// <summary>
+	/// An exclusion's reason: the choice's own, else the deciding mapping's, else <see cref="DefaultExclusionReason"/>.
+	/// A blank reason counts as none, so a known-source choice sent with Reason "" keeps the mapping's reason instead of
+	/// storing a blank one (an Excluded review must say why).
+	/// </summary>
+	internal static string ExclusionReasonFor(ReceiptNormalizationIntent? intent, NormalizationSourceMappingEntity? mapping)
+		=> new[] { intent?.Reason, mapping?.ExclusionReason }.FirstOrDefault(reason => !ReviewText.IsBlank(reason)) ?? DefaultExclusionReason;
 
 	private static NormalizationCatalogException ReviewConflict(string code, string message) => new(409, code, message);
 }

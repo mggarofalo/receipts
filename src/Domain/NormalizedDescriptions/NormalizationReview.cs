@@ -1,6 +1,18 @@
 namespace Domain.NormalizedDescriptions;
 
 /// <summary>
+/// The one definition of blank review text, shared with the database: empty, or only the ASCII whitespace in
+/// <see cref="Whitespace"/>. The evidence check constraint trims exactly these characters (btrim), so a row the
+/// database accepts is always one these constructors accept.
+/// </summary>
+public static class ReviewText
+{
+	public const string Whitespace = " \t\n\r\v\f";
+
+	public static bool IsBlank(string? value) => value is null || value.Trim(Whitespace.ToCharArray()).Length == 0;
+}
+
+/// <summary>
 /// The evidence behind a decided review. <see cref="MappingRevision"/> names the authority: null when the user
 /// decided this purchase, the deciding mapping's revision when a remembered source mapping did.
 /// </summary>
@@ -9,8 +21,8 @@ public sealed record ReviewEvidence
 	public ReviewEvidence(Guid decisionId, string sourceHash, string reviewedBy, DateTimeOffset reviewedAt, Guid? mappingRevision)
 	{
 		if (decisionId == Guid.Empty) { throw new ArgumentException("A review decision needs an id.", nameof(decisionId)); }
-		if (string.IsNullOrWhiteSpace(sourceHash)) { throw new ArgumentException("A review decision needs the reviewed source.", nameof(sourceHash)); }
-		if (string.IsNullOrWhiteSpace(reviewedBy)) { throw new ArgumentException("A review decision needs a reviewer.", nameof(reviewedBy)); }
+		if (ReviewText.IsBlank(sourceHash)) { throw new ArgumentException("A review decision needs the reviewed source.", nameof(sourceHash)); }
+		if (ReviewText.IsBlank(reviewedBy)) { throw new ArgumentException("A review decision needs a reviewer.", nameof(reviewedBy)); }
 		if (mappingRevision == Guid.Empty) { throw new ArgumentException("A mapping decision needs the mapping's revision.", nameof(mappingRevision)); }
 		DecisionId = decisionId;
 		SourceHash = sourceHash;
@@ -68,7 +80,7 @@ public abstract record NormalizationReview
 
 	public sealed record Excluded(string ExclusionReason, ReviewEvidence Evidence) : NormalizationReview
 	{
-		public string ExclusionReason { get; } = !string.IsNullOrWhiteSpace(ExclusionReason) ? ExclusionReason
+		public string ExclusionReason { get; } = !ReviewText.IsBlank(ExclusionReason) ? ExclusionReason
 			: throw new ArgumentException("An exclusion needs a reason.", nameof(ExclusionReason));
 		public ReviewEvidence Evidence { get; } = Evidence ?? throw new ArgumentNullException(nameof(Evidence));
 		public override NormalizationReviewState State => NormalizationReviewState.Excluded;

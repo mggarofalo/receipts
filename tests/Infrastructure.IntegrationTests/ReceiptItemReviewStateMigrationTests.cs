@@ -38,12 +38,21 @@ public class ReceiptItemReviewStateMigrationTests(PostgresFixture fixture) : ICl
 		ReviewRow coherentVerified = new("Verified", "approved_mapping", null, Guid.NewGuid(), Guid.NewGuid(), "hash", "reviewer", ReviewedAt, Guid.NewGuid());
 		ReviewRow coherentExcluded = new("Excluded", "purchase_exclusion", "Bag fee", Guid.NewGuid(), null, "hash", "reviewer", ReviewedAt, null);
 		ReviewRow verifiedWithoutReason = Verified(Guid.NewGuid(), Guid.NewGuid()) with { Reason = null };
+		ReviewRow verifiedWithBlankReviewer = Verified(Guid.NewGuid(), Guid.NewGuid(), reviewedBy: "  ");
+		// What the guard leaves after a downgrade: it does not clear the exclusion reason, reviewer or review time.
+		ReviewRow downgradedWithLeftovers = new("NeedsReview", "source_changed", "Coupon", null, null, null, "reviewer", ReviewedAt, null);
+		ReviewRow coherentUserVerified = Verified(Guid.NewGuid(), Guid.NewGuid());
+		ReviewRow coherentMappedExcluded = new("Excluded", "approved_mapping", "Bag fee", Guid.NewGuid(), null, "hash", "reviewer", ReviewedAt, Guid.NewGuid());
 		Dictionary<string, Guid> ids = await SeedAsync(connection, new()
 		{
 			["a"] = verifiedWithExclusion,
 			["b"] = verifiedWithoutReviewer,
 			["c"] = needsReviewWithAuthority,
 			["e"] = verifiedWithoutReason,
+			["f"] = verifiedWithBlankReviewer,
+			["downgraded"] = downgradedWithLeftovers,
+			["userVerified"] = coherentUserVerified,
+			["mappedExcluded"] = coherentMappedExcluded,
 			["verified"] = coherentVerified,
 			["excluded"] = coherentExcluded,
 		});
@@ -66,9 +75,16 @@ public class ReceiptItemReviewStateMigrationTests(PostgresFixture fixture) : ICl
 		reasonless.State.Should().Be("NeedsReview", "a decided row must name its authority");
 		reasonless.Reason.Should().Be("source_changed");
 		reasonless.DecisionId.Should().BeNull();
+		ReviewRow blankReviewer = await ReadAsync(connection, ids["f"]);
+		blankReviewer.State.Should().Be("NeedsReview", "a blank reviewer is no reviewer");
+		blankReviewer.Reason.Should().Be("source_changed");
+		blankReviewer.DecisionId.Should().BeNull();
 		(await ReadAsync(connection, ids["verified"])).Should().Be(coherentVerified);
 		(await ReadAsync(connection, ids["excluded"])).Should().Be(coherentExcluded);
-		(await ReviewWorkCountAsync(connection, [ids["b"], ids["c"], ids["e"]])).Should().Be(3, "downgraded purchases are registered for review");
+		(await ReadAsync(connection, ids["downgraded"])).Should().Be(downgradedWithLeftovers, "NeedsReview may keep leftover evidence");
+		(await ReadAsync(connection, ids["userVerified"])).Should().Be(coherentUserVerified);
+		(await ReadAsync(connection, ids["mappedExcluded"])).Should().Be(coherentMappedExcluded);
+		(await ReviewWorkCountAsync(connection, [ids["b"], ids["c"], ids["e"], ids["f"]])).Should().Be(4, "downgraded purchases are registered for review");
 	}
 
 	[Fact]
@@ -122,6 +138,45 @@ public class ReceiptItemReviewStateMigrationTests(PostgresFixture fixture) : ICl
 
 		// Assert
 		(await act.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be(constraint);
+	}
+
+	[Theory]
+	[InlineData("verified", """UPDATE receipts."ReceiptItems" SET "ReviewedBy" = '  '""")]
+	[InlineData("verified", """UPDATE receipts."ReceiptItems" SET "ReviewedSourceHash" = E'\t'""")]
+	[InlineData("excluded", """UPDATE receipts."ReceiptItems" SET "NormalizationExclusionReason" = ' '""")]
+	[InlineData("verified", """UPDATE receipts."ReceiptItems" SET "NormalizationReviewDecisionId" = '00000000-0000-0000-0000-000000000000'""")]
+	[InlineData("verified", """UPDATE receipts."ReceiptItems" SET "ReviewedTargetId" = '00000000-0000-0000-0000-000000000000'""")]
+	[InlineData("mapped", """UPDATE receipts."ReceiptItems" SET "ReviewMappingRevision" = '00000000-0000-0000-0000-000000000000'""")]
+	public async Task ReviewEvidenceRejectsBlankTextAndZeroIds(string seed, string update)
+	{
+		// Arrange
+		ReviewRow row = seed switch
+		{
+			"verified" => Verified(Guid.NewGuid(), Guid.NewGuid()),
+			"excluded" => new("Excluded", "purchase_exclusion", "Bag fee", Guid.NewGuid(), null, "hash", "reviewer", ReviewedAt, null),
+			_ => new("Verified", "approved_mapping", null, Guid.NewGuid(), Guid.NewGuid(), "hash", "reviewer", ReviewedAt, Guid.NewGuid()),
+		};
+		await using MigrationDatabase database = await MigrationDatabase.CreateAsync(fixture, Previous);
+		await using ApplicationDbContext db = database.CreateDbContext();
+		IMigrator migrator = db.GetInfrastructure().GetRequiredService<IMigrator>();
+		await using NpgsqlConnection connection = await database.OpenConnectionAsync();
+		Guid id = (await SeedAsync(connection, new() { [seed] = row }))[seed];
+		await migrator.MigrateAsync(Migration);
+
+		// Act: as a prepared save, so only the constraint stands in the way.
+		await using NpgsqlTransaction transaction = await connection.BeginTransactionAsync();
+		await using (NpgsqlCommand prepare = new(PrepareSql, connection, transaction))
+		{
+			prepare.Parameters.AddWithValue("ids", new[] { id });
+			await prepare.ExecuteNonQueryAsync();
+		}
+		await using NpgsqlCommand command = new(update, connection, transaction);
+		Func<Task> act = () => command.ExecuteNonQueryAsync();
+
+		// Assert
+		PostgresException failure = (await act.Should().ThrowAsync<PostgresException>()).Which;
+		failure.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+		failure.ConstraintName.Should().Be("CK_ReceiptItems_ReviewEvidence");
 	}
 
 	// What ApplicationDbContext.PrepareReviewEvidenceAsync runs: the guard trusts these ids for this transaction.
