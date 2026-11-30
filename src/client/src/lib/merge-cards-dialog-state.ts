@@ -119,16 +119,20 @@ export function mergeCardsDialogReducer(
 ): MergeCardsDialogState {
   switch (action.type) {
     case "targetModeChanged":
-      return isTargetLocked(state) ? state : { ...state, targetMode: action.mode };
+      return isTargetLocked(state) || state.targetMode === action.mode
+        ? state
+        : { ...state, targetMode: action.mode };
     case "targetAccountChanged":
       return isTargetLocked(state) ? state : { ...state, targetAccountId: action.accountId };
     case "newAccountNameChanged":
       return isTargetLocked(state) ? state : { ...state, newAccountName: action.name };
-    case "cardsIncluded":
-      return {
-        ...state,
-        includedCardIds: [...new Set([...state.includedCardIds, ...action.cardIds])],
-      };
+    case "cardsIncluded": {
+      const includedCardIds = [...new Set([...state.includedCardIds, ...action.cardIds])];
+      // Nothing new keeps the same state, so React can skip the render.
+      return includedCardIds.length === state.includedCardIds.length
+        ? state
+        : { ...state, includedCardIds };
+    }
     case "winnerChosen": {
       const { submission } = state;
       // The mapping can still be changed while a resubmit is in flight. The change

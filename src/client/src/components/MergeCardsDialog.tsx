@@ -408,9 +408,9 @@ export function MergeCardsDialog({
           if (!stillOwned() || !accountsResult.isSuccess) return;
           const chosenIds = new Set(effectiveCards.map((card) => card.id));
           const sourcesComplete = () => sourceAccountIds.every((id) => {
-            const state = queryClient.getQueryState<{ id: string }[]>([...queryKeys.cards, "byAccount", id]);
-            return state?.status === "success" && state.fetchStatus === "idle" &&
-              state.data !== undefined && state.data.every((card) => chosenIds.has(card.id));
+            const cardsState = queryClient.getQueryState<{ id: string }[]>([...queryKeys.cards, "byAccount", id]);
+            return cardsState?.status === "success" && cardsState.fetchStatus === "idle" &&
+              cardsState.data !== undefined && cardsState.data.every((card) => chosenIds.has(card.id));
           });
           if (!sourcesComplete()) return;
           // Use the captured preview input: this observer may temporarily be disabled
