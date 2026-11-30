@@ -10,10 +10,8 @@ public class ReceiptItem
 	public Guid NormalizationRevision { get; set; }
 	public Domain.Taxonomy.ClassificationIntent? Classification { get; set; }
 	public ReceiptNormalizationIntent? NormalizationIntent { get; set; }
-	public NormalizationReviewState NormalizationReviewState { get; set; }
-	public string? NormalizationReviewReason { get; set; }
-	public string? NormalizationExclusionReason { get; set; }
-	public Guid? NormalizationReviewDecisionId { get; set; }
+	// Read state: the stored review, never a write intent (writes go through NormalizationIntent).
+	public NormalizationReview NormalizationReview { get; set; } = new NormalizationReview.NeedsReview(null);
 	public string? ReceiptItemCode { get; set; }
 	public string Description { get; set; }
 	public decimal Quantity { get; set; }

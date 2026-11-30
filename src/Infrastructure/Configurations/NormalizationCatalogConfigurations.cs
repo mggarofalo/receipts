@@ -43,5 +43,8 @@ public sealed class NormalizationCatalogMemberConfiguration : IEntityTypeConfigu
 		builder.HasIndex(e => new { e.OperationId, e.ItemId }).IsUnique();
 		builder.HasIndex(e => new { e.OperationId, e.State });
 		builder.HasIndex(e => e.ItemId).HasFilter("\"State\" = 'pending'");
+		builder.Property(e => e.PreviousOrigin).HasConversion(
+			origin => Domain.NormalizedDescriptions.NormalizationVocabulary.Origins.ToWire(origin),
+			wire => Domain.NormalizedDescriptions.NormalizationVocabulary.Origins.Parse(wire));
 	}
 }

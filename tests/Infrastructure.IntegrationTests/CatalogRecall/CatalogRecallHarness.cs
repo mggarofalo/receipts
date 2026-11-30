@@ -53,7 +53,7 @@ internal sealed class CatalogRecallHarness(Func<ApplicationDbContext> createCont
 				.Select(row => (new NormalizationSourceKey(row.Location, row.Description, row.ItemCode), row.TargetId, (Guid?)row.Id)).ToList(),
 			_ => (await (from item in context.ReceiptItems.AsNoTracking()
 						 join receipt in context.Receipts.AsNoTracking() on item.ReceiptId equals receipt.Id
-						 where item.NormalizationOrigin == "legacy_unknown" && item.NormalizedDescriptionId != null
+						 where item.NormalizationOrigin == NormalizationOrigin.LegacyUnknown && item.NormalizedDescriptionId != null
 							 && item.DeletedAt == null && receipt.DeletedAt == null
 						 select new { receipt.Location, item.Description, item.ReceiptItemCode, TargetId = item.NormalizedDescriptionId!.Value })
 				.ToListAsync(cancellationToken))

@@ -20,7 +20,7 @@ internal static class NormalizationCatalogResolver
 		var candidates = from item in context.ReceiptItems.IgnoreAutoIncludes()
 						 join receipt in context.Receipts on item.ReceiptId equals receipt.Id
 						 where item.DeletedAt == null && receipt.DeletedAt == null && item.NormalizedDescriptionId == null
-						 && item.NormalizationOrigin == "unassigned" && item.NormalizationReviewReason != "deferred"
+						 && item.NormalizationOrigin == NormalizationOrigin.Unassigned && item.NormalizationReviewReason != NormalizationReviewReason.Deferred
 						 && !catalogReservations.Contains(item.Id)
 						 && !context.NormalizationAiProposals.Any(proposal => proposal.ReceiptItemId == item.Id && proposal.State == NormalizationAiProposalState.Pending
 							&& context.NormalizationAiRuns.Any(run => run.Id == proposal.RunId && ReservingStates.Contains(run.State)))
@@ -55,7 +55,7 @@ internal static class NormalizationCatalogResolver
 			.Select(proposal => proposal.ReceiptItemId).ToListAsync(ct)).ToHashSet();
 		reserved.UnionWith(await NormalizationCatalogReservations.ItemIds(context).Where(id => itemIds.Contains(id)).ToListAsync(ct));
 		var sourceHashes = currentItems.Where(item => parents.ContainsKey(item.ReceiptId) && item.NormalizationRevision == observedRevisions[item.Id]
-			&& item.DeletedAt == null && item.NormalizedDescriptionId == null && item.NormalizationOrigin == "unassigned" && item.NormalizationReviewReason != "deferred").Select(item => NormalizationCatalogPolicy.Hash(
+			&& item.DeletedAt == null && item.NormalizedDescriptionId == null && item.NormalizationOrigin == NormalizationOrigin.Unassigned && item.NormalizationReviewReason != NormalizationReviewReason.Deferred).Select(item => NormalizationCatalogPolicy.Hash(
 			NormalizationCatalogPolicy.Normalize(new(parents[item.ReceiptId].Location, item.Description, item.ReceiptItemCode)))).Distinct().ToArray();
 		var mappings = await context.NormalizationSourceMappings.Where(mapping => sourceHashes.Contains(mapping.SourceHash) && mapping.State == "active")
 			.ToDictionaryAsync(mapping => mapping.SourceHash, ct);
@@ -65,7 +65,7 @@ internal static class NormalizationCatalogResolver
 		int linked = 0;
 		foreach (ReceiptItemEntity item in currentItems)
 		{
-			if (item.NormalizationRevision != observedRevisions[item.Id] || item.DeletedAt != null || item.NormalizedDescriptionId != null || item.NormalizationOrigin != "unassigned" || item.NormalizationReviewReason == "deferred") { continue; }
+			if (item.NormalizationRevision != observedRevisions[item.Id] || item.DeletedAt != null || item.NormalizedDescriptionId != null || item.NormalizationOrigin != NormalizationOrigin.Unassigned || item.NormalizationReviewReason == NormalizationReviewReason.Deferred) { continue; }
 			if (reserved.Contains(item.Id) || !parents.TryGetValue(item.ReceiptId, out var receipt)) { continue; }
 			NormalizationSourceKey key = NormalizationCatalogPolicy.Normalize(new(receipt.Location, item.Description, item.ReceiptItemCode));
 			string hash = NormalizationCatalogPolicy.Hash(key);
@@ -74,7 +74,7 @@ internal static class NormalizationCatalogResolver
 			{
 				if (!mapping.Exclude && (mapping.TargetId is not Guid mappedTarget || !activeIds.Contains(mappedTarget))) { continue; }
 				item.NormalizedDescriptionId = mapping.TargetId;
-				item.NormalizationOrigin = mapping.Exclude ? "excluded" : "mapped";
+				item.NormalizationOrigin = mapping.Exclude ? NormalizationOrigin.Excluded : NormalizationOrigin.Mapped;
 				item.NormalizationMappingId = mapping.Id;
 			}
 			else { continue; }

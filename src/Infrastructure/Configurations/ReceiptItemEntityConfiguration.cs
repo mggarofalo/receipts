@@ -1,3 +1,4 @@
+using Domain.NormalizedDescriptions;
 using Infrastructure.Entities.Core;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -8,10 +9,13 @@ public class ReceiptItemEntityConfiguration : IEntityTypeConfiguration<ReceiptIt
 {
 	public void Configure(EntityTypeBuilder<ReceiptItemEntity> builder)
 	{
-		builder.Property(e => e.NormalizationOrigin).HasDefaultValue("unassigned").HasMaxLength(32);
+		builder.Property(e => e.NormalizationOrigin).HasMaxLength(32).HasDefaultValue(NormalizationOrigin.Unassigned)
+			.HasConversion(origin => NormalizationVocabulary.Origins.ToWire(origin), wire => NormalizationVocabulary.Origins.Parse(wire));
 		builder.ToTable("ReceiptItems", "receipts");
 		builder.Property(e => e.NormalizationReviewState).HasConversion<string>().HasMaxLength(32).HasDefaultValue(Domain.NormalizedDescriptions.NormalizationReviewState.NeedsReview);
-		builder.Property(e => e.NormalizationReviewReason).HasMaxLength(500);
+		builder.Property(e => e.NormalizationReviewReason).HasMaxLength(500)
+			.HasConversion(new Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<NormalizationReviewReason, string>(
+				reason => NormalizationVocabulary.Reasons.ToWire(reason), wire => NormalizationVocabulary.Reasons.Parse(wire)));
 		builder.Property(e => e.NormalizationSourceHash).HasMaxLength(64);
 		builder.Property(e => e.ReviewedSourceHash).HasMaxLength(64);
 		builder.Property(e => e.ReviewedBy).HasMaxLength(450);

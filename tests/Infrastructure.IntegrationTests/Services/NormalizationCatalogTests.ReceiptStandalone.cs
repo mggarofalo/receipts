@@ -32,7 +32,7 @@ public sealed partial class NormalizationCatalogTests
 			await resolver.ProcessPendingResolutionsAsync(CancellationToken.None);
 			var afterBackground = (await ReadAsync([item.Id])).Single();
 			afterBackground.NormalizationReviewState.Should().Be(NormalizationReviewState.NeedsReview);
-			afterBackground.NormalizationReviewReason.Should().Be("deferred");
+			afterBackground.NormalizationReviewReason.Should().Be(NormalizationReviewReason.Deferred);
 			afterBackground.NormalizedDescriptionId.Should().BeNull("background reuse cannot override an explicit deferred decision");
 		}
 		item.Description.Should().Be(Source.Description);
@@ -65,11 +65,11 @@ public sealed partial class NormalizationCatalogTests
 	}
 
 	[Theory]
-	[InlineData("manual")]
-	[InlineData("template")]
-	[InlineData("automatic")]
-	[InlineData("reviewed")]
-	public async Task ReceiptStandalone_LegacyOriginAndActiveForeignKeyAreNotVerificationEvidence(string origin)
+	[InlineData(NormalizationOrigin.Manual)]
+	[InlineData(NormalizationOrigin.Template)]
+	[InlineData(NormalizationOrigin.Automatic)]
+	[InlineData(NormalizationOrigin.Reviewed)]
+	public async Task ReceiptStandalone_LegacyOriginAndActiveForeignKeyAreNotVerificationEvidence(NormalizationOrigin origin)
 	{
 		await ResetAsync();
 		var target = await CanonicalAsync("Legacy product");

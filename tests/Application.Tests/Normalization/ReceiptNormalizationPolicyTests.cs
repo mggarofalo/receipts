@@ -37,17 +37,17 @@ public sealed class ReceiptNormalizationPolicyTests
 	}
 
 	[Theory]
-	[InlineData(null, false, false, NormalizationReviewState.NeedsReview, "unknown_source")]
-	[InlineData(ReceiptNormalizationIntentKind.KnownSource, false, false, NormalizationReviewState.NeedsReview, "unknown_source")]
-	[InlineData(null, true, false, NormalizationReviewState.Verified, "approved_mapping")]
-	[InlineData(null, true, true, NormalizationReviewState.Excluded, "approved_mapping")]
-	[InlineData(ReceiptNormalizationIntentKind.Defer, true, false, NormalizationReviewState.NeedsReview, "deferred")]
-	[InlineData(ReceiptNormalizationIntentKind.Exclude, true, false, NormalizationReviewState.Excluded, "purchase_exclusion")]
-	[InlineData(ReceiptNormalizationIntentKind.ConfirmExisting, false, false, NormalizationReviewState.Verified, "purchase_review")]
-	[InlineData(ReceiptNormalizationIntentKind.ConfirmNew, false, false, NormalizationReviewState.Verified, "purchase_review")]
+	[InlineData(null, false, false, NormalizationReviewState.NeedsReview, NormalizationReviewReason.UnknownSource)]
+	[InlineData(ReceiptNormalizationIntentKind.KnownSource, false, false, NormalizationReviewState.NeedsReview, NormalizationReviewReason.UnknownSource)]
+	[InlineData(null, true, false, NormalizationReviewState.Verified, NormalizationReviewReason.ApprovedMapping)]
+	[InlineData(null, true, true, NormalizationReviewState.Excluded, NormalizationReviewReason.ApprovedMapping)]
+	[InlineData(ReceiptNormalizationIntentKind.Defer, true, false, NormalizationReviewState.NeedsReview, NormalizationReviewReason.Deferred)]
+	[InlineData(ReceiptNormalizationIntentKind.Exclude, true, false, NormalizationReviewState.Excluded, NormalizationReviewReason.PurchaseExclusion)]
+	[InlineData(ReceiptNormalizationIntentKind.ConfirmExisting, false, false, NormalizationReviewState.Verified, NormalizationReviewReason.PurchaseReview)]
+	[InlineData(ReceiptNormalizationIntentKind.ConfirmNew, false, false, NormalizationReviewState.Verified, NormalizationReviewReason.PurchaseReview)]
 	public void Decision_ExplicitPurchaseChoiceOverridesAutomaticReuseAndOmissionNeedsEvidence(
 		ReceiptNormalizationIntentKind? intent, bool mapping, bool excluded,
-		NormalizationReviewState expectedState, string expectedReason)
+		NormalizationReviewState expectedState, NormalizationReviewReason expectedReason)
 	{
 		var result = ReceiptNormalizationPolicy.Decide(intent, mapping, excluded);
 		result.State.Should().Be(expectedState);

@@ -74,7 +74,7 @@ public sealed class LegacyPortableTaxonomyImportTests
 			for (int i = 0; i < labels.Length; i++)
 			{
 				foreach (var record in new[] {
-					(Kind: "assignment", Payload: JsonSerializer.Serialize(new PortableCatalogArchive.Assignment(Id(10+i), "legacy_unknown", null, Id(100+i)))),
+					(Kind: "assignment", Payload: JsonSerializer.Serialize(new PortableCatalogArchive.Assignment(Id(10+i), NormalizationOrigin.LegacyUnknown, null, Id(100+i)))),
 					(Kind: "review_evidence", Payload: JsonSerializer.Serialize(new PortableCatalogArchive.ReviewEvidence(Id(10+i), NormalizationReviewState.NeedsReview, null, null, null, null, null, null, null, null))) })
 				{
 					command.Parameters.Clear(); command.CommandText = "INSERT INTO normalization_catalog VALUES($kind,$id,$payload)";

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Application.Commands.ReceiptItem.Create;
 using Application.Interfaces.Services;
 using Domain.Core;
+using Domain.NormalizedDescriptions;
 using FluentAssertions;
 using Infrastructure.Entities.Core;
 using Infrastructure.Repositories;
@@ -117,7 +118,7 @@ public partial class TemplateNormalizationOwnershipTests
 		created.Should().ContainSingle().Which.NormalizedDescriptionId.Should().Be(seed.Milk);
 		await using ApplicationDbContext verify = fixture.CreateDbContext();
 		var stored = await verify.ReceiptItems.SingleAsync(row => row.Id == created[0].Id);
-		stored.NormalizationOrigin.Should().Be("template");
+		stored.NormalizationOrigin.Should().Be(NormalizationOrigin.Template);
 		stored.NormalizationAssignmentId.Should().NotBeNull();
 	}
 

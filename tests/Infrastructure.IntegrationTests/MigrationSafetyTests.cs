@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Common;
+using Domain.NormalizedDescriptions;
 using FluentAssertions;
 using Infrastructure.Entities.Core;
 using Infrastructure.IntegrationTests.Fixtures;
@@ -59,10 +60,10 @@ public class MigrationSafetyTests(PostgresFixture fixture) : IClassFixture<Postg
 			await using var verify = database.CreateDbContext();
 			var persisted = await verify.ReceiptItems.SingleAsync(x => x.Id == linked.Id);
 			persisted.NormalizedDescriptionId.Should().Be(canonical.Id);
-			persisted.NormalizationOrigin.Should().Be("legacy_unknown");
+			persisted.NormalizationOrigin.Should().Be(NormalizationOrigin.LegacyUnknown);
 			persisted.NormalizationMappingId.Should().BeNull();
 			(persisted.Description, persisted.Quantity, persisted.UnitPrice, persisted.TotalAmount).Should().Be(expectedFacts);
-			(await verify.ReceiptItems.SingleAsync(x => x.Id == unresolved.Id)).NormalizationOrigin.Should().Be("unassigned");
+			(await verify.ReceiptItems.SingleAsync(x => x.Id == unresolved.Id)).NormalizationOrigin.Should().Be(NormalizationOrigin.Unassigned);
 		}
 		finally
 		{

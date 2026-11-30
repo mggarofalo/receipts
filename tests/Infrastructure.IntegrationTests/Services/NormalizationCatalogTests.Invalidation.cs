@@ -1,3 +1,4 @@
+using Domain.NormalizedDescriptions;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 
@@ -41,7 +42,7 @@ public sealed partial class NormalizationCatalogTests
 			}
 		}
 		var stored = (await ReadAsync(ids)).Single();
-		stored.NormalizationOrigin.Should().Be("unassigned");
+		stored.NormalizationOrigin.Should().Be(NormalizationOrigin.Unassigned);
 		stored.NormalizedDescriptionId.Should().BeNull();
 		stored.NormalizationMappingId.Should().BeNull();
 		stored.Quantity.Should().Be(initial.Quantity);

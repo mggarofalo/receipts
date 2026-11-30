@@ -21,8 +21,8 @@ public sealed partial class NormalizationCatalogTests
 		await ResetAsync();
 		var existing = await CanonicalAsync("Old catalog name");
 		var target = await CanonicalAsync("Reviewed replacement");
-		string origin = scenario is "raw-rejected" ? "unassigned" : scenario is "template-linked" ? "automatic" : scenario is "revoked-owned" ? "unassigned" : scenario;
-		await ItemsAsync(Source, 1, origin, origin == "unassigned" ? null : existing.Id);
+		NormalizationOrigin origin = scenario is "raw-rejected" or "revoked-owned" ? NormalizationOrigin.Unassigned : scenario is "template-linked" ? NormalizationOrigin.Automatic : NormalizationVocabulary.Origins.Parse(scenario);
+		await ItemsAsync(Source, 1, origin, origin == NormalizationOrigin.Unassigned ? null : existing.Id);
 		var service = Service();
 		if (scenario == "revoked-owned")
 		{
@@ -30,7 +30,7 @@ public sealed partial class NormalizationCatalogTests
 			await service.ApproveAsync(Actor, p.Id, p.Revision, CancellationToken.None);
 			var mapping = (await service.ListMappingsAsync(Actor, Source, CancellationToken.None)).Single();
 			await service.RevokeAsync(Actor, mapping.Id, mapping.Revision, CancellationToken.None);
-			origin = "mapped";
+			origin = NormalizationOrigin.Mapped;
 		}
 		await using (var db = fixture.CreateDbContext())
 		{
@@ -46,7 +46,7 @@ public sealed partial class NormalizationCatalogTests
 
 			await db.SaveChangesAsync();
 		}
-		var decision = NormalizationCatalogPolicy.Classify(new(origin, true, true, false, scenario == "raw-rejected", scenario == "template-linked", scenario == "revoked-owned", HasReviewedEvidence: false, HasLinkedTarget: origin != "unassigned"), includeLegacy);
+		var decision = NormalizationCatalogPolicy.Classify(new(origin, true, true, false, scenario == "raw-rejected", scenario == "template-linked", scenario == "revoked-owned", HasReviewedEvidence: false, HasLinkedTarget: origin != NormalizationOrigin.Unassigned), includeLegacy);
 		var all = await service.ListSourcesAsync(Actor, null, "all", 0, 25, CancellationToken.None);
 		var row = all.Items.Should().ContainSingle().Subject;
 		row.ProtectedCount.Should().Be(decision.Protected ? 1 : 0);

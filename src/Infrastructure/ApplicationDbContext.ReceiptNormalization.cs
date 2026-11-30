@@ -34,19 +34,13 @@ public partial class ApplicationDbContext
 			if (item.DeletedAt is not null || !parents.TryGetValue(item.ReceiptId, out var parent))
 			{ throw ReviewConflict("normalization_item_changed", "A selected purchase is no longer available."); }
 			string hash = NormalizationCatalogPolicy.Hash(new(parent.Location, item.Description, item.ReceiptItemCode));
-			item.NormalizationOrigin = "reviewed";
+			Guid target = item.NormalizedDescriptionId ?? throw new InvalidOperationException("A reviewed assignment needs a product.");
+			Guid assignment = Guid.NewGuid();
+			item.NormalizationOrigin = NormalizationOrigin.Reviewed;
 			item.NormalizationMappingId = null;
-			item.NormalizationAssignmentId = Guid.NewGuid();
-			item.NormalizationReviewDecisionId = item.NormalizationAssignmentId;
-			item.NormalizationReviewState = NormalizationReviewState.Verified;
-			item.NormalizationReviewReason = "purchase_review";
-			item.NormalizationExclusionReason = null;
+			item.NormalizationAssignmentId = assignment;
 			item.NormalizationSourceHash = hash;
-			item.ReviewedSourceHash = hash;
-			item.ReviewedTargetId = item.NormalizedDescriptionId;
-			item.ReviewedBy = actor;
-			item.ReviewedAt = now;
-			item.ReviewMappingRevision = null;
+			item.RecordReview(new NormalizationReview.Verified(target, new ReviewEvidence(assignment, hash, actor, now, mappingRevision: null)));
 		}
 	}
 
@@ -131,7 +125,7 @@ public partial class ApplicationDbContext
 			{
 				if (!RestoredReviewEvidence.Contains(item.Id))
 				{
-					item.RequireReview(item.NormalizedDescriptionId.HasValue ? "legacy_unknown" : "unknown_source");
+					item.RequireReview(item.NormalizedDescriptionId.HasValue ? NormalizationReviewReason.LegacyUnknown : NormalizationReviewReason.UnknownSource);
 				}
 				continue;
 			}
@@ -178,19 +172,21 @@ public partial class ApplicationDbContext
 			{ throw ReviewConflict("normalization_mapping_changed", "The remembered source decision changed. Refresh or explicitly defer review."); }
 			bool targetActive = item.NormalizedDescriptionId is Guid currentTarget && targets.TryGetValue(currentTarget, out var currentIdentity)
 				&& currentIdentity.Status == NormalizedDescriptionStatus.Active;
-			bool independentReview = item.NormalizationReviewReason is "purchase_review" or "purchase_exclusion";
+			NormalizationReview stored = item.NormalizationReview;
+			ReviewEvidence? storedDecision = stored.Decision;
+			bool independentReview = storedDecision?.IsIndependent == true;
 			bool evidenceCurrent = ReceiptNormalizationPolicy.EvidenceIsCurrent(new(
-				!sourceChanged && item.ReviewedSourceHash == hash,
-				item.NormalizationReviewDecisionId.HasValue && item.NormalizationReviewDecisionId == item.NormalizationAssignmentId,
-				item.ReviewedTargetId == item.NormalizedDescriptionId, targetActive, independentReview,
-				mappingValid && item.NormalizationMappingId == mapping!.Id && item.ReviewMappingRevision == mapping.Revision,
-				item.NormalizationReviewState));
+				!sourceChanged && storedDecision?.SourceHash == hash,
+				storedDecision is not null && storedDecision.DecisionId == item.NormalizationAssignmentId,
+				stored.ConfirmedTargetId == item.NormalizedDescriptionId, targetActive, independentReview,
+				mappingValid && item.NormalizationMappingId == mapping!.Id && storedDecision?.MappingRevision == mapping.Revision,
+				stored.State));
 			// Guarded trash changes availability, not an unchanged independent user decision.
 			// Reuse-dependent proof remains conservative; invalidated proof is never revived here.
 			if (intent is null && evidenceCurrent && (!unavailable || independentReview)) { continue; }
 			if (unavailable)
 			{
-				item.RequireReview("unavailable");
+				item.RequireReview(NormalizationReviewReason.Unavailable);
 				continue;
 			}
 			// Price/quantity/date writes do not manufacture verification from a legacy link or origin string.
@@ -263,23 +259,26 @@ public partial class ApplicationDbContext
 			ReceiptNormalizationDecision decision = ReceiptNormalizationPolicy.Decide(intent?.Kind, mappingValid, mapping?.Exclude == true);
 			if (decision.State == NormalizationReviewState.NeedsReview)
 			{
-				item.RequireReview(item.NormalizedDescriptionId.HasValue && !sourceChanged && intent is null ? "legacy_unknown" : decision.Reason);
+				item.RequireReview(item.NormalizedDescriptionId.HasValue && !sourceChanged && intent is null ? NormalizationReviewReason.LegacyUnknown : decision.Reason);
 				continue;
 			}
-			item.NormalizationReviewState = decision.State;
-			item.NormalizationReviewReason = decision.Reason;
-			item.NormalizationExclusionReason = decision.State == NormalizationReviewState.Excluded ? intent?.Reason ?? mapping?.ExclusionReason ?? "Approved source exclusion" : null;
 			bool explicitChoice = intent?.Kind is ReceiptNormalizationIntentKind.ConfirmExisting or ReceiptNormalizationIntentKind.ConfirmNew or ReceiptNormalizationIntentKind.Exclude;
+			bool excluded = decision.State == NormalizationReviewState.Excluded;
 			item.NormalizedDescriptionId = explicitChoice ? targetId : mapping!.TargetId;
-			item.NormalizationOrigin = explicitChoice ? decision.State == NormalizationReviewState.Excluded ? "purchase_excluded" : "reviewed" : mapping!.Exclude ? "excluded" : "mapped";
+			item.NormalizationOrigin = explicitChoice ? excluded ? NormalizationOrigin.PurchaseExcluded : NormalizationOrigin.Reviewed
+				: mapping!.Exclude ? NormalizationOrigin.Excluded : NormalizationOrigin.Mapped;
 			item.NormalizationMappingId = explicitChoice ? null : mapping!.Id;
-			item.NormalizationAssignmentId = explicitChoice ? Guid.NewGuid() : item.NormalizationAssignmentId ?? Guid.NewGuid();
-			item.NormalizationReviewDecisionId = item.NormalizationAssignmentId;
-			item.ReviewedSourceHash = hash;
-			item.ReviewedTargetId = item.NormalizedDescriptionId;
-			item.ReviewedBy = explicitChoice ? _currentUserAccessor!.UserId : mapping!.ApprovedBy;
-			item.ReviewedAt = _timeProvider.GetUtcNow();
-			item.ReviewMappingRevision = explicitChoice ? null : mapping!.Revision;
+			Guid assignment = explicitChoice ? Guid.NewGuid() : item.NormalizationAssignmentId ?? Guid.NewGuid();
+			item.NormalizationAssignmentId = assignment;
+			// The evidence names its authority (a purchase decision has no mapping revision), which fixes the stored reason.
+			ReviewEvidence evidence = new(assignment, hash, explicitChoice ? _currentUserAccessor!.UserId! : mapping!.ApprovedBy,
+				_timeProvider.GetUtcNow(), explicitChoice ? null : mapping!.Revision);
+			NormalizationReview review = excluded
+				? new NormalizationReview.Excluded(intent?.Reason ?? mapping?.ExclusionReason ?? "Approved source exclusion", evidence)
+				: new NormalizationReview.Verified(item.NormalizedDescriptionId ?? throw new InvalidOperationException("A verified purchase needs a product."), evidence);
+			if (review.Reason != decision.Reason)
+			{ throw new InvalidOperationException($"Review authority {review.Reason} disagrees with the policy decision {decision.Reason}."); }
+			item.RecordReview(review);
 		}
 		if (Database.IsNpgsql())
 		{

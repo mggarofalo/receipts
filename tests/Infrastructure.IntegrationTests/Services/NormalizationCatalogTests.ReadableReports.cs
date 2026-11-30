@@ -1,5 +1,6 @@
 using Application.Interfaces.Services;
 using Application.Models.Search;
+using Domain.NormalizedDescriptions;
 using FluentAssertions;
 using Infrastructure.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,7 +14,7 @@ public sealed partial class NormalizationCatalogTests
 	{
 		await ResetAsync();
 		var target = await CanonicalAsync("BF FRANKS 8CT");
-		var ids = await ItemsAsync(Source, 2, "manual", target.Id);
+		var ids = await ItemsAsync(Source, 2, NormalizationOrigin.Manual, target.Id);
 		await ReviewExistingAsync(ids, target);
 		var facts = await FactsAsync(ids);
 		using var provider = OfflineProvider();

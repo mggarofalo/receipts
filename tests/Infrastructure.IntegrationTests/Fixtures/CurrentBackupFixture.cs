@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Domain.NormalizedDescriptions;
 using Infrastructure.Services;
 using Microsoft.Data.Sqlite;
 
@@ -34,7 +35,7 @@ internal static class CurrentBackupFixture
 					command.CommandText = "INSERT INTO normalization_catalog VALUES('assignment',$id,$payload)";
 					command.Parameters.Clear();
 					command.Parameters.AddWithValue("$id", id.ToString());
-					command.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(new PortableCatalogArchive.Assignment(id, "legacy_unknown", null, null)));
+					command.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(new PortableCatalogArchive.Assignment(id, NormalizationOrigin.LegacyUnknown, null, null)));
 					await command.ExecuteNonQueryAsync();
 					command.CommandText = "INSERT INTO normalization_catalog VALUES('review_evidence',$id,$payload)";
 					command.Parameters["$payload"].Value = JsonSerializer.Serialize(new PortableCatalogArchive.ReviewEvidence(id, Domain.NormalizedDescriptions.NormalizationReviewState.NeedsReview, null, null, null, null, null, null, null, null));

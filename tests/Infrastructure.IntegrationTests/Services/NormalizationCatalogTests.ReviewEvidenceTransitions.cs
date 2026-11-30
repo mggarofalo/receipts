@@ -1,10 +1,13 @@
+using System.Text.Json.Nodes;
 using Application.Normalization;
 using Domain.NormalizedDescriptions;
 using FluentAssertions;
 using Infrastructure.Entities.Core;
 using Infrastructure.Mapping;
 using Infrastructure.Services;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Infrastructure.IntegrationTests.Services;
 
@@ -26,7 +29,7 @@ public sealed partial class NormalizationCatalogTests
 
 		var item = (await ReadAsync([id])).Single();
 		item.NormalizationReviewState.Should().Be(NormalizationReviewState.Verified);
-		item.NormalizationReviewReason.Should().Be("purchase_review");
+		item.NormalizationReviewReason.Should().Be(NormalizationReviewReason.PurchaseReview);
 		item.NormalizationExclusionReason.Should().BeNull("a verified purchase is not excluded");
 		item.NormalizationReviewDecisionId.Should().Be(item.NormalizationAssignmentId);
 	}
@@ -39,7 +42,7 @@ public sealed partial class NormalizationCatalogTests
 		Guid id = (await ItemsAsync(Source, 1)).Single();
 		var before = (await ReadAsync([id])).Single();
 		before.NormalizationReviewState.Should().Be(NormalizationReviewState.Excluded);
-		before.NormalizationReviewReason.Should().Be("approved_mapping");
+		before.NormalizationReviewReason.Should().Be(NormalizationReviewReason.ApprovedMapping);
 		before.NormalizationExclusionReason.Should().Be("Coupon");
 		before.NormalizationReviewDecisionId.Should().NotBeNull();
 
@@ -52,7 +55,7 @@ public sealed partial class NormalizationCatalogTests
 		await using var read = fixture.CreateDbContext();
 		var trashed = await read.ReceiptItems.IgnoreQueryFilters().AsNoTracking().SingleAsync(x => x.Id == id);
 		trashed.NormalizationReviewState.Should().Be(NormalizationReviewState.NeedsReview);
-		trashed.NormalizationReviewReason.Should().Be("unavailable");
+		trashed.NormalizationReviewReason.Should().Be(NormalizationReviewReason.Unavailable);
 		AssertNoReviewEvidence(trashed);
 		trashed.NormalizationMappingId.Should().Be(before.NormalizationMappingId, "availability changes review state, not the assignment");
 	}
@@ -73,7 +76,7 @@ public sealed partial class NormalizationCatalogTests
 
 		var restored = (await ReadAsync([id])).Single();
 		restored.NormalizationReviewState.Should().Be(NormalizationReviewState.NeedsReview);
-		restored.NormalizationReviewReason.Should().Be("unknown_source");
+		restored.NormalizationReviewReason.Should().Be(NormalizationReviewReason.UnknownSource);
 		AssertNoReviewEvidence(restored);
 	}
 
@@ -107,36 +110,68 @@ public sealed partial class NormalizationCatalogTests
 	public async Task ReviewEvidence_BackupRestoreDropsLeftoverExclusionReasonOnVerifiedPurchase()
 	{
 		await ResetAsync();
-		var saved = await EntryWriter().CreateAsync(EntryReceipt(), [], [EntryItem(new(ReceiptNormalizationIntentKind.ConfirmNew, Guid.NewGuid(),
-			NormalizationCatalogPolicy.Hash(Source), NewName: "Reviewed product"))], [], CancellationToken.None);
-		Guid id;
-		await using (var db = fixture.CreateDbContext())
-		{
-			id = (await db.ReceiptItems.AsNoTracking().SingleAsync(x => x.ReceiptId == saved.Receipt.Id)).Id;
-			// The leftover an older split/relink could persist on a Verified row.
-			await db.Database.ExecuteSqlInterpolatedAsync($"""
-				UPDATE receipts."ReceiptItems" SET "NormalizationExclusionReason" = 'Coupon' WHERE "Id" = {id}
-				""");
-		}
-		var planted = (await ReadAsync([id])).Single();
-		planted.NormalizationReviewState.Should().Be(NormalizationReviewState.Verified);
-		planted.NormalizationExclusionReason.Should().Be("Coupon");
+		Guid id = await VerifiedEntryItemAsync();
+		var before = (await ReadAsync([id])).Single();
+		before.NormalizationReviewState.Should().Be(NormalizationReviewState.Verified);
 
-		await ExportAndRestoreAsync();
+		// The database can no longer hold this shape, so the leftover can only arrive in an archive written by older code.
+		await ExportAndRestoreAsync(async archive =>
+		{
+			await using var command = archive.CreateCommand();
+			command.CommandText = "SELECT payload FROM normalization_catalog WHERE kind='review_evidence' AND id=$id";
+			command.Parameters.AddWithValue("$id", id.ToString());
+			var payload = JsonNode.Parse((string)(await command.ExecuteScalarAsync())!)!;
+			payload["ExclusionReason"] = "Coupon";
+			command.CommandText = "UPDATE normalization_catalog SET payload=$payload WHERE kind='review_evidence' AND id=$id";
+			command.Parameters.AddWithValue("$payload", payload.ToJsonString());
+			(await command.ExecuteNonQueryAsync()).Should().Be(1);
+		});
 
 		var restored = (await ReadAsync([id])).Single();
 		restored.NormalizationReviewState.Should().Be(NormalizationReviewState.Verified, "an old archive is normalised, not rejected");
-		restored.NormalizationReviewReason.Should().Be("purchase_review");
+		restored.NormalizationReviewReason.Should().Be(NormalizationReviewReason.PurchaseReview);
 		restored.NormalizationExclusionReason.Should().BeNull("a verified purchase is not excluded");
-		restored.NormalizationReviewDecisionId.Should().Be(planted.NormalizationReviewDecisionId);
-		restored.ReviewedBy.Should().Be(planted.ReviewedBy);
+		restored.NormalizationReviewDecisionId.Should().Be(before.NormalizationReviewDecisionId);
+		restored.ReviewedBy.Should().Be(before.ReviewedBy);
 	}
 
-	private async Task ExportAndRestoreAsync()
+	[Fact]
+	public async Task ReviewEvidence_DatabaseRejectsAnExclusionReasonOnAVerifiedPurchase()
+	{
+		await ResetAsync();
+		Guid id = await VerifiedEntryItemAsync();
+		await using var db = fixture.CreateDbContext();
+
+		Func<Task> plant = () => db.Database.ExecuteSqlInterpolatedAsync($"""
+			UPDATE receipts."ReceiptItems" SET "NormalizationExclusionReason" = 'Coupon' WHERE "Id" = {id}
+			""");
+
+		(await plant.Should().ThrowAsync<PostgresException>())
+			.Which.ConstraintName.Should().Be("CK_ReceiptItems_ReviewEvidence");
+		var unchanged = (await ReadAsync([id])).Single();
+		unchanged.NormalizationReviewState.Should().Be(NormalizationReviewState.Verified);
+		unchanged.NormalizationExclusionReason.Should().BeNull();
+	}
+
+	private async Task<Guid> VerifiedEntryItemAsync()
+	{
+		var saved = await EntryWriter().CreateAsync(EntryReceipt(), [], [EntryItem(new(ReceiptNormalizationIntentKind.ConfirmNew, Guid.NewGuid(),
+			NormalizationCatalogPolicy.Hash(Source), NewName: "Reviewed product"))], [], CancellationToken.None);
+		await using var db = fixture.CreateDbContext();
+		return (await db.ReceiptItems.AsNoTracking().SingleAsync(x => x.ReceiptId == saved.Receipt.Id)).Id;
+	}
+
+	private async Task ExportAndRestoreAsync(Func<SqliteConnection, Task>? editArchive = null)
 	{
 		string backup = await new BackupService(new Factory(fixture), Microsoft.Extensions.Logging.Abstractions.NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();
 		try
 		{
+			if (editArchive is not null)
+			{
+				await using var archive = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = backup, Pooling = false }.ToString());
+				await archive.OpenAsync();
+				await editArchive(archive);
+			}
 			await using var stream = File.OpenRead(backup);
 			await new BackupImportService(new Factory(fixture), Microsoft.Extensions.Logging.Abstractions.NullLogger<BackupImportService>.Instance, TimeProvider.System)
 				.ImportFromSqliteAsync(stream, CancellationToken.None);

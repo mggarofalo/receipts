@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Domain.NormalizedDescriptions;
 using Infrastructure.Entities.Audit;
 using Infrastructure.Entities.Core;
 using Microsoft.Data.Sqlite;
@@ -111,12 +112,12 @@ internal static partial class PortableCatalogArchive
 				.Where(item => item.NormalizedDescriptionId == record.RetiredId).ToListAsync(ct))
 			{
 				item.NormalizedDescriptionId = record.SurvivorId;
-				item.NormalizationOrigin = "legacy_unknown";
+				item.NormalizationOrigin = NormalizationOrigin.LegacyUnknown;
 				item.NormalizationMappingId = null;
 				// Install the archive's final legacy identity with the relink and proof invalidation.
 				item.NormalizationAssignmentId = archiveAssignments.TryGetValue(item.Id, out Guid assignmentId)
 					? assignmentId : Guid.NewGuid();
-				item.RequireReview("legacy_unknown");
+				item.RequireReview(NormalizationReviewReason.LegacyUnknown);
 			}
 			foreach (ItemTemplateEntity template in await context.ItemTemplates.IgnoreQueryFilters()
 				.Where(item => item.NormalizedDescriptionId == record.RetiredId).ToListAsync(ct))

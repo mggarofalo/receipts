@@ -202,7 +202,7 @@ public sealed class ReceiptNormalizationHttpTests
 		var item = captured.ReceiptItems.Should().ContainSingle().Subject;
 		item.Description.Should().Be("BF FRANKS");
 		item.Quantity.Should().Be(2);
-		item.NormalizationReviewState.Should().Be(NormalizationReviewState.NeedsReview, "transport must not manufacture persisted proof from client-supplied state");
+		item.NormalizationReview.Should().Be(new NormalizationReview.NeedsReview(null), "transport must not manufacture persisted proof from client-supplied state");
 		item.NormalizedDescriptionId.Should().BeNull();
 		if (explicitReview)
 		{

@@ -2,10 +2,11 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Application.Exceptions;
+using Domain.NormalizedDescriptions;
 
 namespace Application.Normalization;
 
-public sealed record CatalogAssignmentFacts(string Origin, bool ItemLive, bool ParentLive,
+public sealed record CatalogAssignmentFacts(NormalizationOrigin Origin, bool ItemLive, bool ParentLive,
 	bool TargetRejected, bool SourceRejected, bool TemplateLinked, bool RevokedMappingOwned,
 	bool HasReviewedEvidence = false, bool HasLinkedTarget = false);
 public sealed record CatalogAssignmentDecision(string Disposition, bool Protected, bool Eligible);
@@ -38,10 +39,10 @@ public static class NormalizationCatalogPolicy
 		if (!facts.HasReviewedEvidence)
 		{
 			if (facts.HasLinkedTarget) { return new("legacy_unknown", false, includeLegacy); }
-			return new(facts.Origin == "automatic" ? "automatic" : "unassigned", false, true);
+			return new(facts.Origin == NormalizationOrigin.Automatic ? "automatic" : "unassigned", false, true);
 		}
-		return facts.Origin is "mapped" or "excluded"
-			? new(facts.Origin, true, false) : new("reviewed", true, false);
+		return facts.Origin.IsMappingOwned()
+			? new(facts.Origin.ToWire(), true, false) : new("reviewed", true, false);
 	}
 
 }

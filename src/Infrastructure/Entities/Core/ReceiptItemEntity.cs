@@ -15,17 +15,19 @@ public class ReceiptItemEntity : ISoftDeletable, IOwnedBy<ReceiptEntity>
 	public Domain.Taxonomy.ClassificationIntent? Classification { get; set; }
 	[NotMapped]
 	public ReceiptNormalizationIntent? NormalizationIntent { get; set; }
-	public NormalizationReviewState NormalizationReviewState { get; set; }
-	public string? NormalizationReviewReason { get; set; }
-	public string? NormalizationExclusionReason { get; set; }
-	public Guid? NormalizationReviewDecisionId { get; set; }
+	// The stored review columns. They are init-only so persistence and read projections can hydrate them;
+	// after construction the only writer is RecordReview, which writes them all from one NormalizationReview.
+	public NormalizationReviewState NormalizationReviewState { get => _normalizationReviewState; init => _normalizationReviewState = value; }
+	public NormalizationReviewReason? NormalizationReviewReason { get => _normalizationReviewReason; init => _normalizationReviewReason = value; }
+	public string? NormalizationExclusionReason { get => _normalizationExclusionReason; init => _normalizationExclusionReason = value; }
+	public Guid? NormalizationReviewDecisionId { get => _normalizationReviewDecisionId; init => _normalizationReviewDecisionId = value; }
+	public Guid? ReviewedTargetId { get => _reviewedTargetId; init => _reviewedTargetId = value; }
+	public string? ReviewedSourceHash { get => _reviewedSourceHash; init => _reviewedSourceHash = value; }
+	public string? ReviewedBy { get => _reviewedBy; init => _reviewedBy = value; }
+	public DateTimeOffset? ReviewedAt { get => _reviewedAt; init => _reviewedAt = value; }
+	public Guid? ReviewMappingRevision { get => _reviewMappingRevision; init => _reviewMappingRevision = value; }
 	public string? NormalizationSourceHash { get; set; }
-	public Guid? ReviewedTargetId { get; set; }
-	public string? ReviewedSourceHash { get; set; }
-	public string? ReviewedBy { get; set; }
-	public DateTimeOffset? ReviewedAt { get; set; }
-	public Guid? ReviewMappingRevision { get; set; }
-	public string NormalizationOrigin { get; set; } = "unassigned";
+	public NormalizationOrigin NormalizationOrigin { get; set; } = NormalizationOrigin.Unassigned;
 	public Guid? NormalizationMappingId { get; set; }
 	public Guid? NormalizationAssignmentId { get; set; }
 	public Guid ReceiptId { get; set; }
@@ -51,22 +53,40 @@ public class ReceiptItemEntity : ISoftDeletable, IOwnedBy<ReceiptEntity>
 	public Guid? DeletedByApiKeyId { get; set; }
 	public Guid? CascadeDeletedByParentId { get; set; }
 
+	private NormalizationReviewState _normalizationReviewState;
+	private NormalizationReviewReason? _normalizationReviewReason;
+	private string? _normalizationExclusionReason;
+	private Guid? _normalizationReviewDecisionId;
+	private Guid? _reviewedTargetId;
+	private string? _reviewedSourceHash;
+	private string? _reviewedBy;
+	private DateTimeOffset? _reviewedAt;
+	private Guid? _reviewMappingRevision;
+
+	/// <summary>The stored review as one value. A corrupt decided row fails fast; see <see cref="NormalizationReview.FromStored"/>.</summary>
+	[NotMapped]
+	public NormalizationReview NormalizationReview => NormalizationReview.FromStored(NormalizationReviewState, NormalizationReviewReason,
+		NormalizationExclusionReason, NormalizationReviewDecisionId, ReviewedTargetId, ReviewedSourceHash, ReviewedBy, ReviewedAt, ReviewMappingRevision);
+
 	/// <summary>
-	/// Moves this purchase to <see cref="NormalizationReviewState.NeedsReview"/>. An item awaiting review
-	/// carries no review evidence, so every decision, exclusion and reviewer field is cleared with the state;
-	/// a later Verified or Excluded write records a complete new set. The assignment (target, origin,
-	/// mapping, assignment id) is not review evidence and stays as the caller left it.
+	/// The one writer of this item's review columns. Every field is written from <paramref name="review"/>, so a state
+	/// never keeps another state's evidence: awaiting review clears all of it. The assignment (target, origin, mapping,
+	/// assignment id) is not review evidence and stays as the caller left it.
 	/// </summary>
-	internal void RequireReview(string? reason)
+	internal void RecordReview(NormalizationReview review)
 	{
-		NormalizationReviewState = NormalizationReviewState.NeedsReview;
-		NormalizationReviewReason = reason;
-		NormalizationExclusionReason = null;
-		NormalizationReviewDecisionId = null;
-		ReviewedTargetId = null;
-		ReviewedSourceHash = null;
-		ReviewedBy = null;
-		ReviewedAt = null;
-		ReviewMappingRevision = null;
+		ReviewEvidence? evidence = review.Decision;
+		_normalizationReviewState = review.State;
+		_normalizationReviewReason = review.Reason;
+		_normalizationExclusionReason = review.ExclusionReasonIfExcluded;
+		_normalizationReviewDecisionId = evidence?.DecisionId;
+		_reviewedTargetId = review.ConfirmedTargetId;
+		_reviewedSourceHash = evidence?.SourceHash;
+		_reviewedBy = evidence?.ReviewedBy;
+		_reviewedAt = evidence?.ReviewedAt;
+		_reviewMappingRevision = evidence?.MappingRevision;
 	}
+
+	/// <summary>Moves this purchase to <see cref="NormalizationReviewState.NeedsReview"/>, clearing all review evidence.</summary>
+	internal void RequireReview(NormalizationReviewReason? reason) => RecordReview(new NormalizationReview.NeedsReview(reason));
 }
