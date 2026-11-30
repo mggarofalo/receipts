@@ -187,6 +187,45 @@ describe("CategoryCreation", () => {
     expect(writes()[1].operationId).not.toBe(writes()[0].operationId);
   });
 
+  it("keeps the conflict while the draft is edited and saves the edit after a refresh", async () => {
+    mockClient.POST.mockResolvedValueOnce(rejectWith(409, "The tree changed."));
+    mockClient.POST.mockImplementation(async (_path, { body }) =>
+      savedFor(body),
+    );
+    mockClient.GET.mockResolvedValue({
+      data: refreshed,
+      error: undefined,
+      response: new Response(null, { status: 200 }),
+    });
+    const onCreated = renderForm();
+
+    await userEvent.click(createButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The tree changed.",
+    );
+    await userEvent.type(screen.getByLabelText("New category"), "s");
+
+    expect(screen.getByRole("alert")).toHaveTextContent("The tree changed.");
+    expect(screen.getByRole("button", { name: "Refresh tree" })).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Retry creation" }),
+    ).toBeDisabled();
+    expect(screen.getByLabelText("New category")).toHaveValue("Cheeses");
+    expect(writes()).toHaveLength(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Refresh tree" }));
+    await screen.findByText("Tree refreshed. Review the parent, then save.");
+    expect(screen.getByLabelText("New category")).toHaveValue("Cheeses");
+    await userEvent.click(createButton());
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1]).toMatchObject({
+      expectedRevisionId: refreshed.id,
+      changes: [{ kind: "create", name: "Cheeses", parentId: food.id }],
+    });
+  });
+
   it("reports a failed refresh and keeps the refresh action", async () => {
     mockClient.POST.mockResolvedValueOnce(rejectWith(409, "The tree changed."));
     mockClient.GET.mockRejectedValue(new TypeError("Failed to fetch"));

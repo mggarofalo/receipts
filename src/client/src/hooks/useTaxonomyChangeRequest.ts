@@ -95,9 +95,18 @@ export function useTaxonomyChangeRequest({
     onRefreshed(latest);
   }, [state, refetch, reset, onRefreshed]);
 
-  /** The draft changed: any retained request or failure no longer applies. */
+  /**
+   * The draft changed: a retained request or rejection no longer applies. A
+   * conflict stays until a refresh succeeds, because the draft still targets
+   * the stale revision, and so an in-flight refresh is never superseded.
+   */
   const discard = useCallback(() => {
-    if (state.kind === "saving" || state.kind === "editing") return;
+    if (
+      state.kind === "saving" ||
+      state.kind === "editing" ||
+      state.kind === "conflict"
+    )
+      return;
     reset();
     setState({ kind: "editing" });
   }, [state.kind, reset]);

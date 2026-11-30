@@ -191,6 +191,71 @@ describe("useTaxonomyChangeRequest", () => {
     expect(sentBodies()[1].operationId).not.toBe(sentBodies()[0].operationId);
   });
 
+  it("keeps a conflict when the draft is discarded until a refresh succeeds", async () => {
+    fail({ status: 409, detail: "The tree changed." });
+    const refetch = vi.fn().mockResolvedValue(revision("rev-3"));
+    const build = vi.fn(request);
+    const { result } = setup(refetch);
+
+    act(() => result.current.submit(build));
+    await waitFor(() => expect(result.current.state.kind).toBe("conflict"));
+    act(() => result.current.discard());
+
+    expect(result.current.state).toMatchObject({
+      kind: "conflict",
+      refresh: "idle",
+      error: { status: 409 },
+    });
+    act(() => result.current.submit(build));
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(mockClient.POST).toHaveBeenCalledTimes(1);
+
+    await act(() => result.current.refresh());
+    expect(result.current.state).toEqual({ kind: "editing" });
+
+    succeed(revision("rev-4"));
+    act(() => result.current.submit(build));
+    await waitFor(() => expect(mockClient.POST).toHaveBeenCalledTimes(2));
+    expect(build).toHaveBeenCalledTimes(2);
+    expect(sentBodies()[1].operationId).not.toBe(sentBodies()[0].operationId);
+  });
+
+  it("does not let a discard during a refresh supersede it", async () => {
+    fail({ status: 409, detail: "The tree changed." });
+    let resolveRefetch!: (latest: Revision) => void;
+    const refetch = vi.fn(
+      () =>
+        new Promise<Revision>((r) => {
+          resolveRefetch = r;
+        }),
+    );
+    const { result, onRefreshed } = setup(refetch);
+
+    act(() => result.current.submit(request));
+    await waitFor(() => expect(result.current.state.kind).toBe("conflict"));
+    let refreshing!: Promise<void>;
+    act(() => {
+      refreshing = result.current.refresh();
+    });
+    expect(result.current.state).toMatchObject({
+      kind: "conflict",
+      refresh: "refreshing",
+    });
+    act(() => result.current.discard());
+    expect(result.current.state).toMatchObject({
+      kind: "conflict",
+      refresh: "refreshing",
+    });
+
+    const latest = revision("rev-3");
+    await act(async () => {
+      resolveRefetch(latest);
+      await refreshing;
+    });
+    expect(onRefreshed).toHaveBeenCalledWith(latest);
+    expect(result.current.state).toEqual({ kind: "editing" });
+  });
+
   it("ignores submit while a request is saving", async () => {
     let resolve!: (value: unknown) => void;
     mockClient.POST.mockReturnValueOnce(
