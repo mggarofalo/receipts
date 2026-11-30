@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithQueryClient } from "@/test/test-utils";
 import { mockClient, resetMockClient } from "@/test/mock-api-client";
+import { useLocation } from "react-router";
 import { HistoricalCleanup } from "./HistoricalCleanup";
 
 vi.mock("@/lib/api-client", () => ({ client: mockClient }));
@@ -467,4 +468,154 @@ describe("current operation controls by state", () => {
       expect(current.queryByText(/fully undone/)).not.toBeInTheDocument();
     },
   );
+});
+
+describe("state scoped to one operation", () => {
+  const itemResult = (id: string, name: string) => ({
+    item: {
+      itemId: id,
+      receiptId: `receipt-${id}`,
+      group: { store: "Shop", rawDescription: name, itemCode: null },
+      itemRevision: `item-rev-${id}`,
+      receiptRevision: `receipt-rev-${id}`,
+      expectedAssignmentId: null,
+      previousCategoryId: "dairy",
+      targetCategoryId: "milk",
+      applyOperationId: `apply-${id}`,
+      undoOperationId: `undo-${id}`,
+    },
+    state: "pending",
+    appliedAssignmentId: null,
+    reason: null,
+  });
+  const forOperation = (id: string, state: string, pending: number) => ({
+    ...summary(state, pending),
+    operationId: id,
+    progress: { ...progress(state, pending), operationId: id },
+  });
+  type GetOptions = {
+    params?: {
+      path?: { id?: string };
+      query?: { offset?: number | string };
+    };
+  };
+
+  /** Two operations in the recent list; op-1 has a second page of item evidence. */
+  function twoOperations(state: string, pending: number) {
+    const original = mockClient.GET.getMockImplementation()!;
+    mockClient.GET.mockImplementation((path: string, options?: GetOptions) => {
+      const id = options?.params?.path?.id ?? "";
+      if (path === "/api/historical-reclassifications")
+        return Promise.resolve(
+          success({
+            items: [
+              forOperation("op-1", state, pending),
+              forOperation("op-2", state, pending),
+            ],
+            nextOffset: null,
+          }),
+        );
+      if (path === "/api/historical-reclassifications/{id}")
+        return Promise.resolve(
+          success({ ...progress(state, pending), operationId: id }),
+        );
+      if (path === "/api/historical-reclassifications/{id}/summary")
+        return Promise.resolve(success(forOperation(id, state, pending)));
+      if (path === "/api/historical-reclassifications/{id}/items") {
+        const offset = options?.params?.query?.offset ?? 0;
+        return Promise.resolve(
+          success(
+            id === "op-1" && offset === 0
+              ? {
+                  items: [itemResult("i-1", "First page item")],
+                  undoItems: [],
+                  nextOffset: 100,
+                }
+              : {
+                  items: [
+                    itemResult(`i-${id}-${offset}`, `${id} item at ${offset}`),
+                  ],
+                  undoItems: [],
+                  nextOffset: null,
+                },
+          ),
+        );
+      }
+      return original(path, options);
+    });
+  }
+
+  const itemOffsetsRequested = (id: string) =>
+    mockClient.GET.mock.calls
+      .filter(
+        ([path, options]) =>
+          path === "/api/historical-reclassifications/{id}/items" &&
+          (options as GetOptions | undefined)?.params?.path?.id === id,
+      )
+      .map(([, options]) => (options as GetOptions).params?.query?.offset);
+
+  it("reads another operation's items from the first page after paging one", async () => {
+    twoOperations("preview", 3);
+    renderWithQueryClient(<HistoricalCleanup />, {
+      route: "/categories/cleanup?operation=op-1",
+    });
+    const current = within(
+      await screen.findByRole("region", { name: "Current operation" }),
+    );
+    expect(await current.findByText(/First page item/)).toBeInTheDocument();
+    await userEvent.click(current.getByRole("button", { name: "Next items" }));
+    expect(await current.findByText(/op-1 item at 100/)).toBeInTheDocument();
+    expect(itemOffsetsRequested("op-1")).toEqual([0, 100]);
+
+    await userEvent.click(await screen.findByRole("button", { name: /op-2/ }));
+    expect(await screen.findByText("Operation ID: op-2")).toBeInTheDocument();
+    expect(await screen.findByText(/op-2 item at 0/)).toBeInTheDocument();
+    expect(itemOffsetsRequested("op-2")).toEqual([0]);
+  });
+
+  it("does not carry an undo reason typed for one operation to another", async () => {
+    twoOperations("completed", 0);
+    renderWithQueryClient(<HistoricalCleanup />, {
+      route: "/categories/cleanup?operation=op-1",
+    });
+    await userEvent.type(
+      await screen.findByRole("textbox", { name: "Undo reason" }),
+      "Wrong label",
+    );
+    expect(screen.getByRole("textbox", { name: "Undo reason" })).toHaveValue(
+      "Wrong label",
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: /op-2/ }));
+    await screen.findByText("Operation ID: op-2");
+    expect(
+      await screen.findByRole("textbox", { name: "Undo reason" }),
+    ).toHaveValue("");
+    expect(
+      screen.getByRole("button", { name: "Undo next 100 conditionally" }),
+    ).toBeDisabled();
+  });
+});
+
+it("Back to groups removes only the operation from the URL", async () => {
+  function LocationProbe() {
+    const location = useLocation();
+    return <output aria-label="Location">{location.search}</output>;
+  }
+  renderWithQueryClient(
+    <>
+      <HistoricalCleanup />
+      <LocationProbe />
+    </>,
+    { route: "/categories/cleanup?operation=op-1&view=compact" },
+  );
+  await screen.findByRole("region", { name: "Current operation" });
+  expect(screen.getByLabelText("Location")).toHaveTextContent(
+    "?operation=op-1&view=compact",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Back to groups" }));
+  expect(screen.getByLabelText("Location")).toHaveTextContent("?view=compact");
+  expect(
+    screen.queryByRole("region", { name: "Current operation" }),
+  ).not.toBeInTheDocument();
 });
