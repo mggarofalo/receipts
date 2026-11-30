@@ -79,6 +79,116 @@ public class NormalizationAiLifecycleMigrationTests(PostgresFixture fixture) : I
 			"CK_NormalizationAiRuns_State", "CK_NormalizationAssistanceAttempts_Lease", "CK_NormalizationAssistanceAttempts_State");
 	}
 
+	[Fact]
+	public async Task UpKeepsADiscardedProposalUnchanged()
+	{
+		await using MigrationDatabase database = await MigrationDatabase.CreateAsync(fixture, Previous);
+		await using ApplicationDbContext db = database.CreateDbContext();
+		IMigrator migrator = db.GetInfrastructure().GetRequiredService<IMigrator>();
+		await using NpgsqlConnection connection = await database.OpenConnectionAsync();
+		Guid run = await InsertRunAsync(connection, "applied", claim: null, lease: null);
+		Guid discarded = await InsertProposalAsync(connection, run, "discarded");
+
+		await migrator.MigrateAsync(Migration);
+
+		(await ReadProposalStateAsync(connection, discarded)).Should().Be("discarded");
+		(await ReadRunAsync(connection, run)).Should().Be(new RunRow("applied", null, null, null));
+	}
+
+	[Fact]
+	public async Task UpClearsAQueuedRunsStrayClaimAndMovesItsBackOffToNotBefore()
+	{
+		await using MigrationDatabase database = await MigrationDatabase.CreateAsync(fixture, Previous);
+		await using ApplicationDbContext db = database.CreateDbContext();
+		IMigrator migrator = db.GetInfrastructure().GetRequiredService<IMigrator>();
+		await using NpgsqlConnection connection = await database.OpenConnectionAsync();
+		Guid queued = await InsertRunAsync(connection, "queued", claim: Guid.NewGuid(), lease: BackOff);
+
+		await migrator.MigrateAsync(Migration);
+
+		(await ReadRunAsync(connection, queued)).Should().Be(new RunRow("queued", null, null, BackOff));
+	}
+
+	[Theory]
+	[InlineData("failed")]
+	[InlineData("ready")]
+	[InlineData("expired")]
+	public async Task UpClearsATerminalRunsLeftoverClaimAndLease(string state)
+	{
+		await using MigrationDatabase database = await MigrationDatabase.CreateAsync(fixture, Previous);
+		await using ApplicationDbContext db = database.CreateDbContext();
+		IMigrator migrator = db.GetInfrastructure().GetRequiredService<IMigrator>();
+		await using NpgsqlConnection connection = await database.OpenConnectionAsync();
+		Guid run = await InsertRunAsync(connection, state, claim: Guid.NewGuid(), lease: StaleLease);
+
+		await migrator.MigrateAsync(Migration);
+
+		(await ReadRunAsync(connection, run)).Should().Be(new RunRow(state, null, null, null));
+	}
+
+	[Fact]
+	public async Task UpFailsOnARunStateOutsideTheTableAndIsNotRecorded()
+	{
+		await using MigrationDatabase database = await MigrationDatabase.CreateAsync(fixture, Previous);
+		await using ApplicationDbContext db = database.CreateDbContext();
+		IMigrator migrator = db.GetInfrastructure().GetRequiredService<IMigrator>();
+		await using NpgsqlConnection connection = await database.OpenConnectionAsync();
+		Guid bogus = await InsertRunAsync(connection, "bogus", claim: Guid.NewGuid(), lease: StaleLease);
+
+		await ExpectStateViolationAsync(migrator, db, "CK_NormalizationAiRuns_State");
+
+		(await ReadLegacyLeaseAsync(connection, bogus)).Should().Be(StaleLease, "the failed Up rolls back its repair");
+		(await NotBeforeColumnCountAsync(connection)).Should().Be(0);
+	}
+
+	[Fact]
+	public async Task UpFailsOnAProposalStateOutsideTheTableAndIsNotRecorded()
+	{
+		await using MigrationDatabase database = await MigrationDatabase.CreateAsync(fixture, Previous);
+		await using ApplicationDbContext db = database.CreateDbContext();
+		IMigrator migrator = db.GetInfrastructure().GetRequiredService<IMigrator>();
+		await using NpgsqlConnection connection = await database.OpenConnectionAsync();
+		Guid run = await InsertRunAsync(connection, "ready", claim: null, lease: null);
+		Guid bogus = await InsertProposalAsync(connection, run, "bogus");
+
+		await ExpectStateViolationAsync(migrator, db, "CK_NormalizationAiProposals_State");
+
+		(await ReadProposalStateAsync(connection, bogus)).Should().Be("bogus");
+		(await NotBeforeColumnCountAsync(connection)).Should().Be(0);
+	}
+
+	private static async Task ExpectStateViolationAsync(IMigrator migrator, ApplicationDbContext db, string constraint)
+	{
+		Func<Task> up = () => migrator.MigrateAsync(Migration);
+
+		PostgresException violation = (await up.Should().ThrowAsync<PostgresException>()).Which;
+		violation.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+		violation.ConstraintName.Should().Be(constraint);
+		(await db.Database.GetAppliedMigrationsAsync()).Should().NotContain(Migration).And.Contain(Previous);
+	}
+
+	private static async Task<Guid> InsertProposalAsync(NpgsqlConnection connection, Guid run, string state)
+	{
+		Guid id = Guid.NewGuid();
+		await using NpgsqlCommand command = new("""
+			INSERT INTO matching."NormalizationAiProposals" ("Id", "RunId", "ReceiptId", "ReceiptItemId", "Description", "Action",
+				"CandidatesJson", "IncludeLegacyUnknown", "LabelOnly", "SourceRevision", "State")
+			VALUES (@id, @run, gen_random_uuid(), gen_random_uuid(), 'Milk', 'legacy', '[]', false, false, gen_random_uuid(), @state)
+			""", connection);
+		command.Parameters.AddWithValue("id", id);
+		command.Parameters.AddWithValue("run", run);
+		command.Parameters.AddWithValue("state", state);
+		await command.ExecuteNonQueryAsync();
+		return id;
+	}
+
+	private static async Task<string> ReadProposalStateAsync(NpgsqlConnection connection, Guid id)
+	{
+		await using NpgsqlCommand command = new("""SELECT "State" FROM matching."NormalizationAiProposals" WHERE "Id" = @id""", connection);
+		command.Parameters.AddWithValue("id", id);
+		return (string)(await command.ExecuteScalarAsync())!;
+	}
+
 	private static async Task<Guid> InsertRunAsync(NpgsqlConnection connection, string state, Guid? claim, DateTimeOffset? lease)
 	{
 		Guid id = Guid.NewGuid();
