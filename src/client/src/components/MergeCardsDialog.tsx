@@ -4,6 +4,15 @@ import { isAbortError } from "@/lib/auth";
 import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/lib/query-invalidation";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  conflictResolution,
+  initialMergeCardsDialogState,
+  isBusy,
+  isMerging,
+  isTargetLocked,
+  mergeCardsDialogReducer,
+  type MergeCardsDialogAction,
+} from "@/lib/merge-cards-dialog-state";
 import { toast } from "sonner";
 import { useMergeAccountMaintenance } from "@/hooks/useMergeAccountMaintenance";
 import { Button } from "@/components/ui/button";
@@ -31,7 +40,6 @@ import {
   useMergeCardsPreview,
   mergeCardsPreviewQueryOptions,
   isMergeCardsConflict,
-  type MergeCardsConflict,
   type YnabMappingConflict,
 } from "@/hooks/useCards";
 import { useAllAccounts, useAccountsCards, useCreateAccount } from "@/hooks/useAccounts";
@@ -57,8 +65,6 @@ interface MergeCardsDialogProps {
   onIncludeCards?: (cardIds: string[]) => void;
 }
 
-type TargetMode = "existing" | "new";
-
 export function MergeCardsDialog({
   open,
   onOpenChange,
@@ -68,28 +74,23 @@ export function MergeCardsDialog({
 }: MergeCardsDialogProps) {
   const queryClient = useQueryClient();
   const mountedRef = useRef(false);
-  const mergeInFlightRef = useRef(false);
-  const attemptInFlightRef = useRef(false);
   const ownershipRef = useRef({ generation: 0, key: "", open: false, failed: false });
-  const [preparing, setPreparing] = useState(false);
-  const [targetMode, setTargetMode] = useState<TargetMode>("existing");
-  const [targetAccountId, setTargetAccountId] = useState<string>("");
-  const [newAccountName, setNewAccountName] = useState<string>("");
-  const [conflict, setConflict] = useState<MergeCardsConflict | null>(null);
-  const [winnerAccountId, setWinnerAccountId] = useState<string | null>(null);
-  // Cards pulled in by "include the other N" that the /cards page cannot supply,
-  // because they sit on a page it is not showing. The caller is told about them
-  // too, but it can only reflect the ones it happens to hold — so the dialog owns
-  // the authoritative set it will submit (RECEIPTS-888).
-  const [includedCardIds, setIncludedCardIds] = useState<string[]>([]);
-  // Tracks an account the dialog created as the merge target. If the user closes
-  // the dialog before the merge lands, the account is deleted to avoid leaking
-  // empty accounts into the DB.
-  const pendingCreatedAccountIdRef = useRef<string | null>(null);
-  // The name that account was actually created with. Without this an edit made
-  // after a failed merge cannot be told apart from a plain retry, and the merge
-  // silently lands on an account still carrying the original name.
-  const pendingCreatedAccountNameRef = useRef<string | null>(null);
+
+  // The dialog's lifecycle lives in one reducer (see merge-cards-dialog-state.ts).
+  // `latest` mirrors it synchronously because handleSubmit and the cleanup paths
+  // read it after awaits and during unmount, when a render's snapshot is stale.
+  // That is why this is useState plus a ref rather than useReducer: every
+  // transition goes through the reducer either way, and is visible to both.
+  const [state, setState] = useState(initialMergeCardsDialogState);
+  const latest = useRef(state);
+  const dispatch = useCallback((action: MergeCardsDialogAction) => {
+    latest.current = mergeCardsDialogReducer(latest.current, action);
+    setState(latest.current);
+  }, []);
+  const { targetMode, targetAccountId, newAccountName, includedCardIds } = state;
+  const resolution = conflictResolution(state);
+  const conflict = resolution?.conflict ?? null;
+  const winnerAccountId = resolution?.winnerAccountId ?? null;
 
   const accountsQuery = useAllAccounts(true);
   const { data: accountsData } = accountsQuery;
@@ -118,24 +119,40 @@ export function MergeCardsDialog({
     }
   }, [accountMaintenance]);
 
+  /**
+   * The one owner of a created account's end. Every path that stops the dialog being
+   * responsible for it comes through here, and nothing else deletes it.
+   *
+   * `mergedInto` is the account a merge just landed on. A created account that is
+   * that target now holds the cards and is kept. Any other is deleted: the user
+   * created one and then merged into an existing account, or gave up.
+   */
+  const releaseCreatedAccount = useCallback((mergedInto?: string) => {
+    const created = latest.current.createdAccount;
+    if (!created) return;
+    dispatch({ type: "createdAccountReleased" });
+    if (created.id !== mergedInto) void discardCreatedAccount(created.id);
+  }, [dispatch, discardCreatedAccount]);
+
+  /**
+   * Releases the created account once the dialog is abandoned (closed or unmounted),
+   * unless a merge is in flight. That merge may land on the account, so it settles
+   * first, and handleSubmit calls this again when it does.
+   */
+  const releaseIfAbandoned = useCallback(() => {
+    if (isMerging(latest.current)) return;
+    if (mountedRef.current && ownershipRef.current.open) return;
+    releaseCreatedAccount();
+  }, [releaseCreatedAccount]);
+
   function handleOpenChange(next: boolean) {
     if (!next) {
       // Once the merge is dispatched its target must not be deleted by close cleanup.
-      if (mergeInFlightRef.current) return;
+      if (isMerging(latest.current)) return;
       ownershipRef.current.generation += 1;
       ownershipRef.current.open = false;
-      const leaked = pendingCreatedAccountIdRef.current;
-      if (leaked) {
-        pendingCreatedAccountIdRef.current = null;
-        pendingCreatedAccountNameRef.current = null;
-        void discardCreatedAccount(leaked);
-      }
-      setTargetMode("existing");
-      setTargetAccountId("");
-      setNewAccountName("");
-      setConflict(null);
-      setWinnerAccountId(null);
-      setIncludedCardIds([]);
+      releaseIfAbandoned();
+      dispatch({ type: "dialogReset" });
     }
     onOpenChange(next);
   }
@@ -146,14 +163,9 @@ export function MergeCardsDialog({
     return () => {
       mountedRef.current = false;
       owner.generation += 1;
-      const pendingId = pendingCreatedAccountIdRef.current;
-      if (pendingId && !mergeInFlightRef.current) {
-        pendingCreatedAccountIdRef.current = null;
-        pendingCreatedAccountNameRef.current = null;
-        void discardCreatedAccount(pendingId);
-      }
+      releaseIfAbandoned();
     };
-  }, [discardCreatedAccount]);
+  }, [releaseIfAbandoned]);
 
   const accounts = accountsData ?? [];
   // Keyed on accountsData, not the `?? []` above: that fallback builds a fresh array
@@ -287,17 +299,12 @@ export function MergeCardsDialog({
     owner.key = inputKey;
     owner.open = open;
     owner.failed = accountsQuery.isError || sourceCardsQuery.isError || previewQuery.isError;
-    if (!open && !mergeInFlightRef.current) {
-      const pendingId = pendingCreatedAccountIdRef.current;
-      pendingCreatedAccountIdRef.current = null;
-      pendingCreatedAccountNameRef.current = null;
-      if (pendingId) void discardCreatedAccount(pendingId);
-    }
-  }, [inputKey, open, accountsQuery.isError, sourceCardsQuery.isError, previewQuery.isError, discardCreatedAccount]);
+    if (!open) releaseIfAbandoned();
+  }, [inputKey, open, accountsQuery.isError, sourceCardsQuery.isError, previewQuery.isError, releaseIfAbandoned]);
 
   function includeMissingCards() {
     if (!sourcesReady) return;
-    setIncludedCardIds((prev) => [...new Set([...prev, ...missingCardIds])]);
+    dispatch({ type: "cardsIncluded", cardIds: missingCardIds });
     // Tell the page too, so any of these it *is* showing tick their checkbox and the
     // "Merge (n)" count stays truthful. It cannot hold the ones it is not showing,
     // which is why the dialog keeps its own copy above.
@@ -311,8 +318,7 @@ export function MergeCardsDialog({
     effectiveCards.length < 1 ||
     (targetMode === "existing" && !targetAccountId) ||
     (targetMode === "new" && newAccountName.trim().length === 0) ||
-    mergeCards.isPending ||
-    createAccount.isPending || preparing ||
+    isBusy(state) ||
     wouldChangeNothing ||
     // Submitting would earn a 400 the user cannot act on. Hold it until the
     // selection is whole, or until they include the rest with one click.
@@ -346,62 +352,52 @@ export function MergeCardsDialog({
    * cannot leak a second empty account.
    */
   async function resolveNewAccountTarget(name: string): Promise<string | null> {
-    const pendingId = pendingCreatedAccountIdRef.current;
+    const existing = latest.current.createdAccount;
 
-    if (!pendingId) {
+    if (!existing) {
       const created = await createAccount.mutateAsync({ name, isActive: true });
       if (!created?.id) return null;
-      pendingCreatedAccountIdRef.current = created.id;
-      pendingCreatedAccountNameRef.current = name;
+      dispatch({ type: "accountCreated", account: { id: created.id, name } });
       return created.id;
     }
 
-    if (pendingCreatedAccountNameRef.current !== name) {
+    if (existing.name !== name) {
       try {
-        await accountMaintenance.renameAccount(pendingId, name);
+        await accountMaintenance.renameAccount(existing.id, name);
       } catch (error) {
         if (!isAbortError(error)) handleGlobalError(error);
         throw error;
       }
-      pendingCreatedAccountNameRef.current = name;
+      dispatch({ type: "accountRenamed", name });
     }
 
-    return pendingId;
+    return existing.id;
   }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (isSubmitDisabled || attemptInFlightRef.current) return;
+    if (isSubmitDisabled || isBusy(latest.current)) return;
     const generation = ownershipRef.current.generation;
     const stillOwned = () => mountedRef.current && ownershipRef.current.open &&
       ownershipRef.current.generation === generation;
-    attemptInFlightRef.current = true;
-    setPreparing(true);
+    dispatch({ type: "submitStarted", createsTarget: targetMode === "new" });
     try {
       let resolvedTargetId = targetAccountId;
 
       // The conflict-resolution retry deliberately does NOT come through here:
-      // the conflict handler below switches targetMode to "existing" and pins
-      // targetAccountId to the created account, so resolvedTargetId already
-      // carries it. Keying reuse off the ref instead is what made an ordinary
-      // failed retry indistinguishable from conflict resolution.
+      // the mergeConflicted transition pins the target to the existing account the
+      // merge was sent to, so resolvedTargetId already carries it. Keying reuse off
+      // the created account instead is what made an ordinary failed retry
+      // indistinguishable from conflict resolution.
       if (targetMode === "new") {
         try {
           const created = await resolveNewAccountTarget(newAccountName.trim());
           if (!created) return;
           resolvedTargetId = created;
-          if (!stillOwned()) {
-            // A closed/unmounted dialog cannot retain a late-created empty target.
-            // An open dialog with changed inputs keeps it for deliberate retry/cleanup.
-            if (!mountedRef.current || !ownershipRef.current.open) {
-              if (pendingCreatedAccountIdRef.current === created) {
-                pendingCreatedAccountIdRef.current = null;
-                pendingCreatedAccountNameRef.current = null;
-                void discardCreatedAccount(created);
-              }
-            }
-            return;
-          }
+          // A closed/unmounted dialog cannot retain a late-created empty target; the
+          // release in the outer finally deletes it. An open dialog with changed
+          // inputs keeps it for a deliberate retry or a later close.
+          if (!stillOwned()) return;
           if (ownershipRef.current.failed) return;
           // Account preparation invalidates these reads. Settle them before dependent
           // work, keeping their existing requests instead of cancelling/restarting them.
@@ -427,51 +423,33 @@ export function MergeCardsDialog({
         }
       }
 
+      dispatch({ type: "mergeDispatched" });
       try {
-        mergeInFlightRef.current = true;
         await mergeCards.mutateAsync({
           targetAccountId: resolvedTargetId,
           sourceCardIds: effectiveCards.map((c) => c.id),
           ynabMappingWinnerAccountId: winnerAccountId,
         });
-        // The created account is only legitimately owned if the merge actually
-        // landed on it. If the user created one and then switched to an existing
-        // target, clearing the ref unconditionally would leak it.
-        const createdId = pendingCreatedAccountIdRef.current;
-        pendingCreatedAccountIdRef.current = null;
-        pendingCreatedAccountNameRef.current = null;
-        if (createdId && createdId !== resolvedTargetId) {
-          void discardCreatedAccount(createdId);
-        }
-        mergeInFlightRef.current = false;
-        if (!mountedRef.current) return;
-        handleOpenChange(false);
-        onMergeComplete?.();
       } catch (err) {
         if (!mountedRef.current || !stillOwned()) return;
         if (isMergeCardsConflict(err)) {
-          setConflict(err);
-          if (targetMode === "new") {
-            setTargetAccountId(resolvedTargetId);
-            setTargetMode("existing");
-          }
-          return;
+          dispatch({ type: "mergeConflicted", conflict: err, targetAccountId: resolvedTargetId });
         }
         // non-conflict errors are surfaced via toast in the hook
-      } finally {
-        mergeInFlightRef.current = false;
-        // Navigation can unmount the dialog while a dispatched merge is pending.
-        // A failed merge still leaves its prepared target owned by this dialog.
-        if (!mountedRef.current || !ownershipRef.current.open) {
-          const pendingId = pendingCreatedAccountIdRef.current;
-          pendingCreatedAccountIdRef.current = null;
-          pendingCreatedAccountNameRef.current = null;
-          if (pendingId) void discardCreatedAccount(pendingId);
-        }
+        return;
       }
+      dispatch({ type: "mergeSucceeded" });
+      // Kept if the merge landed on it; deleted if the user created one and then
+      // merged into an existing account instead.
+      releaseCreatedAccount(resolvedTargetId);
+      if (!mountedRef.current) return;
+      handleOpenChange(false);
+      onMergeComplete?.();
     } finally {
-      attemptInFlightRef.current = false;
-      if (mountedRef.current) setPreparing(false);
+      dispatch({ type: "attemptEnded" });
+      // Navigation can close or unmount the dialog while an attempt is pending. A
+      // late-created or failed-merge target is still this dialog's, so it goes now.
+      releaseIfAbandoned();
     }
   }
 
@@ -562,7 +540,7 @@ export function MergeCardsDialog({
             retry={() => { if (previewInput) void previewQuery.refetch(); }}
             isRetrying={previewLoading}
           />}
-          <fieldset className="space-y-2" disabled={conflict !== null}>
+          <fieldset className="space-y-2" disabled={isTargetLocked(state)}>
             <legend className="text-sm font-medium">Target account</legend>
             <div className="flex items-center gap-4 text-sm">
               <label className="flex items-center gap-2">
@@ -571,7 +549,7 @@ export function MergeCardsDialog({
                   name="target-mode"
                   value="existing"
                   checked={targetMode === "existing"}
-                  onChange={() => setTargetMode("existing")}
+                  onChange={() => dispatch({ type: "targetModeChanged", mode: "existing" })}
                 />
                 <span>Existing account</span>
               </label>
@@ -581,7 +559,7 @@ export function MergeCardsDialog({
                   name="target-mode"
                   value="new"
                   checked={targetMode === "new"}
-                  onChange={() => setTargetMode("new")}
+                  onChange={() => dispatch({ type: "targetModeChanged", mode: "new" })}
                 />
                 <span>New account</span>
               </label>
@@ -590,7 +568,7 @@ export function MergeCardsDialog({
             {targetMode === "existing" ? (
               <div className="space-y-1">
                 <Label htmlFor="target-account">Select account</Label>
-                <Select value={targetAccountId} onValueChange={(id) => { if (accountsReady && accounts.some((account) => account.id === id)) setTargetAccountId(id); }} disabled={!accountsReady}>
+                <Select value={targetAccountId} onValueChange={(id) => { if (accountsReady && accounts.some((account) => account.id === id)) dispatch({ type: "targetAccountChanged", accountId: id }); }} disabled={!accountsReady}>
                   <SelectTrigger id="target-account" aria-label="Target account">
                     <SelectValue placeholder="Choose an account" />
                   </SelectTrigger>
@@ -617,7 +595,7 @@ export function MergeCardsDialog({
                 <Input
                   id="new-account-name"
                   value={newAccountName}
-                  onChange={(e) => setNewAccountName(e.target.value)}
+                  onChange={(e) => dispatch({ type: "newAccountNameChanged", name: e.target.value })}
                   placeholder="e.g. Apple Card"
                 />
               </div>
@@ -693,7 +671,7 @@ export function MergeCardsDialog({
                         name="mapping-winner"
                         value={c.accountId}
                         checked={winnerAccountId === c.accountId}
-                        onChange={() => setWinnerAccountId(c.accountId)}
+                        onChange={() => dispatch({ type: "winnerChosen", accountId: c.accountId })}
                         className="mt-1"
                       />
                       <span>
@@ -713,12 +691,12 @@ export function MergeCardsDialog({
               type="button"
               variant="outline"
               onClick={() => handleOpenChange(false)}
-              disabled={mergeCards.isPending}
+              disabled={isMerging(state)}
             >
               Cancel
             </Button>
             <Button type="submit" disabled={isSubmitDisabled}>
-              {mergeCards.isPending
+              {isMerging(state)
                 ? "Merging..."
                 : conflict
                   ? "Resubmit with resolution"

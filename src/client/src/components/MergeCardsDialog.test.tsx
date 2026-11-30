@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, beforeAll, type Mock } from "vite
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
 import { MergeCardsDialog } from "./MergeCardsDialog";
 
 // jsdom polyfills required by Radix UI Select/Dialog
@@ -704,6 +705,154 @@ describe("MergeCardsDialog", () => {
       expect(firstUrl).toBe("/api/accounts");
       // Nothing to clean up: the merge landed on the account that was created for it.
       expect(client.DELETE).not.toHaveBeenCalled();
+    });
+  });
+
+  // Every path that stops the dialog being responsible for an account it created goes
+  // through one release. These pin the timing cases: the dialog going away while the
+  // create or the merge request is still in flight.
+  describe("created-account cleanup when the dialog goes away mid-attempt", () => {
+    const createdResponse = {
+      data: { id: "new-acc-1", name: "Fresh Account", isActive: true },
+      error: undefined,
+      response: { status: 200, ok: true },
+    };
+    const mergeOk = {
+      data: { accountsRemoved: 1, cardsMoved: 2, transactionsRepointed: 3 },
+      error: undefined,
+      response: { status: 200, ok: true },
+    };
+    const mergeRejected = {
+      error: "Source account would be partially merged.",
+      response: { status: 400, ok: false },
+    };
+
+    function deferred<T>() {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((r) => { resolve = r; });
+      return { promise, resolve };
+    }
+
+    function createdAccountDeletes() {
+      return (client.DELETE as Mock).mock.calls.filter(
+        ([url, opts]) => url === "/api/accounts/{id}" && opts?.params?.path?.id === "new-acc-1",
+      );
+    }
+
+    function callsTo(url: string) {
+      return businessPost.mock.calls.filter(([u]) => u === url);
+    }
+
+    async function submitNewAccount() {
+      const user = userEvent.setup();
+      const rendered = renderDialog();
+      await user.click(screen.getByLabelText("New account"));
+      await user.type(screen.getByLabelText(/new account name/i), "Fresh Account");
+      await user.click(screen.getByRole("button", { name: /^merge$/i }));
+      return { user, ...rendered };
+    }
+
+    /** Creates the account, then holds the merge request open. */
+    async function holdMergeIntoCreatedAccount() {
+      const merge = deferred<unknown>();
+      businessPost.mockImplementation((url: string) =>
+        url === "/api/accounts" ? Promise.resolve(createdResponse) : merge.promise);
+      const rendered = await submitNewAccount();
+      await vi.waitFor(() => expect(callsTo("/api/cards/merge")).toHaveLength(1));
+      return { merge, ...rendered };
+    }
+
+    /** Holds the account-creation request open. */
+    async function holdAccountCreation() {
+      const create = deferred<unknown>();
+      businessPost.mockImplementation((url: string) =>
+        url === "/api/accounts" ? create.promise : Promise.resolve(mergeOk));
+      const rendered = await submitNewAccount();
+      await vi.waitFor(() => expect(callsTo("/api/accounts")).toHaveLength(1));
+      return { create, ...rendered };
+    }
+
+    it("deletes the created account when the dialog unmounts mid-merge and the merge then fails", async () => {
+      const { merge, unmount } = await holdMergeIntoCreatedAccount();
+
+      unmount();
+      // The merge may still land on the account, so it must survive until it settles.
+      expect(createdAccountDeletes()).toHaveLength(0);
+
+      merge.resolve(mergeRejected);
+
+      await vi.waitFor(() => expect(createdAccountDeletes()).toHaveLength(1));
+    });
+
+    it("keeps the created account when the dialog unmounts mid-merge and the merge then succeeds", async () => {
+      const { merge, unmount } = await holdMergeIntoCreatedAccount();
+
+      unmount();
+      merge.resolve(mergeOk);
+
+      // The merge landed on the account, so it now holds the cards. Give the attempt's
+      // tail (success release, finally-block release) time to run before asserting.
+      await vi.waitFor(() => expect(toast.success).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 0));
+      expect(createdAccountDeletes()).toHaveLength(0);
+    });
+
+    it("keeps the created account after a successful merge into it, through the close that follows", async () => {
+      const { merge, onOpenChange } = await holdMergeIntoCreatedAccount();
+
+      merge.resolve(mergeOk);
+
+      await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(createdAccountDeletes()).toHaveLength(0);
+    });
+
+    it("deletes a late-created account exactly once when the dialog unmounts during creation", async () => {
+      const { create, unmount } = await holdAccountCreation();
+
+      unmount();
+      create.resolve(createdResponse);
+
+      await vi.waitFor(() => expect(createdAccountDeletes()).toHaveLength(1));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(createdAccountDeletes()).toHaveLength(1);
+      // The dialog is gone, so nothing may be merged into the account.
+      expect(callsTo("/api/cards/merge")).toHaveLength(0);
+    });
+
+    it("deletes a late-created account exactly once when the dialog is cancelled during creation", async () => {
+      const create = deferred<unknown>();
+      businessPost.mockImplementation((url: string) =>
+        url === "/api/accounts" ? create.promise : Promise.resolve(mergeOk));
+      // A real caller closes the dialog in response to onOpenChange(false). The shared
+      // helper's mock does not, and a dialog whose `open` stays true still owns its target.
+      const selectedCards = [
+        { id: "c1", name: "Primary Visa", cardCode: "1234", accountId: "a-source" },
+        { id: "c2", name: "Reissued Visa", cardCode: "5678", accountId: "a-source" },
+      ];
+      function ControlledDialog() {
+        const [open, setOpen] = useState(true);
+        return <MergeCardsDialog open={open} onOpenChange={setOpen} selectedCards={selectedCards} />;
+      }
+      const user = userEvent.setup();
+      render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
+          <ControlledDialog />
+        </QueryClientProvider>,
+      );
+      await user.click(screen.getByLabelText("New account"));
+      await user.type(screen.getByLabelText(/new account name/i), "Fresh Account");
+      await user.click(screen.getByRole("button", { name: /^merge$/i }));
+      await vi.waitFor(() => expect(callsTo("/api/accounts")).toHaveLength(1));
+
+      await user.click(screen.getByRole("button", { name: /cancel/i }));
+      await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      create.resolve(createdResponse);
+
+      await vi.waitFor(() => expect(createdAccountDeletes()).toHaveLength(1));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(createdAccountDeletes()).toHaveLength(1);
+      expect(callsTo("/api/cards/merge")).toHaveLength(0);
     });
   });
 });
