@@ -15,6 +15,15 @@ public static class NormalizationAiDecisionPolicy
 {
 	public static readonly string[] ReservingStates = ["queued", "running", "ready", "unknown"];
 
+	/// <summary>
+	/// Run states the retention sweep may finalize. A running run is claimed by a worker that will publish its
+	/// result, so the sweep never rewrites it; applied and expired runs are already final. Every other state holds
+	/// no claim between store-lock sections, so its unaccepted payload must be purged on schedule. That includes
+	/// queued: a queued run past the cutoff has waited out its retention, and dispatching it would spend usage on
+	/// a result the next sweep deletes.
+	/// </summary>
+	public static readonly string[] RetentionSweepStates = ["queued", "ready", "unknown", "failed", "cancelled"];
+
 	public static void RequireAdmission(int pendingRuns, int configuredLimit)
 	{
 		if (pendingRuns >= Math.Clamp(configuredLimit, 1, 100))

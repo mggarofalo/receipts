@@ -1,9 +1,11 @@
 using System.Security.Claims;
+using API.Authentication;
 using API.Controllers;
 using API.Generated.Dtos;
 using API.Http;
 using Application.Interfaces.Services;
 using Application.Models;
+using Common;
 using FluentAssertions;
 using Infrastructure.Entities;
 using Microsoft.AspNetCore.Http;
@@ -24,6 +26,7 @@ public class UsersControllerTests
 	private readonly Mock<IApiKeyService> _apiKeyServiceMock;
 	private readonly Mock<ILogger<UsersController>> _loggerMock;
 	private readonly Mock<IRoleManagementService> _roleManagementServiceMock = new();
+	private readonly Mock<ILiveConnectionRevoker> _liveConnectionsMock = new();
 	private readonly UsersController _controller;
 
 	public UsersControllerTests()
@@ -52,6 +55,7 @@ public class UsersControllerTests
 			_apiKeyServiceMock.Object,
 			_loggerMock.Object,
 			_roleManagementServiceMock.Object,
+			_liveConnectionsMock.Object,
 			TimeProvider.System);
 
 		_controller.ControllerContext = new ControllerContext
@@ -229,7 +233,7 @@ public class UsersControllerTests
 	[InlineData(RoleChangeStatus.NotFound, 404)]
 	[InlineData(RoleChangeStatus.Invalid, 400)]
 	[InlineData(RoleChangeStatus.Conflict, 409)]
-	public async Task UpdateUser_MapsResult_AndRevokesKeysOnlyAfterSuccessfulDisable(RoleChangeStatus status, int expectedStatus)
+	public async Task UpdateUser_MapsResult_AndLeavesKeyRevocationToRoleManagement(RoleChangeStatus status, int expectedStatus)
 	{
 		_roleManagementServiceMock.Setup(s => s.ChangeAsync(It.IsAny<string>(), It.IsAny<string>(), RoleChangeMode.Replace,
 			It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<UserProfileUpdate>(), It.IsAny<CancellationToken>()))
@@ -247,73 +251,136 @@ public class UsersControllerTests
 		{
 			((IValueHttpResult<ProblemDetails>)result.Result).Value!.Detail.Should().Contain("Role update rejected");
 		}
-		_apiKeyServiceMock.Verify(s => s.RevokeAllForUserAsync("user-123", It.IsAny<CancellationToken>()),
-			status == RoleChangeStatus.Success ? Times.Once() : Times.Never());
+		// The disable transaction revokes keys itself; a second revocation here would run outside it.
+		_apiKeyServiceMock.Verify(s => s.RevokeAllForUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Theory]
+	[InlineData("disabled", true, 1, 0)]
+	[InlineData("already-disabled", true, 0, 0)]
+	[InlineData("enabled", false, 0, 1)]
+	[InlineData("already-enabled", false, 0, 0)]
+	[InlineData("invalid", true, 0, 0)]
+	[InlineData("invalid", false, 0, 0)]
+	public async Task UpdateUser_LogsAccountDisabledOrEnabled_ExactlyForTheEdgeTheChangeCrossed(string outcome, bool isDisabled, int expectedDisabledLogs, int expectedEnabledLogs)
+	{
+		_roleManagementServiceMock.Setup(s => s.ChangeAsync("user-123", "admin-1", RoleChangeMode.Replace,
+			It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<UserProfileUpdate>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(Outcome(outcome));
+
+		await _controller.UpdateUser("user-123", new UpdateUserRequest
+		{
+			Email = "target@example.com",
+			Role = "User",
+			IsDisabled = isDisabled,
+		});
+
+		_authAuditServiceMock.Verify(s => s.LogAsync(
+			It.Is<Application.Interfaces.Services.AuthAuditEntryDto>(e => e.EventType == nameof(AuthEventType.AccountDisabled) && e.UserId == "user-123" && e.Username == "target@example.com"),
+			It.IsAny<CancellationToken>()), Times.Exactly(expectedDisabledLogs));
+		_authAuditServiceMock.Verify(s => s.LogAsync(
+			It.Is<Application.Interfaces.Services.AuthAuditEntryDto>(e => e.EventType == nameof(AuthEventType.AccountEnabled) && e.UserId == "user-123" && e.Username == "target@example.com"),
+			It.IsAny<CancellationToken>()), Times.Exactly(expectedEnabledLogs));
+		_authAuditServiceMock.Verify(s => s.LogAsync(
+			It.IsAny<Application.Interfaces.Services.AuthAuditEntryDto>(), It.IsAny<CancellationToken>()), Times.Exactly(expectedDisabledLogs + expectedEnabledLogs));
 	}
 
 	// ── DeactivateUser ──────────────────────────────────────
 
+	// Disable side effects and policy are exercised with PostgreSQL in RoleManagementTests.
 	[Fact]
-	public async Task DeactivateUser_ReturnsNoContent_WhenSuccessful()
+	public async Task DeactivateUser_ForwardsActorAndCancellation_ToDeactivate()
 	{
 		SetupUserClaims("admin-1");
-		ApplicationUser user = CreateTestUser("user-123");
-		_userManagerMock.Setup(m => m.FindByIdAsync("user-123")).ReturnsAsync(user);
-		_userManagerMock.Setup(m => m.UpdateAsync(user)).ReturnsAsync(IdentityResult.Success);
+		using CancellationTokenSource cancellation = new();
+		_controller.HttpContext.RequestAborted = cancellation.Token;
+		_roleManagementServiceMock.Setup(s => s.DeactivateAsync("user-123", "admin-1", cancellation.Token))
+			.ReturnsAsync(RoleChangeResult.Success);
 
-		Results<NoContent, BadRequestProblem, NotFound> result = await _controller.DeactivateUser("user-123");
+		var result = await _controller.DeactivateUser("user-123");
 
 		Assert.IsType<NoContent>(result.Result);
+		_roleManagementServiceMock.VerifyAll();
+		_userManagerMock.Verify(m => m.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never);
+		_userManagerMock.Verify(m => m.UpdateSecurityStampAsync(It.IsAny<ApplicationUser>()), Times.Never);
+		_apiKeyServiceMock.Verify(s => s.RevokeAllForUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 
-	[Fact]
-	public async Task DeactivateUser_RevokesAllApiKeys_WhenSuccessful()
+	[Theory]
+	[InlineData(RoleChangeStatus.Success, 204)]
+	[InlineData(RoleChangeStatus.NotFound, 404)]
+	[InlineData(RoleChangeStatus.Invalid, 400)]
+	[InlineData(RoleChangeStatus.Conflict, 409)]
+	public async Task DeactivateUser_MapsResult(RoleChangeStatus status, int expectedStatus)
 	{
-		SetupUserClaims("admin-1");
-		ApplicationUser user = CreateTestUser("user-123");
+		_roleManagementServiceMock.Setup(s => s.DeactivateAsync("user-123", "admin-1", It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new RoleChangeResult(status, ["Deactivation rejected"]));
+
+		var result = await _controller.DeactivateUser("user-123");
+
+		((IStatusCodeHttpResult)result.Result).StatusCode.Should().Be(expectedStatus);
+		if (status is RoleChangeStatus.Invalid or RoleChangeStatus.Conflict)
+		{
+			((IValueHttpResult<ProblemDetails>)result.Result).Value!.Detail.Should().Contain("Deactivation rejected");
+		}
+	}
+
+	[Theory]
+	[InlineData("disabled", 1)]
+	[InlineData("already-disabled", 0)]
+	[InlineData("invalid", 0)]
+	public async Task DeactivateUser_LogsAccountDisabled_ExactlyWhenTheAccountWasDisabled(string outcome, int expectedLogs)
+	{
+		ApplicationUser user = CreateTestUser("user-123", "target@example.com");
 		_userManagerMock.Setup(m => m.FindByIdAsync("user-123")).ReturnsAsync(user);
-		_userManagerMock.Setup(m => m.UpdateAsync(user)).ReturnsAsync(IdentityResult.Success);
+		_roleManagementServiceMock.Setup(s => s.DeactivateAsync("user-123", "admin-1", It.IsAny<CancellationToken>()))
+			.ReturnsAsync(Outcome(outcome));
 
 		await _controller.DeactivateUser("user-123");
 
-		_apiKeyServiceMock.Verify(s => s.RevokeAllForUserAsync("user-123", It.IsAny<CancellationToken>()), Times.Once);
+		_authAuditServiceMock.Verify(s => s.LogAsync(
+			It.Is<Application.Interfaces.Services.AuthAuditEntryDto>(e => e.EventType == nameof(AuthEventType.AccountDisabled) && e.UserId == "user-123" && e.Username == "target@example.com"),
+			It.IsAny<CancellationToken>()), Times.Exactly(expectedLogs));
+		_authAuditServiceMock.Verify(s => s.LogAsync(
+			It.IsAny<Application.Interfaces.Services.AuthAuditEntryDto>(), It.IsAny<CancellationToken>()), Times.Exactly(expectedLogs));
 	}
 
-	[Fact]
-	public async Task DeactivateUser_RotatesSecurityStamp_WhenSuccessful()
+	/// <summary>The service results a disable or enable request can produce, by what happened to the account.</summary>
+	private static RoleChangeResult Outcome(string outcome) => outcome switch
 	{
-		SetupUserClaims("admin-1");
-		ApplicationUser user = CreateTestUser("user-123");
-		_userManagerMock.Setup(m => m.FindByIdAsync("user-123")).ReturnsAsync(user);
-		_userManagerMock.Setup(m => m.UpdateAsync(user)).ReturnsAsync(IdentityResult.Success);
-		_userManagerMock.Setup(m => m.UpdateSecurityStampAsync(user)).ReturnsAsync(IdentityResult.Success);
-
-		await _controller.DeactivateUser("user-123");
-
-		// Clearing the refresh token only stops renewal; rotating the stamp kills the live access token too.
-		_userManagerMock.Verify(m => m.UpdateSecurityStampAsync(user), Times.Once);
-	}
+		"disabled" => RoleChangeResult.SuccessDisabledAccount,
+		"enabled" => RoleChangeResult.SuccessEnabledAccount,
+		"invalid" => RoleChangeResult.Invalid("Cannot disable the last enabled Admin."),
+		_ => RoleChangeResult.Success,
+	};
 
 	[Fact]
-	public async Task DeactivateUser_ReturnsBadRequest_WhenSelfDeactivate()
+	public async Task DeactivateUser_ReturnsBadRequest_WithoutCallingService_WhenActorMissing()
 	{
-		SetupUserClaims("user-123");
+		_controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity());
 
-		Results<NoContent, BadRequestProblem, NotFound> result = await _controller.DeactivateUser("user-123");
+		var result = await _controller.DeactivateUser("user-123");
 
 		BadRequestProblem badRequest = Assert.IsType<BadRequestProblem>(result.Result);
-		badRequest.Value!.Detail.Should().Contain("Cannot deactivate your own account");
+		badRequest.Value!.Detail.Should().Be(RoleChangeActor.InvalidCredentials);
+		_roleManagementServiceMock.Verify(s => s.DeactivateAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 
 	[Fact]
-	public async Task DeactivateUser_ReturnsNotFound_WhenUserDoesNotExist()
+	public async Task DeactivateUser_ReturnsBadRequest_WithoutCallingService_WhenActorAmbiguous()
 	{
-		SetupUserClaims("admin-1");
-		_userManagerMock.Setup(m => m.FindByIdAsync("missing")).ReturnsAsync((ApplicationUser?)null);
+		// A JWT and an API key for different subjects: neither may be used as the actor.
+		_controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(
+		[
+			new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "admin-1"), new Claim(ClaimTypes.Role, "Admin")], "Jwt"),
+			new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "user-123")], "ApiKey"),
+		]);
 
-		Results<NoContent, BadRequestProblem, NotFound> result = await _controller.DeactivateUser("missing");
+		var result = await _controller.DeactivateUser("user-123");
 
-		Assert.IsType<NotFound>(result.Result);
+		BadRequestProblem badRequest = Assert.IsType<BadRequestProblem>(result.Result);
+		badRequest.Value!.Detail.Should().Be(RoleChangeActor.InvalidCredentials);
+		_roleManagementServiceMock.Verify(s => s.DeactivateAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 
 	// ── AdminResetPassword ──────────────────────────────────
@@ -362,6 +429,53 @@ public class UsersControllerTests
 
 		// Access tokens minted under the old password must die immediately (RECEIPTS-800).
 		_userManagerMock.Verify(m => m.UpdateSecurityStampAsync(user), Times.Once);
+	}
+
+	[Fact]
+	public async Task AdminResetPassword_ClosesOnlyThatUsersLiveConnections_AfterRotatingTheStamp()
+	{
+		ApplicationUser user = CreateTestUser();
+		bool stampRotated = false;
+		bool stampRotatedBeforeRevoke = false;
+		_userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+		_userManagerMock.Setup(m => m.RemovePasswordAsync(user)).ReturnsAsync(IdentityResult.Success);
+		_userManagerMock.Setup(m => m.AddPasswordAsync(user, "NewPassword1!")).ReturnsAsync(IdentityResult.Success);
+		_userManagerMock.Setup(m => m.UpdateAsync(user)).ReturnsAsync(IdentityResult.Success);
+		_userManagerMock.Setup(m => m.UpdateSecurityStampAsync(user))
+			.Callback(() => stampRotated = true)
+			.ReturnsAsync(IdentityResult.Success);
+		_liveConnectionsMock.Setup(r => r.RevokeUser(user.Id)).Callback(() => stampRotatedBeforeRevoke = stampRotated);
+
+		await _controller.AdminResetPassword(user.Id, new AdminResetPasswordRequest { NewPassword = "NewPassword1!" });
+
+		// A socket that reconnected between the revoke and the rotation would carry the old stamp (RECEIPTS-1181).
+		_liveConnectionsMock.Verify(r => r.RevokeUser(user.Id), Times.Once);
+		_liveConnectionsMock.VerifyNoOtherCalls();
+		stampRotatedBeforeRevoke.Should().BeTrue();
+	}
+
+	[Fact]
+	public async Task AdminResetPassword_UserNotFound_LeavesLiveConnectionsOpen()
+	{
+		_userManagerMock.Setup(m => m.FindByIdAsync("missing")).ReturnsAsync((ApplicationUser?)null);
+
+		await _controller.AdminResetPassword("missing", new AdminResetPasswordRequest { NewPassword = "NewPassword1!" });
+
+		_liveConnectionsMock.Verify(r => r.RevokeUser(It.IsAny<string>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task AdminResetPassword_PasswordRejected_LeavesLiveConnectionsOpen()
+	{
+		ApplicationUser user = CreateTestUser();
+		_userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+		_userManagerMock.Setup(m => m.RemovePasswordAsync(user)).ReturnsAsync(IdentityResult.Success);
+		_userManagerMock.Setup(m => m.AddPasswordAsync(user, "weak"))
+			.ReturnsAsync(IdentityResult.Failed(new IdentityError { Description = "Password too weak" }));
+
+		await _controller.AdminResetPassword(user.Id, new AdminResetPasswordRequest { NewPassword = "weak" });
+
+		_liveConnectionsMock.Verify(r => r.RevokeUser(It.IsAny<string>()), Times.Never);
 	}
 
 	[Fact]

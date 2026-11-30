@@ -253,6 +253,26 @@ public class InfrastructureServiceTests
 	}
 
 	[Fact]
+	public void RegisterInfrastructureServices_WithoutTheApiHost_ResolvesRoleManagementService()
+	{
+		// Arrange — the CLI tools (DbSeeder, DbExporter) register infrastructure without the API, so
+		// nothing registers the hub's ILiveConnectionRevoker. A Development host validates every
+		// registration on build, so an unresolvable dependency would stop the tool from starting.
+		ServiceCollection services = new();
+		services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+		services.AddLogging();
+		services.RegisterInfrastructureServices(BuildPostgresConfiguration());
+
+		// Act
+		using ServiceProvider serviceProvider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+		using IServiceScope scope = serviceProvider.CreateScope();
+
+		// Assert
+		scope.ServiceProvider.GetRequiredService<IRoleManagementService>().Should().NotBeNull();
+		scope.ServiceProvider.GetRequiredService<ILiveConnectionRevoker>().Should().NotBeNull();
+	}
+
+	[Fact]
 	public void RegisterInfrastructureServices_DatabaseNotConfigured_RegistersFallbackServices()
 	{
 		// Arrange — no database config at all, triggers the unconfigured (else) branch

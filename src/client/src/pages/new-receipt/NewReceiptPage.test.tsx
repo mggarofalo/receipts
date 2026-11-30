@@ -82,6 +82,16 @@ type ShouldBlock = (args: {
   nextLocation: { pathname: string };
 }) => boolean;
 let capturedShouldBlock: ShouldBlock | undefined;
+// The real useBlocker hands back a new object whenever its state changes, so
+// effects keyed on the blocker re-run. Mirror that: same object while the
+// state is unchanged, a fresh snapshot (sharing proceed/reset) when it moves.
+let lastBlocker: BlockerLike | undefined;
+function currentBlocker(): BlockerLike {
+  if (lastBlocker?.state !== mockBlocker.state) {
+    lastBlocker = { ...mockBlocker };
+  }
+  return lastBlocker;
+}
 
 vi.mock("react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-router")>();
@@ -93,8 +103,25 @@ vi.mock("react-router", async (importOriginal) => {
     // "has unsaved data" gate directly, and return a controllable blocker.
     useBlocker: (shouldBlock: ShouldBlock) => {
       capturedShouldBlock = shouldBlock;
-      return mockBlocker;
+      return currentBlocker();
     },
+  };
+});
+
+// Wrap useForm so a test can make the header form's own validation throw —
+// a failure outside saveReceipt's try/catch. Only the page calls useForm here;
+// the sections that build their own forms are mocked below.
+let lastHeaderForm: { trigger: (...args: never[]) => Promise<boolean> } | null =
+  null;
+vi.mock("react-hook-form", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-hook-form")>();
+  return {
+    ...actual,
+    useForm: ((...args: Parameters<typeof actual.useForm>) => {
+      const form = actual.useForm(...args);
+      lastHeaderForm = form;
+      return form;
+    }) as typeof actual.useForm,
   };
 });
 
@@ -200,6 +227,9 @@ vi.mock("./AdjustmentsSection", () => ({
   ),
 }));
 
+// The page's submit handler, so a test can await a submit that rejects
+// instead of leaving the rejection unhandled behind a click.
+let capturedOnSubmit: (() => void) | undefined;
 vi.mock("./BalanceSidebar", () => ({
   BalanceSidebar: ({
     onSubmit,
@@ -217,19 +247,22 @@ vi.mock("./BalanceSidebar", () => ({
     isSubmitting: boolean;
     onSubmit: () => void;
     onCancel: () => void;
-  }) => (
-    <div data-testid="balance-sidebar">
-      <span>Balance details</span>
-      <span data-testid="sidebar-adjustment-total">{adjustmentTotal}</span>
-      <span data-testid="sidebar-subtotal">{subtotal}</span>
-      <span data-testid="sidebar-payment-total">{transactionTotal}</span>
-      <span data-testid="sidebar-tax">{taxAmount}</span>
-      <button onClick={onSubmit} disabled={isSubmitting}>
-        {isSubmitting ? "Submitting..." : "Submit Receipt"}
-      </button>
-      <button onClick={onCancel}>Cancel</button>
-    </div>
-  ),
+  }) => {
+    capturedOnSubmit = onSubmit;
+    return (
+      <div data-testid="balance-sidebar">
+        <span>Balance details</span>
+        <span data-testid="sidebar-adjustment-total">{adjustmentTotal}</span>
+        <span data-testid="sidebar-subtotal">{subtotal}</span>
+        <span data-testid="sidebar-payment-total">{transactionTotal}</span>
+        <span data-testid="sidebar-tax">{taxAmount}</span>
+        <button onClick={onSubmit} disabled={isSubmitting}>
+          {isSubmitting ? "Submitting..." : "Submit Receipt"}
+        </button>
+        <button onClick={onCancel}>Cancel</button>
+      </div>
+    );
+  },
 }));
 
 describe("NewReceiptPage", () => {
@@ -326,6 +359,7 @@ describe("NewReceiptPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockBlocker.state = "unblocked";
+    lastBlocker = undefined;
     capturedShouldBlock = undefined;
     mockCreateCompleteReceiptAsync.mockResolvedValue({
       receipt: { id: "receipt-123" },
@@ -778,6 +812,35 @@ describe("NewReceiptPage", () => {
     expect(mockBlocker.proceed).toHaveBeenCalled();
   });
 
+  it("releases the blocked navigation when Continue editing is chosen", async () => {
+    const user = userEvent.setup();
+    mockBlocker.state = "blocked";
+    renderWithProviders(<NewReceiptPage />);
+
+    await user.click(screen.getByText("Continue editing"));
+    expect(mockBlocker.reset).toHaveBeenCalledTimes(1);
+    expect(mockBlocker.proceed).not.toHaveBeenCalled();
+    expect(screen.queryByText("Discard receipt?")).not.toBeInTheDocument();
+  });
+
+  it("keeps one dialog open when a second navigation is blocked while it is showing", async () => {
+    const { toast } = await import("sonner");
+    mockBlocker.state = "blocked";
+    const view = renderWithProviders(<NewReceiptPage />);
+    expect(screen.getAllByText("Discard receipt?")).toHaveLength(1);
+
+    // A second blocked navigation (e.g. browser back): the router hands back a
+    // new blocked object, so the page's effect runs again.
+    lastBlocker = undefined;
+    view.rerender(<NewReceiptPage />);
+
+    expect(screen.getAllByText("Discard receipt?")).toHaveLength(1);
+    expect(mockBlocker.reset).not.toHaveBeenCalled();
+    expect(mockBlocker.proceed).not.toHaveBeenCalled();
+    // Accepted as a repeat request, not refused as if a save were running.
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
   it("lets unknown items remain ordinary receipt entries without a review nag", async () => {
     const user = userEvent.setup();
     renderWithProviders(<NewReceiptPage />);
@@ -832,6 +895,262 @@ describe("NewReceiptPage", () => {
           ],
         }),
       );
+    });
+  });
+
+  // RECEIPTS-1166 — one lifecycle owns submit and discard, so a save in flight
+  // cannot be doubled, discarded, or raced by a blocked navigation.
+  describe("while a save is in flight (RECEIPTS-1166)", () => {
+    function deferSave() {
+      let resolve!: (value: unknown) => void;
+      let reject!: (reason: unknown) => void;
+      mockCreateCompleteReceiptAsync.mockImplementation(
+        () =>
+          new Promise((res, rej) => {
+            resolve = res;
+            reject = rej;
+          }),
+      );
+      return {
+        resolve: () =>
+          resolve({
+            receipt: { id: "receipt-123" },
+            transactions: [],
+            items: [],
+          }),
+        reject: (error: unknown) => reject(error),
+      };
+    }
+
+    async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
+      // By name: an earlier test leaves envelopes mocked, adding "Paid from".
+      await user.click(screen.getByRole("combobox", { name: /^Location/ }));
+      await user.click(await screen.findByText("Walmart"));
+      const dateInput = screen.getByPlaceholderText("MM/DD/YYYY");
+      await user.click(dateInput);
+      await user.type(dateInput, "01/15/2024");
+      await user.click(screen.getAllByText("Add Transaction")[0]);
+      await user.click(screen.getAllByText("Add Item")[0]);
+    }
+
+    async function startSave(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(screen.getByRole("button", { name: "Submit Receipt" }));
+      await vi.waitFor(() => {
+        expect(mockCreateCompleteReceiptAsync).toHaveBeenCalledTimes(1);
+      });
+    }
+
+    it("starts only one save when Submit is invoked twice before it resolves", async () => {
+      const save = deferSave();
+      const user = userEvent.setup();
+      renderWithProviders(<NewReceiptPage />);
+      await fillValidForm(user);
+
+      // Two submits with no render between them, so the button's disabled
+      // state cannot help — only the lifecycle can refuse the second.
+      const submit = capturedOnSubmit!;
+      act(() => {
+        submit();
+        submit();
+      });
+
+      await vi.waitFor(() => {
+        expect(mockCreateCompleteReceiptAsync).toHaveBeenCalled();
+      });
+      await act(async () => {
+        save.resolve();
+      });
+      await vi.waitFor(() => {
+        expect(mockNavigate).toHaveBeenCalledWith("/receipts/receipt-123");
+      });
+      expect(mockCreateCompleteReceiptAsync).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+    });
+
+    it("ignores Cancel while saving and navigates only to the saved receipt", async () => {
+      const save = deferSave();
+      const user = userEvent.setup();
+      renderWithProviders(<NewReceiptPage />);
+      await fillValidForm(user);
+      await startSave(user);
+
+      // The mocked sidebar never disables Cancel, so this exercises the
+      // page's own guard rather than the button's disabled state.
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByText("Discard receipt?")).not.toBeInTheDocument();
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      await act(async () => {
+        save.resolve();
+      });
+      await vi.waitFor(() => {
+        expect(mockNavigate).toHaveBeenCalledWith("/receipts/receipt-123");
+      });
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).not.toHaveBeenCalledWith("/receipts");
+    });
+
+    // A sidebar link or browser back arrives mid-save and is blocked.
+    function blockNavigationDuringSave(
+      view: ReturnType<typeof renderWithProviders>,
+    ) {
+      expect(
+        capturedShouldBlock!({
+          currentLocation: { pathname: "/receipts/new" },
+          nextLocation: { pathname: "/dashboard" },
+        }),
+      ).toBe(true);
+      mockBlocker.state = "blocked";
+      view.rerender(<NewReceiptPage />);
+    }
+
+    it("holds a navigation blocked while saving and takes it once the save succeeds", async () => {
+      const { toast } = await import("sonner");
+      const save = deferSave();
+      const user = userEvent.setup();
+      const view = renderWithProviders(<NewReceiptPage />);
+      await fillValidForm(user);
+      await startSave(user);
+
+      blockNavigationDuringSave(view);
+
+      // Held: not released, not asked about, but the user is told why.
+      expect(mockBlocker.reset).not.toHaveBeenCalled();
+      expect(mockBlocker.proceed).not.toHaveBeenCalled();
+      expect(screen.queryByText("Discard receipt?")).not.toBeInTheDocument();
+      expect(toast.info).toHaveBeenCalledWith(
+        "Saving the receipt first. You'll leave once it's saved.",
+      );
+
+      await act(async () => {
+        save.resolve();
+      });
+      await vi.waitFor(() => {
+        expect(mockBlocker.proceed).toHaveBeenCalledTimes(1);
+      });
+      expect(toast.success).toHaveBeenCalledWith("Receipt saved");
+      expect(mockNavigate).not.toHaveBeenCalledWith("/receipts/receipt-123");
+      expect(mockBlocker.reset).not.toHaveBeenCalled();
+      expect(screen.queryByText("Discard receipt?")).not.toBeInTheDocument();
+    });
+
+    it("asks to discard a held navigation when the save fails, and Discard lets it go", async () => {
+      const save = deferSave();
+      const user = userEvent.setup();
+      const view = renderWithProviders(<NewReceiptPage />);
+      await fillValidForm(user);
+      await startSave(user);
+      blockNavigationDuringSave(view);
+
+      await act(async () => {
+        save.reject(new Error("Server error"));
+      });
+      expect(await screen.findByText("Discard receipt?")).toBeInTheDocument();
+      expect(mockBlocker.proceed).not.toHaveBeenCalled();
+
+      await user.click(screen.getByText("Discard"));
+      expect(mockBlocker.proceed).toHaveBeenCalledTimes(1);
+      expect(mockBlocker.reset).not.toHaveBeenCalled();
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it("asks to discard a held navigation when the save fails, and Continue editing releases it", async () => {
+      const save = deferSave();
+      const user = userEvent.setup();
+      const view = renderWithProviders(<NewReceiptPage />);
+      await fillValidForm(user);
+      await startSave(user);
+      blockNavigationDuringSave(view);
+
+      await act(async () => {
+        save.reject(new Error("Server error"));
+      });
+      expect(await screen.findByText("Discard receipt?")).toBeInTheDocument();
+
+      await user.click(screen.getByText("Continue editing"));
+      expect(mockBlocker.reset).toHaveBeenCalledTimes(1);
+      expect(mockBlocker.proceed).not.toHaveBeenCalled();
+      expect(screen.queryByText("Discard receipt?")).not.toBeInTheDocument();
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it("never blocks the redirect to /login once the session ends mid-save", async () => {
+      deferSave();
+      const user = userEvent.setup();
+      renderWithProviders(<NewReceiptPage />);
+      await fillValidForm(user);
+      await startSave(user);
+
+      const toLogin = {
+        currentLocation: { pathname: "/receipts/new" },
+        nextLocation: { pathname: "/login" },
+      };
+      // Same page, same save: blocked while the session it opened in lasts...
+      expect(capturedShouldBlock!(toLogin)).toBe(true);
+
+      // ...and let through once logout ends that session.
+      act(() => {
+        clearTokens();
+      });
+      expect(capturedShouldBlock!(toLogin)).toBe(false);
+      expect(
+        capturedShouldBlock!({
+          currentLocation: { pathname: "/receipts/new" },
+          nextLocation: { pathname: "/dashboard" },
+        }),
+      ).toBe(false);
+    });
+
+    it("returns to editing after a failed save, so Cancel asks to discard again", async () => {
+      const { toast } = await import("sonner");
+      const save = deferSave();
+      const user = userEvent.setup();
+      renderWithProviders(<NewReceiptPage />);
+      await fillValidForm(user);
+      await startSave(user);
+
+      await act(async () => {
+        save.reject(new Error("Server error"));
+      });
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith("Failed to create receipt.");
+      });
+      expect(
+        screen.getByRole("button", { name: "Submit Receipt" }),
+      ).toBeEnabled();
+
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.getByText("Discard receipt?")).toBeInTheDocument();
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it("returns to editing when validation itself throws, so the page is not stuck submitting", async () => {
+      const user = userEvent.setup();
+      renderWithProviders(<NewReceiptPage />);
+      await fillValidForm(user);
+
+      // A throw from form.trigger escapes saveReceipt's own try/catch, so only
+      // handleSubmit's finally can return the lifecycle to editing.
+      const trigger = vi
+        .spyOn(lastHeaderForm!, "trigger")
+        .mockRejectedValueOnce(new Error("validation blew up"));
+      await act(async () => {
+        await expect(
+          (capturedOnSubmit as () => Promise<void>)(),
+        ).rejects.toThrow("validation blew up");
+      });
+      expect(trigger).toHaveBeenCalledTimes(1);
+      trigger.mockRestore();
+
+      expect(mockCreateCompleteReceiptAsync).not.toHaveBeenCalled();
+      expect(screen.queryByText("Submitting...")).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Submit Receipt" }),
+      ).toBeEnabled();
+
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.getByText("Discard receipt?")).toBeInTheDocument();
+      expect(mockNavigate).not.toHaveBeenCalled();
     });
   });
 });

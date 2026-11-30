@@ -21,6 +21,7 @@ public class AuthControllerTests
 	private readonly Mock<ITokenService> _tokenServiceMock;
 	private readonly Mock<IUserService> _userServiceMock;
 	private readonly Mock<IAuthAuditService> _authAuditServiceMock;
+	private readonly Mock<ILiveConnectionRevoker> _liveConnectionsMock = new();
 	private readonly AuthController _controller;
 
 	public AuthControllerTests()
@@ -51,6 +52,7 @@ public class AuthControllerTests
 			_tokenServiceMock.Object,
 			_userServiceMock.Object,
 			_authAuditServiceMock.Object,
+			_liveConnectionsMock.Object,
 			loggerMock.Object,
 			TimeProvider.System);
 
@@ -317,6 +319,7 @@ public class AuthControllerTests
 		user.RefreshSessionId = family;
 		_userServiceMock.Setup(s => s.FindUserIdByRefreshTokenAsync("valid-refresh-token", It.IsAny<CancellationToken>())).ReturnsAsync(user.Id);
 		_userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+		_userManagerMock.Setup(m => m.IsLockedOutAsync(user)).ReturnsAsync(false);
 		_userManagerMock.Setup(m => m.GetRolesAsync(user)).ReturnsAsync(new List<string> { "User" });
 		_userManagerMock.Setup(m => m.UpdateAsync(user)).ReturnsAsync(IdentityResult.Success);
 		_tokenServiceMock.Setup(t => t.GenerateAccessToken(user.Id, user.Email!, It.IsAny<IList<string>>(), false, It.IsAny<string>(), It.IsAny<Guid?>())).Returns("new-access-token");
@@ -354,6 +357,26 @@ public class AuthControllerTests
 		Assert.IsType<UnauthorizedHttpResult>(result.Result);
 	}
 
+	[Fact]
+	public async Task RefreshToken_LockedOutUser_ReturnsUnauthorized_AndKeepsStoredToken()
+	{
+		// Arrange — a valid, unexpired refresh token for an account that is disabled or locked out.
+		ApplicationUser user = CreateTestUser();
+		_userServiceMock.Setup(s => s.FindUserIdByRefreshTokenAsync("valid-refresh-token", It.IsAny<CancellationToken>())).ReturnsAsync(user.Id);
+		_userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+		_userManagerMock.Setup(m => m.IsLockedOutAsync(user)).ReturnsAsync(true);
+
+		// Act
+		Results<Ok<TokenResponse>, UnauthorizedHttpResult> result = await _controller.RefreshToken(new RefreshTokenRequest { RefreshToken = "valid-refresh-token" }, CancellationToken.None);
+
+		// Assert — no session renewal, and a temporary lockout must not destroy the session either.
+		Assert.IsType<UnauthorizedHttpResult>(result.Result);
+		user.RefreshToken.Should().Be("hashed:valid-refresh-token");
+		_userManagerMock.Verify(m => m.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never);
+		_tokenServiceMock.Verify(t => t.GenerateAccessToken(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IList<string>>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<Guid?>()), Times.Never);
+		_tokenServiceMock.Verify(t => t.GenerateRefreshToken(), Times.Never);
+	}
+
 	// ── ChangePassword ───────────────────────────────────────
 
 	[Fact]
@@ -381,6 +404,112 @@ public class AuthControllerTests
 		response.Scope.Should().Be("Admin");
 		user.RefreshSessionId.Should().NotBeNull().And.NotBe(previousFamily);
 		_tokenServiceMock.Verify(t => t.GenerateAccessToken(user.Id, user.Email!, It.IsAny<IList<string>>(), false, It.IsAny<string>(), user.RefreshSessionId), Times.Once);
+	}
+
+	[Fact]
+	public async Task ChangePassword_Succeeded_ClosesTheUsersLiveConnections()
+	{
+		// Arrange — the password change rotates the stamp, so open hub sockets carry a stale one (RECEIPTS-1181).
+		ApplicationUser user = CreateTestUser();
+		SetupUserClaims(user.Id);
+		_userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+		_userManagerMock.Setup(m => m.ChangePasswordAsync(user, "old", "new")).ReturnsAsync(IdentityResult.Success);
+		_userManagerMock.Setup(m => m.GetRolesAsync(user)).ReturnsAsync(new List<string> { "User" });
+		_userManagerMock.Setup(m => m.UpdateAsync(user)).ReturnsAsync(IdentityResult.Success);
+		_tokenServiceMock.Setup(t => t.GenerateAccessToken(user.Id, user.Email!, It.IsAny<IList<string>>(), false, It.IsAny<string>(), It.IsAny<Guid?>())).Returns("access-token");
+		_tokenServiceMock.Setup(t => t.GenerateRefreshToken()).Returns("refresh-token");
+
+		// Act
+		Results<Ok<TokenResponse>, JsonHttpResult<OAuthErrorResponse>, UnauthorizedHttpResult> result = await _controller.ChangePassword(new ChangePasswordRequest { CurrentPassword = "old", NewPassword = "new" });
+
+		// Assert
+		Assert.IsType<Ok<TokenResponse>>(result.Result);
+		_liveConnectionsMock.Verify(r => r.RevokeUser(user.Id), Times.Once);
+		_liveConnectionsMock.VerifyNoOtherCalls();
+	}
+
+	[Fact]
+	public async Task ChangePassword_WrongCurrentPassword_LeavesLiveConnectionsOpen()
+	{
+		// Arrange
+		ApplicationUser user = CreateTestUser();
+		SetupUserClaims(user.Id);
+		_userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+		_userManagerMock.Setup(m => m.ChangePasswordAsync(user, "wrong", "new"))
+			.ReturnsAsync(IdentityResult.Failed(new IdentityError { Code = "PasswordMismatch", Description = "Incorrect password." }));
+
+		// Act
+		Results<Ok<TokenResponse>, JsonHttpResult<OAuthErrorResponse>, UnauthorizedHttpResult> result = await _controller.ChangePassword(new ChangePasswordRequest { CurrentPassword = "wrong", NewPassword = "new" });
+
+		// Assert
+		Assert.IsType<JsonHttpResult<OAuthErrorResponse>>(result.Result);
+		_liveConnectionsMock.Verify(r => r.RevokeUser(It.IsAny<string>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task ChangePassword_UserNotFound_LeavesLiveConnectionsOpen()
+	{
+		// Arrange
+		SetupUserClaims("user-gone");
+		_userManagerMock.Setup(m => m.FindByIdAsync("user-gone")).ReturnsAsync((ApplicationUser?)null);
+
+		// Act
+		Results<Ok<TokenResponse>, JsonHttpResult<OAuthErrorResponse>, UnauthorizedHttpResult> result = await _controller.ChangePassword(new ChangePasswordRequest { CurrentPassword = "old", NewPassword = "new" });
+
+		// Assert
+		Assert.IsType<UnauthorizedHttpResult>(result.Result);
+		_liveConnectionsMock.Verify(r => r.RevokeUser(It.IsAny<string>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task ChangePassword_SessionSaveFails_LeavesLiveConnectionsOpen()
+	{
+		// Arrange — the password persisted but the new session did not, so the endpoint fails closed.
+		// Closing sockets here would reconnect them into a refresh that races the caller's re-login.
+		ApplicationUser user = CreateTestUser();
+		SetupUserClaims(user.Id);
+		_userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+		_userManagerMock.Setup(m => m.ChangePasswordAsync(user, "old", "new")).ReturnsAsync(IdentityResult.Success);
+		_userManagerMock.Setup(m => m.GetRolesAsync(user)).ReturnsAsync(new List<string> { "User" });
+		_userManagerMock.Setup(m => m.UpdateAsync(user))
+			.ReturnsAsync(IdentityResult.Failed(new IdentityError { Code = "ConcurrencyFailure", Description = "Optimistic concurrency failure." }));
+		_tokenServiceMock.Setup(t => t.GenerateAccessToken(user.Id, user.Email!, It.IsAny<IList<string>>(), false, It.IsAny<string>(), It.IsAny<Guid?>())).Returns("access-token");
+		_tokenServiceMock.Setup(t => t.GenerateRefreshToken()).Returns("refresh-token");
+
+		// Act
+		Results<Ok<TokenResponse>, JsonHttpResult<OAuthErrorResponse>, UnauthorizedHttpResult> result = await _controller.ChangePassword(new ChangePasswordRequest { CurrentPassword = "old", NewPassword = "new" });
+
+		// Assert
+		Assert.IsType<UnauthorizedHttpResult>(result.Result);
+		_userManagerMock.Verify(m => m.UpdateAsync(user), Times.Once);
+		_liveConnectionsMock.Verify(r => r.RevokeUser(It.IsAny<string>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task ChangePassword_Succeeded_ClosesLiveConnectionsOnlyAfterTheSessionIsSaved()
+	{
+		// Arrange — a socket closed before the save reconnects and refreshes with the old refresh token,
+		// rotating the user row so the save fails and a successful change returns 401 (RECEIPTS-1181).
+		ApplicationUser user = CreateTestUser();
+		SetupUserClaims(user.Id);
+		List<string> calls = [];
+		_userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+		_userManagerMock.Setup(m => m.ChangePasswordAsync(user, "old", "new")).ReturnsAsync(IdentityResult.Success);
+		_userManagerMock.Setup(m => m.GetRolesAsync(user)).ReturnsAsync(new List<string> { "User" });
+		_userManagerMock.Setup(m => m.UpdateAsync(user))
+			.Callback(() => calls.Add("UpdateAsync"))
+			.ReturnsAsync(IdentityResult.Success);
+		_liveConnectionsMock.Setup(r => r.RevokeUser(user.Id))
+			.Callback(() => calls.Add("RevokeUser"));
+		_tokenServiceMock.Setup(t => t.GenerateAccessToken(user.Id, user.Email!, It.IsAny<IList<string>>(), false, It.IsAny<string>(), It.IsAny<Guid?>())).Returns("access-token");
+		_tokenServiceMock.Setup(t => t.GenerateRefreshToken()).Returns("refresh-token");
+
+		// Act
+		Results<Ok<TokenResponse>, JsonHttpResult<OAuthErrorResponse>, UnauthorizedHttpResult> result = await _controller.ChangePassword(new ChangePasswordRequest { CurrentPassword = "old", NewPassword = "new" });
+
+		// Assert
+		Assert.IsType<Ok<TokenResponse>>(result.Result);
+		calls.Should().Equal("UpdateAsync", "RevokeUser");
 	}
 
 	[Fact]

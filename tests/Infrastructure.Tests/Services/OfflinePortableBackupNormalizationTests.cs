@@ -54,7 +54,7 @@ public sealed partial class OfflinePortableBackupNormalizationTests : IDisposabl
 					? new PortableCatalogArchive.ReviewEvidence(Id(i), NormalizationReviewState.Verified, NormalizationCatalogPolicy.Hash(new("Shop", "TURKEY FRANK", "3")), Turkey, "purchase_review", null, decision, "existing-reviewer", ReviewedAt.AddDays(-1), null)
 					: new PortableCatalogArchive.ReviewEvidence(Id(i), NormalizationReviewState.NeedsReview, null, null, null, null, null, null, null, null));
 			}
-			await WriteEvidenceAsync(db, "operation", Id(800), new NormalizationCatalogOperationEntity { Id = Id(800), State = "applied", Actor = "historical-actor" });
+			await WriteEvidenceAsync(db, "operation", Id(800), new NormalizationCatalogOperationEntity { Id = Id(800), Actor = "historical-actor" });
 		}
 		return path;
 	}

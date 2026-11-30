@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import {
   useRestructureApplications,
@@ -6,6 +6,7 @@ import {
   useRestructureRun,
   type RestructureApplication,
   type RestructurePlan,
+  type RestructureRun,
 } from "@/hooks/useRestructurePlans";
 import { extractErrorMessage } from "@/lib/problem-details";
 import { PageHead } from "@/components/primitives";
@@ -54,6 +55,9 @@ export function RestructureCategories() {
   const preview = useRestructurePreview();
   const run = useRestructureRun();
   const applications = useRestructureApplications();
+  // Leaving the page stops the chunk loop; the server keeps what it committed, so it can resume.
+  const stopRun = useRef<AbortController>(undefined);
+  useEffect(() => () => stopRun.current?.abort(), []);
 
   async function choose(file: File | undefined) {
     setPlan(undefined);
@@ -72,16 +76,25 @@ export function RestructureCategories() {
     preview.mutate(parsed);
   }
 
+  /** Starts a run with fresh progress, so the banner never shows the previous run's counts. */
+  function start(
+    request: RestructureRun,
+    options?: Parameters<typeof run.mutate>[1],
+  ) {
+    stopRun.current?.abort();
+    stopRun.current = new AbortController();
+    setRunning(undefined);
+    run.mutate(
+      { ...request, onProgress: setRunning, signal: stopRun.current.signal },
+      options,
+    );
+  }
+
   function apply() {
     if (!plan || !applicationId) return;
     setConfirming(false);
-    run.mutate(
-      {
-        kind: "apply",
-        applicationId,
-        plan,
-        onProgress: setRunning,
-      },
+    start(
+      { kind: "apply", applicationId, plan },
       {
         onSuccess: () => {
           setPlan(undefined);
@@ -93,7 +106,7 @@ export function RestructureCategories() {
   }
 
   function continueRun(kind: "resume" | "undo", id: string) {
-    run.mutate({ kind, id, onProgress: setRunning });
+    start({ kind, id });
   }
 
   const result = preview.data;

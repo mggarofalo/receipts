@@ -1,4 +1,5 @@
-﻿using FluentAssertions;
+﻿using Application.Interfaces.Services;
+using FluentAssertions;
 using Infrastructure.Entities.Core;
 using Infrastructure.Entities.Envelopes;
 using Infrastructure.IntegrationTests.Fixtures;
@@ -12,6 +13,9 @@ namespace Infrastructure.IntegrationTests;
 [Trait("Prerequisite", "Postgres")]
 public class PurgeTrashServiceTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
+	private const string RetainedCategoryReason =
+		"Categories that still have active subcategories stay in trash so those subcategories are kept. Restore the category to keep both.";
+
 	[Fact]
 	public async Task PurgeAllDeletedAsync_RemovesSoftDeletedRowsFromEverySoftDeletableTable_AndPreservesActiveRows()
 	{
@@ -41,20 +45,22 @@ public class PurgeTrashServiceTests(PostgresFixture fixture) : IClassFixture<Pos
 		CategoryEntity activeCategory = CategoryEntityGenerator.Generate();
 		CategoryEntity deletedCategory = CategoryEntityGenerator.Generate();
 		deletedCategory.DeletedAt = deletedAt;
+		// A trashed category that still has a live subcategory (a row restored before restore
+		// refused trashed parents). Purging it would let the Subcategory → Category
+		// OnDelete(Cascade) FK destroy that live row, so the purge must keep it in the trash.
+		CategoryEntity deletedCategoryWithLiveChild = CategoryEntityGenerator.Generate();
+		deletedCategoryWithLiveChild.DeletedAt = deletedAt;
 
 		// Children — most reference the active parents so FKs are satisfied.
-		// `orphanedActiveSubcategory` specifically references the soft-deleted
-		// Category to exercise the cascade-destruction guard: without the
-		// defensive delete in TrashService, Postgres' OnDelete(Cascade) FK
-		// would silently destroy this active row when its parent Category is
-		// purged.
+		// `orphanedActiveSubcategory` is the live child under `deletedCategoryWithLiveChild`;
+		// purge never deletes a live row, directly or through the cascade.
 		SubcategoryEntity activeSubcategory = SubcategoryEntityGenerator.Generate();
 		activeSubcategory.CategoryId = activeCategory.Id;
 		SubcategoryEntity deletedSubcategory = SubcategoryEntityGenerator.Generate();
 		deletedSubcategory.CategoryId = activeCategory.Id;
 		deletedSubcategory.DeletedAt = deletedAt;
 		SubcategoryEntity orphanedActiveSubcategory = SubcategoryEntityGenerator.Generate();
-		orphanedActiveSubcategory.CategoryId = deletedCategory.Id;
+		orphanedActiveSubcategory.CategoryId = deletedCategoryWithLiveChild.Id;
 
 		ReceiptItemEntity activeReceiptItem = ReceiptItemEntityGenerator.Generate(activeReceipt.Id);
 		ReceiptItemEntity deletedReceiptItem = ReceiptItemEntityGenerator.Generate(activeReceipt.Id);
@@ -113,7 +119,7 @@ public class PurgeTrashServiceTests(PostgresFixture fixture) : IClassFixture<Pos
 			setup.Accounts.Add(account);
 			setup.Cards.Add(card);
 			setup.Receipts.AddRange(activeReceipt, deletedReceipt, pairReceiptA, pairReceiptB);
-			setup.Categories.AddRange(activeCategory, deletedCategory);
+			setup.Categories.AddRange(activeCategory, deletedCategory, deletedCategoryWithLiveChild);
 			await setup.SaveChangesAsync();
 
 			setup.Subcategories.AddRange(activeSubcategory, deletedSubcategory, orphanedActiveSubcategory);
@@ -129,10 +135,11 @@ public class PurgeTrashServiceTests(PostgresFixture fixture) : IClassFixture<Pos
 		}
 
 		// Act
+		PurgeTrashResult result;
 		await using (ApplicationDbContext act = fixture.CreateDbContext())
 		{
 			TrashService service = new(act);
-			await service.PurgeAllDeletedAsync(CancellationToken.None);
+			result = await service.PurgeAllDeletedAsync(CancellationToken.None);
 		}
 
 		// Assert — every soft-deleted row this test created is gone; every
@@ -140,14 +147,22 @@ public class PurgeTrashServiceTests(PostgresFixture fixture) : IClassFixture<Pos
 		// tests sharing the Postgres collection fixture.
 		await using ApplicationDbContext verify = fixture.CreateDbContext();
 
+		// The class fixture's database is shared with the other test here, so the report is checked
+		// only for the category this test kept; the exact counts are pinned in an isolated database below.
+		result.RetainedRecords.Should().BeGreaterThanOrEqualTo(1, "the kept trashed category is a retained record");
+		result.Reason.Should().Contain(RetainedCategoryReason);
+
 		(await verify.Categories.IgnoreQueryFilters().AnyAsync(e => e.Id == deletedCategory.Id)).Should().BeFalse();
 		(await verify.Categories.IgnoreQueryFilters().AnyAsync(e => e.Id == activeCategory.Id)).Should().BeTrue();
+		(await verify.Categories.IgnoreQueryFilters().AnyAsync(e => e.Id == deletedCategoryWithLiveChild.Id))
+			.Should().BeTrue("a trashed category with a live subcategory stays in the trash so the cascade cannot destroy it");
 
 		(await verify.Subcategories.IgnoreQueryFilters().AnyAsync(e => e.Id == deletedSubcategory.Id)).Should().BeFalse();
 		(await verify.Subcategories.IgnoreQueryFilters().AnyAsync(e => e.Id == activeSubcategory.Id)).Should().BeTrue();
-		// Active subcategory whose parent Category was soft-deleted must also
-		// be purged — the explicit delete prevents silent cascade destruction.
-		(await verify.Subcategories.IgnoreQueryFilters().AnyAsync(e => e.Id == orphanedActiveSubcategory.Id)).Should().BeFalse();
+		// An active subcategory under a trashed category is live and must survive the purge.
+		SubcategoryEntity? survivor = await verify.Subcategories.IgnoreQueryFilters().SingleOrDefaultAsync(e => e.Id == orphanedActiveSubcategory.Id);
+		survivor.Should().NotBeNull("purge never deletes a live row");
+		survivor!.DeletedAt.Should().BeNull();
 
 		(await verify.Receipts.IgnoreQueryFilters().AnyAsync(e => e.Id == deletedReceipt.Id)).Should().BeFalse();
 		(await verify.Receipts.IgnoreQueryFilters().AnyAsync(e => e.Id == activeReceipt.Id)).Should().BeTrue();
@@ -234,5 +249,93 @@ public class PurgeTrashServiceTests(PostgresFixture fixture) : IClassFixture<Pos
 			.Should().BeFalse("no orphaned active sync record may survive the purge");
 		(await verify.Accounts.IgnoreQueryFilters().AnyAsync(e => e.Id == account.Id)).Should().BeTrue();
 		(await verify.Receipts.IgnoreQueryFilters().AnyAsync(e => e.Id == receipt.Id)).Should().BeTrue();
+	}
+
+	[Fact]
+	public async Task PurgeAllDeletedAsync_TrashedCategoryWithLiveSubcategory_IsRetainedAndReported()
+	{
+		// Arrange — a private database, so the report's counts belong to this test alone. The only
+		// trash is a category whose subcategory is still live (restored before restore refused
+		// trashed parents).
+		PostgresFixture database = await fixture.CreateIsolatedAsync();
+		try
+		{
+			CategoryEntity category = CategoryEntityGenerator.Generate();
+			category.DeletedAt = DateTimeOffset.UtcNow;
+			SubcategoryEntity liveSubcategory = SubcategoryEntityGenerator.Generate();
+			liveSubcategory.CategoryId = category.Id;
+
+			await using (ApplicationDbContext setup = database.CreateDbContext())
+			{
+				setup.Categories.Add(category);
+				await setup.SaveChangesAsync();
+				setup.Subcategories.Add(liveSubcategory);
+				await setup.SaveChangesAsync();
+			}
+
+			// Act
+			PurgeTrashResult result;
+			await using (ApplicationDbContext act = database.CreateDbContext())
+			{
+				result = await new TrashService(act).PurgeAllDeletedAsync(CancellationToken.None);
+			}
+
+			// Assert — the category is the one retained record, and only its reason is given.
+			result.RetainedRecords.Should().Be(1);
+			result.RetainedReceipts.Should().Be(0);
+			result.RetainedItems.Should().Be(0);
+			result.Reason.Should().Be(RetainedCategoryReason);
+
+			await using ApplicationDbContext verify = database.CreateDbContext();
+			(await verify.Categories.IgnoreQueryFilters().AnyAsync(e => e.Id == category.Id)).Should().BeTrue();
+			(await verify.Subcategories.IgnoreQueryFilters().AnyAsync(e => e.Id == liveSubcategory.Id && e.DeletedAt == null)).Should().BeTrue();
+		}
+		finally
+		{
+			await database.DisposeAsync();
+		}
+	}
+
+	[Fact]
+	public async Task PurgeAllDeletedAsync_TrashedCategoryWithOnlyTrashedSubcategories_IsPurgedAndNotReported()
+	{
+		// Arrange — a private database holding a trashed category whose only subcategory is trashed too.
+		PostgresFixture database = await fixture.CreateIsolatedAsync();
+		try
+		{
+			DateTimeOffset deletedAt = DateTimeOffset.UtcNow;
+			CategoryEntity category = CategoryEntityGenerator.Generate();
+			category.DeletedAt = deletedAt;
+			SubcategoryEntity trashedSubcategory = SubcategoryEntityGenerator.Generate();
+			trashedSubcategory.CategoryId = category.Id;
+			trashedSubcategory.DeletedAt = deletedAt;
+
+			await using (ApplicationDbContext setup = database.CreateDbContext())
+			{
+				setup.Categories.Add(category);
+				await setup.SaveChangesAsync();
+				setup.Subcategories.Add(trashedSubcategory);
+				await setup.SaveChangesAsync();
+			}
+
+			// Act
+			PurgeTrashResult result;
+			await using (ApplicationDbContext act = database.CreateDbContext())
+			{
+				result = await new TrashService(act).PurgeAllDeletedAsync(CancellationToken.None);
+			}
+
+			// Assert — nothing retained, so the category sentence is absent.
+			result.RetainedRecords.Should().Be(0);
+			result.Reason.Should().NotContain(RetainedCategoryReason);
+
+			await using ApplicationDbContext verify = database.CreateDbContext();
+			(await verify.Categories.IgnoreQueryFilters().AnyAsync(e => e.Id == category.Id)).Should().BeFalse();
+			(await verify.Subcategories.IgnoreQueryFilters().AnyAsync(e => e.Id == trashedSubcategory.Id)).Should().BeFalse();
+		}
+		finally
+		{
+			await database.DisposeAsync();
+		}
 	}
 }

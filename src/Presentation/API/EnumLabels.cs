@@ -28,6 +28,7 @@ public static class EnumLabels
 		new() { Value = "AccountDisabled", Label = "Account Disabled" },
 		new() { Value = "TokenRevoked", Label = "Token Revoked" },
 		new() { Value = "RateLimitExceeded", Label = "Rate Limit Exceeded" },
+		new() { Value = "AccountEnabled", Label = "Account Enabled" },
 	];
 
 	public static readonly EnumValuePair[] AuditActions =

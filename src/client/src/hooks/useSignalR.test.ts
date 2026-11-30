@@ -82,9 +82,11 @@ import { setConnectionId, getConnectionId } from "@/lib/signalr-connection";
 import {
   clearTokens,
   getAccessToken,
+  getSessionVersion,
   parseJwtPayload,
   setTokens,
 } from "@/lib/auth";
+import { ConnectionRefreshRefusedError } from "@/lib/token-refresh";
 
 let eventClient: QueryClient;
 const eventCacheKeys = [
@@ -335,11 +337,17 @@ describe("useSignalR", () => {
       const options = withUrlCall[1] as {
         accessTokenFactory: () => Promise<string>;
       };
+      const fetchSpy = vi.spyOn(globalThis, "fetch");
+      const sessionVersion = getSessionVersion();
       const result = options.accessTokenFactory();
 
-      await expect(result).rejects.toThrow(
-        "Unable to obtain an unexpired connection token",
+      // No refresh token means nothing can refresh: refused, not a retryable failure.
+      await expect(result).rejects.toBeInstanceOf(
+        ConnectionRefreshRefusedError,
       );
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(getSessionVersion()).toBe(sessionVersion);
+      fetchSpy.mockRestore();
       await act(async () => {});
     });
   });

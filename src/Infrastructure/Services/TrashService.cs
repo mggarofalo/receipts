@@ -103,25 +103,43 @@ public class TrashService(ApplicationDbContext context) : ITrashService
 				&& !context.Receipts.IgnoreQueryFilters().Any(receipt => receipt.OccasionId == e.Id))
 			.ExecuteDeleteAsync(cancellationToken);
 
-		// Delete both soft-deleted subcategories AND active subcategories
-		// whose parent Category is about to be purged. The Subcategory → Category
-		// FK is configured OnDelete(Cascade), so without this explicit step the
-		// Category delete below would silently cascade-destroy any active
-		// Subcategory rows pointing at a soft-deleted parent.
+		// Purge never deletes a live row. Restore refuses a subcategory whose category is
+		// trashed, but a live subcategory can still sit under a trashed parent (one restored
+		// before that guard). The Subcategory → Category FK is OnDelete(Cascade), so purging
+		// such a category would destroy it; it stays in the trash instead, where restoring it
+		// makes the pair whole again.
+		//
+		// Lock the trashed categories before touching any subcategory: restore locks the parent
+		// and then the subcategory, so taking the parents first keeps one lock order and a
+		// restore that arrives mid-purge waits instead of deadlocking.
+		List<Guid> trashedCategoryIds = await context.Categories.IgnoreQueryFilters()
+			.Where(e => e.DeletedAt != null).Select(e => e.Id).ToListAsync(cancellationToken);
+		await Infrastructure.Utilities.RowLock.ForUpdateAsync<Infrastructure.Entities.Core.CategoryEntity>(context, trashedCategoryIds, cancellationToken);
+		int retainedCategories = await context.Categories.IgnoreQueryFilters()
+			.CountAsync(e => trashedCategoryIds.Contains(e.Id)
+				&& context.Subcategories.IgnoreQueryFilters().Any(s => s.CategoryId == e.Id && s.DeletedAt == null), cancellationToken);
+
 		await context.Subcategories
 			.IgnoreQueryFilters()
-			.Where(s => s.DeletedAt != null
-				|| context.Categories
-					.IgnoreQueryFilters()
-					.Any(c => c.Id == s.CategoryId && c.DeletedAt != null))
+			.Where(s => s.DeletedAt != null)
 			.ExecuteDeleteAsync(cancellationToken);
 
 		await context.Categories
 			.IgnoreQueryFilters()
-			.Where(e => e.DeletedAt != null)
+			.Where(e => trashedCategoryIds.Contains(e.Id)
+				&& !context.Subcategories.IgnoreQueryFilters().Any(s => s.CategoryId == e.Id && s.DeletedAt == null))
 			.ExecuteDeleteAsync(cancellationToken);
 
 		await transaction.CommitAsync(cancellationToken);
-		return new(retainedReceipts, retainedItems, "Receipts with classification history and their linked records stay in trash to preserve history. They can still be restored.", retainedRecords);
+		List<string> reasons = [];
+		if (retainedRecords > 0 || retainedCategories == 0)
+		{
+			reasons.Add("Receipts with classification history and their linked records stay in trash to preserve history. They can still be restored.");
+		}
+		if (retainedCategories > 0)
+		{
+			reasons.Add("Categories that still have active subcategories stay in trash so those subcategories are kept. Restore the category to keep both.");
+		}
+		return new(retainedReceipts, retainedItems, string.Join(" ", reasons), retainedRecords + retainedCategories);
 	}
 }

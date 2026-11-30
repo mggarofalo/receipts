@@ -10,21 +10,27 @@ namespace API.Services;
 public sealed class EntityChangeNotifier : IEntityChangeNotifier, IDisposable
 {
 	private readonly IHubContext<EntityHub, IEntityHubClient> _hubContext;
+	private readonly IEntityHubAudience _audience;
 	private readonly IHttpContextAccessor _httpContextAccessor;
 	private readonly ILogger<EntityChangeNotifier> _logger;
 	private readonly ConcurrentDictionary<(string EntityType, string ChangeType, string? UserId, string? AuthMethod, string? ConnectionId, bool SuppressToast), NotificationBucket> _pending = new();
 	private readonly Timer _flushTimer;
 	private readonly TimeSpan _flushInterval;
+	// One flush at a time. Each one revalidates the audience against the database, so a slow lookup
+	// must not let the next tick start a second flush that repeats the query and races the first
+	// one's sends out of order (RECEIPTS-1181).
+	private readonly SemaphoreSlim _flushGate = new(1, 1);
 	private int _disposed;
 
-	public EntityChangeNotifier(IHubContext<EntityHub, IEntityHubClient> hubContext, IHttpContextAccessor httpContextAccessor, ILogger<EntityChangeNotifier> logger)
-		: this(hubContext, httpContextAccessor, TimeSpan.FromSeconds(1), logger)
+	public EntityChangeNotifier(IHubContext<EntityHub, IEntityHubClient> hubContext, IEntityHubAudience audience, IHttpContextAccessor httpContextAccessor, ILogger<EntityChangeNotifier> logger)
+		: this(hubContext, audience, httpContextAccessor, TimeSpan.FromSeconds(1), logger)
 	{
 	}
 
-	internal EntityChangeNotifier(IHubContext<EntityHub, IEntityHubClient> hubContext, IHttpContextAccessor httpContextAccessor, TimeSpan flushInterval, ILogger<EntityChangeNotifier>? logger = null)
+	internal EntityChangeNotifier(IHubContext<EntityHub, IEntityHubClient> hubContext, IEntityHubAudience audience, IHttpContextAccessor httpContextAccessor, TimeSpan flushInterval, ILogger<EntityChangeNotifier>? logger = null)
 	{
 		_hubContext = hubContext;
+		_audience = audience;
 		_httpContextAccessor = httpContextAccessor;
 		_logger = logger ?? NullLogger<EntityChangeNotifier>.Instance;
 		_flushInterval = flushInterval;
@@ -107,11 +113,18 @@ public sealed class EntityChangeNotifier : IEntityChangeNotifier, IDisposable
 		return new NotificationOrigin(userId, authMethod, connectionId);
 	}
 
-	private async Task TimerFlushAsync()
+	internal async Task TimerFlushAsync()
 	{
+		// A tick that finds a flush still running skips; the running flush or the next tick picks up
+		// whatever was enqueued meanwhile.
+		if (!await _flushGate.WaitAsync(0))
+		{
+			return;
+		}
+
 		try
 		{
-			await FlushAsync();
+			await FlushCoreAsync();
 		}
 		catch (Exception ex)
 		{
@@ -120,9 +133,27 @@ public sealed class EntityChangeNotifier : IEntityChangeNotifier, IDisposable
 			// exception. The timer keeps firing on its interval regardless.
 			_logger.LogError(ex, "Unexpected error in entity-change notifier flush timer.");
 		}
+		finally
+		{
+			_flushGate.Release();
+		}
 	}
 
+	/// <summary>Flushes now, after any flush already running.</summary>
 	internal async Task FlushAsync()
+	{
+		await _flushGate.WaitAsync();
+		try
+		{
+			await FlushCoreAsync();
+		}
+		finally
+		{
+			_flushGate.Release();
+		}
+	}
+
+	private async Task FlushCoreAsync()
 	{
 		// Snapshot and remove all pending buckets atomically per key.
 		List<(string EntityType, string ChangeType, string? UserId, string? AuthMethod, string? ConnectionId, bool SuppressToast, int Count)> toSend = [];
@@ -134,12 +165,45 @@ public sealed class EntityChangeNotifier : IEntityChangeNotifier, IDisposable
 			}
 		}
 
+		if (toSend.Count == 0)
+		{
+			return;
+		}
+
+		// Resolve the recipients once per flush, at send time, so a connection whose session was
+		// revoked since it opened is closed and receives nothing (RECEIPTS-1181).
+		IReadOnlyList<string> recipients;
+		try
+		{
+			recipients = await _audience.AuthorizedConnectionIdsAsync();
+		}
+		catch (Exception ex)
+		{
+			foreach (var item in toSend)
+			{
+				Requeue(item);
+			}
+
+			_logger.LogError(
+				ex,
+				"Failed to resolve entity hub recipients; re-enqueued {Requeued} batch(es) for retry.",
+				toSend.Count);
+			return;
+		}
+
+		if (recipients.Count == 0)
+		{
+			// Nobody authorized is listening. Change notifications are live hints, not a backlog.
+			return;
+		}
+
+		IEntityHubClient audience = _hubContext.Clients.Clients(recipients);
 		for (int i = 0; i < toSend.Count; i++)
 		{
 			var (entityType, changeType, userId, authMethod, connectionId, suppressToast, count) = toSend[i];
 			try
 			{
-				await _hubContext.Clients.All.EntityChanged(
+				await audience.EntityChanged(
 					new EntityChangeNotification(entityType, changeType, null, count, userId, authMethod, connectionId, suppressToast));
 			}
 			catch (Exception ex)

@@ -5,6 +5,7 @@ using API.Mapping.Core;
 using API.Services;
 using Application.Commands.Subcategory.Create;
 using Application.Commands.Subcategory.Delete;
+using Application.Commands.Subcategory.Restore;
 using Application.Commands.Subcategory.Update;
 using Application.Exceptions;
 using Application.Interfaces.Services;
@@ -473,5 +474,63 @@ public class SubcategoriesControllerTests
 
 		// Assert
 		await act.Should().ThrowAsync<Exception>();
+	}
+
+	[Fact]
+	public async Task RestoreSubcategory_ReturnsNoContent_WhenRestored()
+	{
+		// Arrange
+		Guid id = Guid.NewGuid();
+		_mediatorMock.Setup(m => m.Send(
+			It.Is<RestoreSubcategoryCommand>(c => c.Id == id),
+			It.IsAny<CancellationToken>()))
+			.ReturnsAsync(true);
+
+		// Act
+		Results<NoContent, NotFound, ConflictProblem> result = await _controller.RestoreSubcategory(id);
+
+		// Assert
+		Assert.IsType<NoContent>(result.Result);
+		_notifierMock.Verify(instance => instance.NotifyUpdated(CommittedEntityType.Subcategory, id), Times.Once);
+	}
+
+	[Fact]
+	public async Task RestoreSubcategory_ReturnsNotFound_WhenNotDeletedOrMissing()
+	{
+		// Arrange
+		Guid id = Guid.NewGuid();
+		_mediatorMock.Setup(m => m.Send(
+			It.Is<RestoreSubcategoryCommand>(c => c.Id == id),
+			It.IsAny<CancellationToken>()))
+			.ReturnsAsync(false);
+
+		// Act
+		Results<NoContent, NotFound, ConflictProblem> result = await _controller.RestoreSubcategory(id);
+
+		// Assert
+		Assert.IsType<NotFound>(result.Result);
+		_notifierMock.Verify(instance => instance.NotifyUpdated(It.IsAny<CommittedEntityType>(), It.IsAny<Guid>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task RestoreSubcategory_ReturnsConflict_WhenParentCategoryIsDeleted()
+	{
+		// Arrange
+		Guid id = Guid.NewGuid();
+		Guid categoryId = Guid.NewGuid();
+		_mediatorMock.Setup(m => m.Send(
+			It.Is<RestoreSubcategoryCommand>(c => c.Id == id),
+			It.IsAny<CancellationToken>()))
+			.ThrowsAsync(RestoreBlockedException.SubcategoryParentDeleted(categoryId, "Groceries"));
+
+		// Act
+		Results<NoContent, NotFound, ConflictProblem> result = await _controller.RestoreSubcategory(id);
+
+		// Assert
+		var conflict = Assert.IsType<ConflictProblem>(result.Result);
+		conflict.Value!.Status.Should().Be(StatusCodes.Status409Conflict);
+		conflict.Value.Detail.Should().Be("Cannot restore — its category 'Groceries' is in the trash. Restore the category first.");
+		conflict.Value.Extensions["categoryId"].Should().Be(categoryId);
+		_notifierMock.Verify(instance => instance.NotifyUpdated(It.IsAny<CommittedEntityType>(), It.IsAny<Guid>()), Times.Never);
 	}
 }

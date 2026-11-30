@@ -271,6 +271,11 @@ conflict means finish or discard earlier runs before starting another request.
 removes unaccepted proposal payloads and releases their reservations, retaining a
 minimal request/idempotency record and applied provenance. An expired request needs
 a fresh selection and request ID; it is never automatically retried.
+A running run is never expired, because its worker still owns it; it becomes
+eligible once it finishes or its lease is recovered as unknown. Queued, ready,
+unknown, failed and cancelled runs expire, so a request that waited past the
+retention period, for example while the integration was disabled, is expired
+rather than sent to the provider.
 
 Expiry also removes discarded proposals from partially accepted runs; accepted
 proposal provenance remains. These are local admission/retention controls, not a
@@ -296,6 +301,16 @@ require fresh sign-in before inference. Deploy the updated API and runner togeth
 and stop old runner processes before restarting; recovery never steals a lock
 from an active or unverifiable process. A busy state can require stopping an old
 process before retrying. Ordinary status/model discovery does not grant consent.
+
+Each provider child holds a kernel file lock (`.node.alive` in the credential
+volume) for its whole life, inherited from the API that started it. When the API
+or its container crashes, the kernel releases that lock as soon as the last
+process holding it exits, so the next request clears the leftover `.node.lock`
+even if the container came back with a new hostname. A lock still held by a live
+process anywhere on the same Docker host, such as a running one-off login
+container, keeps the runner busy. A `.node.lock` written by a runner from before
+this change has no such proof: it still requires stopping the old process, or
+removing the file by hand once you have confirmed no runner is running.
 
 ## Sign in on the Docker host
 

@@ -85,6 +85,19 @@ describe("BalanceSidebar", () => {
     expect(onSubmit).toHaveBeenCalled();
   });
 
+  // RECEIPTS-1166: a save in flight cannot be discarded.
+  it("disables cancel button when submitting", () => {
+    renderWithProviders(
+      <BalanceSidebar {...defaultProps} isSubmitting={true} />,
+    );
+    expect(screen.getByRole("button", { name: /cancel/i })).toBeDisabled();
+  });
+
+  it("enables cancel button when not submitting", () => {
+    renderWithProviders(<BalanceSidebar {...defaultProps} />);
+    expect(screen.getByRole("button", { name: /cancel/i })).toBeEnabled();
+  });
+
   it("calls onCancel when cancel button clicked", async () => {
     const user = userEvent.setup();
     const onCancel = vi.fn();

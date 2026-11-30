@@ -31,14 +31,4 @@ public sealed class NormalizationCatalogClassificationTests
 	public void RejectionAndDeletionOverrideOtherwiseReviewedEvidence(bool itemLive, bool parentLive, bool targetRejected, bool sourceRejected, string disposition)
 		=> NormalizationCatalogPolicy.Classify(new("mapped", itemLive, parentLive, targetRejected, sourceRejected, false, true, true, true), true)
 			.Should().Be(new CatalogAssignmentDecision(disposition, true, false));
-	[Theory]
-	[InlineData("approve")]
-	[InlineData("resume")]
-	[InlineData("cancel")]
-	[InlineData("undo")]
-	public void RestoredOperation_IsEvidenceOnlyAndCannotBeReplayed(string action)
-	{
-		Action replay = () => NormalizationCatalogPolicy.RequireAction("restored", action);
-		replay.Should().Throw<NormalizationCatalogException>().Which.Code.Should().Be("operation_state");
-	}
 }

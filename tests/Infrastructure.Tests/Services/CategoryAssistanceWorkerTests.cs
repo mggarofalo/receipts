@@ -17,27 +17,49 @@ public sealed class CategoryAssistanceWorkerTests
 			new(true, "jev", CategorySuggestionPolicy.Model, 10, 3, Guid.NewGuid());
 
 	[Theory]
-	[InlineData(false, true, "key")]
-	[InlineData(true, false, "key")]
-	[InlineData(true, true, null)]
-	public async Task NoConsentOrTransportDoesNotReconcileOrClaim(
-			bool consent, bool serverEnabled, string? key)
+	[InlineData(false, "key")]
+	[InlineData(true, null)]
+	[InlineData(true, " ")]
+	public async Task NoTransportDoesNotReconcileOrClaim(bool serverEnabled, string? key)
 	{
-		var settings = new Mock<ICategoryAssistanceSettingsStore>();
-		settings.Setup(x => x.GetAsync(It.IsAny<CancellationToken>()))
-				.ReturnsAsync(EnabledSettings with { Enabled = consent });
+		var settings = new Mock<ICategoryAssistanceSettingsStore>(MockBehavior.Strict);
 		var reconciler = new Mock<ICategoryAssistanceConnectionReconciler>(MockBehavior.Strict);
 		var store = new Mock<ICategoryAssistanceDispatchStore>(MockBehavior.Strict);
 		using ServiceProvider services = Services(settings.Object, reconciler.Object, store.Object,
 				new JevOptions { Enabled = serverEnabled, ApiKey = key });
-		var worker = new CategoryAssistanceWorker(services.GetRequiredService<IServiceScopeFactory>(),
-				services.GetRequiredService<IOptionsMonitor<JevOptions>>(),
-				NullLogger<CategoryAssistanceWorker>.Instance, TimeProvider.System);
 
-		Assert.False(await worker.RunOnceAsync());
+		Assert.False(await Worker(services).RunOnceAsync());
 		reconciler.VerifyNoOtherCalls();
 		store.VerifyNoOtherCalls();
 	}
+
+	[Theory]
+	[InlineData(false, "jev")]
+	[InlineData(true, "other")]
+	public async Task WithoutConsentReconcilesTheParkedBindingButNeverClaims(bool consent, string provider)
+	{
+		// A backup restore disables consent and parks the binding as Changing. Only reconciliation
+		// clears that, so it must run while consent is off; dispatch still must not.
+		var settings = new Mock<ICategoryAssistanceSettingsStore>();
+		settings.Setup(x => x.GetAsync(It.IsAny<CancellationToken>()))
+				.ReturnsAsync(EnabledSettings with { Enabled = consent, Provider = provider });
+		var reconciler = new Mock<ICategoryAssistanceConnectionReconciler>(MockBehavior.Strict);
+		reconciler.Setup(x => x.ReconcileAsync(
+				It.Is<CategoryAssistanceConnectionCoordinator.Configuration>(c => c.Credential == "key" && c.Provider == "jev"),
+				It.IsAny<CancellationToken>())).ReturnsAsync(Guid.NewGuid());
+		var store = new Mock<ICategoryAssistanceDispatchStore>(MockBehavior.Strict);
+		using ServiceProvider services = Services(settings.Object, reconciler.Object, store.Object,
+				new JevOptions { Enabled = true, ApiKey = "key" });
+
+		Assert.False(await Worker(services).RunOnceAsync());
+		reconciler.VerifyAll();
+		store.VerifyNoOtherCalls();
+	}
+
+	private static CategoryAssistanceWorker Worker(ServiceProvider services) =>
+		new(services.GetRequiredService<IServiceScopeFactory>(),
+				services.GetRequiredService<IOptionsMonitor<JevOptions>>(),
+				NullLogger<CategoryAssistanceWorker>.Instance, TimeProvider.System);
 
 	[Fact]
 	public async Task EnabledPassReconcilesBeforeClaimingOnlyOneQueuedItem()

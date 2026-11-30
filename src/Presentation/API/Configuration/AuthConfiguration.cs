@@ -114,6 +114,13 @@ public static class AuthConfiguration
 				policy.RequireRole(AppRoles.Admin);
 			});
 
+			options.AddPolicy(AuthPolicies.EntityHub, policy =>
+			{
+				policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme);
+				policy.RequireAuthenticatedUser();
+				policy.RequireClaim(AuthClaimTypes.SecurityStamp);
+			});
+
 			options.DefaultPolicy = options.GetPolicy(AuthPolicies.ApiOrJwt)!;
 		});
 

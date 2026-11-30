@@ -65,6 +65,19 @@ public sealed class PiNormalizationRunnerTests : IDisposable
 		=> (await Create(script).GetStatusAsync(CancellationToken.None)).CredentialsPresent.Should().Be(connected);
 
 	[Fact]
+	public async Task Spawn_GivesTheChildAnInheritedShareOfTheHomeAliveLock()
+	{
+		if (OperatingSystem.IsWindows()) { return; }
+		var runner = Create("""
+            const fs = process.getBuiltinModule('node:fs');
+            const held = fs.fstatSync(Number(process.env.RECEIPTS_RUNNER_ALIVE_FD));
+            const lock = fs.statSync(process.env.RECEIPTS_CHATGPT_HOME + '/.node.alive');
+            console.log(JSON.stringify({type: held.dev === lock.dev && held.ino === lock.ino ? 'ready' : 'auth_required'}));
+            """);
+		(await runner.GetStatusAsync(CancellationToken.None)).CredentialsPresent.Should().BeTrue();
+	}
+
+	[Fact]
 	public async Task GetStatusAsync_RejectsEmptySuccess()
 	{
 		Func<Task> action = () => Create("").GetStatusAsync(CancellationToken.None);

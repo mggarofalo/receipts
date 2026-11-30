@@ -6,6 +6,7 @@ using Infrastructure.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Infrastructure.Tests.Services;
 
@@ -190,7 +191,7 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 		EmbeddingModelFile file = FileDefinition("model.bin", contents);
 		File.WriteAllBytes(Path.Combine(_directory, file.FileName), contents);
 		Directory.CreateDirectory(Path.Combine(_directory, EmbeddingModelOptions.MarkerFileName));
-		ErrorCountingLogger logger = new();
+		CountingLogger logger = new();
 		EmbeddingModelProvisioningService service = CreateService(new QueueMessageHandler(), logger);
 
 		Func<Task> act = () =>
@@ -206,7 +207,7 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 		byte[] contents = [44, 55, 66];
 		EmbeddingModelFile file = FileDefinition("model.bin", contents);
 		File.WriteAllBytes(Path.Combine(_directory, file.FileName), contents);
-		ErrorCountingLogger logger = new();
+		CountingLogger logger = new();
 		EmbeddingModelProvisioningService service = CreateService(new QueueMessageHandler(), logger);
 		using CancellationTokenSource cancellation = new();
 		cancellation.Cancel();
@@ -216,6 +217,111 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 
 		await act.Should().NotThrowAsync();
 		logger.ErrorCount.Should().Be(0);
+		File.Exists(Path.Combine(_directory, EmbeddingModelOptions.MarkerFileName)).Should().BeFalse();
+	}
+
+	[Fact]
+	public async Task WaitForStagedFilesAsync_FilesStagedAfterStartup_PublishesMarkerWithoutRestart()
+	{
+		// Arrange — air-gapped host: nothing is staged when the service starts.
+		byte[] contents = [7, 8, 9];
+		EmbeddingModelFile file = FileDefinition("model.bin", contents);
+		FakeTimeProvider clock = new();
+		EmbeddingModelProvisioningService service = CreateService(new QueueMessageHandler(), clock: clock);
+		using CancellationTokenSource stopping = new(TimeSpan.FromSeconds(30));
+		Task watching = service.WaitForStagedFilesAsync(_directory, [file], stopping.Token);
+		await AdvanceUntilAsync(clock, () => watching.IsCompleted, polls: 3);
+		watching.IsCompleted.Should().BeFalse("missing files keep the watch running");
+
+		// Act — the operator copies the files in.
+		File.WriteAllBytes(Path.Combine(_directory, file.FileName), contents);
+		await AdvanceUntilAsync(clock, () => watching.IsCompleted);
+
+		// Assert
+		await watching;
+		EmbeddingModelProvisioningService.IsProvisioned(_directory, [file]).Should().BeTrue();
+	}
+
+	[Fact]
+	public async Task WaitForStagedFilesAsync_UnchangedBadCopy_IsVerifiedOnceThenAcceptedWhenReplaced()
+	{
+		// Arrange — a corrupt equal-length copy is staged before startup.
+		byte[] expected = [1, 2, 3];
+		EmbeddingModelFile file = FileDefinition("model.bin", expected);
+		string path = Path.Combine(_directory, file.FileName);
+		File.WriteAllBytes(path, [3, 2, 1]);
+		CountingLogger logger = new();
+		FakeTimeProvider clock = new();
+		EmbeddingModelProvisioningService service = CreateService(new QueueMessageHandler(), logger, clock);
+		using CancellationTokenSource stopping = new(TimeSpan.FromSeconds(30));
+		Task watching = service.WaitForStagedFilesAsync(_directory, [file], stopping.Token);
+		await AdvanceUntilAsync(clock, () => watching.IsCompleted, polls: 3);
+		logger.WarningCount.Should().Be(1, "an unchanged rejected set is not hashed or reported again");
+
+		// Act — the operator replaces it with the right bytes.
+		File.WriteAllBytes(path, expected);
+		File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(5));
+		await AdvanceUntilAsync(clock, () => watching.IsCompleted);
+
+		// Assert
+		await watching;
+		EmbeddingModelProvisioningService.IsProvisioned(_directory, [file]).Should().BeTrue();
+	}
+
+	[Fact]
+	public async Task WaitForStagedFilesAsync_ErrorFixedWithoutTouchingFiles_IsRetriedAndAccepted()
+	{
+		// Arrange — correct files, but the marker cannot be written (a directory squats its path).
+		// Fixing that, like fixing permissions, changes no file size or write time.
+		byte[] contents = [5, 6, 7];
+		EmbeddingModelFile file = FileDefinition("model.bin", contents);
+		File.WriteAllBytes(Path.Combine(_directory, file.FileName), contents);
+		string marker = Path.Combine(_directory, EmbeddingModelOptions.MarkerFileName);
+		Directory.CreateDirectory(marker);
+		FakeTimeProvider clock = new();
+		EmbeddingModelProvisioningService service = CreateService(new QueueMessageHandler(), clock: clock);
+		using CancellationTokenSource stopping = new(TimeSpan.FromSeconds(30));
+		Task watching = service.WaitForStagedFilesAsync(_directory, [file], stopping.Token);
+		await AdvanceUntilAsync(clock, () => watching.IsCompleted, polls: 2);
+		watching.IsCompleted.Should().BeFalse();
+
+		// Act
+		Directory.Delete(marker);
+		await AdvanceUntilAsync(clock, () => watching.IsCompleted);
+
+		// Assert — an error is not remembered as a rejected copy.
+		await watching;
+		EmbeddingModelProvisioningService.IsProvisioned(_directory, [file]).Should().BeTrue();
+	}
+
+	[Fact]
+	public void IsProvisioned_UnreadableMarker_ReturnsFalseInsteadOfThrowing()
+	{
+		if (OperatingSystem.IsWindows()) { return; }
+		WriteFiles();
+		string marker = Path.Combine(_directory, EmbeddingModelOptions.MarkerFileName);
+		File.WriteAllText(marker, EmbeddingModelOptions.VerifiedMarker);
+		File.SetUnixFileMode(marker, UnixFileMode.None);
+		try
+		{
+			// root reads through any mode, so there is nothing to simulate.
+			try { _ = File.ReadAllText(marker); return; } catch (UnauthorizedAccessException) { }
+			EmbeddingModelProvisioningService.IsProvisioned(_directory, TestFiles).Should().BeFalse();
+		}
+		finally { File.SetUnixFileMode(marker, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
+	}
+
+	[Fact]
+	public async Task WaitForStagedFilesAsync_Stopped_CompletesWithoutMarker()
+	{
+		EmbeddingModelFile file = FileDefinition("model.bin", [1]);
+		EmbeddingModelProvisioningService service = CreateService(new QueueMessageHandler(), clock: new FakeTimeProvider());
+		using CancellationTokenSource stopping = new();
+		Task watching = service.WaitForStagedFilesAsync(_directory, [file], stopping.Token);
+
+		await stopping.CancelAsync();
+
+		await watching.WaitAsync(TimeSpan.FromSeconds(10));
 		File.Exists(Path.Combine(_directory, EmbeddingModelOptions.MarkerFileName)).Should().BeFalse();
 	}
 
@@ -288,16 +394,30 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 		File.ReadAllBytes(Path.Combine(_directory, second.FileName)).Should().Equal(secondBytes);
 	}
 
+	/// <summary>Advances the fake clock one poll at a time until <paramref name="done"/> or the poll budget runs out.</summary>
+	private static async Task AdvanceUntilAsync(FakeTimeProvider clock, Func<bool> done, int polls = 50)
+	{
+		for (int i = 0; i < polls && !done(); i++)
+		{
+			// Let the watcher reach its next timer before moving the clock past it.
+			await Task.Delay(50);
+			clock.Advance(EmbeddingModelProvisioningService.StagedFilesPollInterval);
+		}
+
+		await Task.Delay(50);
+	}
+
 	private static EmbeddingModelProvisioningService CreateService(
 		HttpMessageHandler handler,
-		ILogger<EmbeddingModelProvisioningService>? logger = null)
+		ILogger<EmbeddingModelProvisioningService>? logger = null,
+		TimeProvider? clock = null)
 	{
 		HttpClient client = new(handler);
 		TestHttpClientFactory factory = new(client);
 		return new(
 			Options.Create(new EmbeddingModelOptions { BaseUrl = "https://models.test" }),
 			factory,
-			logger ?? NullLogger<EmbeddingModelProvisioningService>.Instance, TimeProvider.System);
+			logger ?? NullLogger<EmbeddingModelProvisioningService>.Instance, clock ?? TimeProvider.System);
 	}
 
 	private static EmbeddingModelFile FileDefinition(string fileName, byte[] contents) =>
@@ -362,9 +482,11 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 		}
 	}
 
-	private sealed class ErrorCountingLogger : ILogger<EmbeddingModelProvisioningService>
+	private sealed class CountingLogger : ILogger<EmbeddingModelProvisioningService>
 	{
 		public int ErrorCount { get; private set; }
+
+		public int WarningCount { get; private set; }
 
 		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
@@ -380,6 +502,10 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 			if (logLevel == LogLevel.Error)
 			{
 				ErrorCount++;
+			}
+			else if (logLevel == LogLevel.Warning)
+			{
+				WarningCount++;
 			}
 		}
 	}

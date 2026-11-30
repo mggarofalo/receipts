@@ -84,7 +84,7 @@ public sealed partial class NormalizationCatalogTests
 					var restoredMapping = await verify.NormalizationSourceMappings.SingleAsync(row => row.Id == mapping.Id);
 					restoredMapping.TargetId.Should().Be(target.Id);
 					restoredMapping.State.Should().Be("active");
-					(await verify.NormalizationCatalogOperations.SingleAsync(row => row.Id == preview.Id)).State.Should().Be("restored");
+					(await verify.NormalizationCatalogOperations.SingleAsync(row => row.Id == preview.Id)).State.Should().Be(CatalogOperationState.Restored);
 					(await verify.NormalizationCatalogMembers.Where(row => row.OperationId == preview.Id)
 						.Select(row => row.ItemId).ToListAsync()).Should().BeEquivalentTo(ids);
 				}

@@ -48,12 +48,18 @@ public sealed class CategoryAssistanceConnectionCoordinator(IDbContextFactory<Ap
 	{
 		string fingerprint = Fingerprint(configuration);
 		await using var db = await factory.CreateDbContextAsync(ct);
+		// The worker reconciles every pass; an already-current binding needs no locks.
+		var unlocked = await db.CategoryAssistanceConnection.AsNoTracking().SingleOrDefaultAsync(row => row.Id == 1, ct);
+		if (unlocked is not null && IsBoundTo(unlocked, configuration, fingerprint))
+		{
+			return unlocked.Generation;
+		}
+
 		await using var tx = await db.Database.BeginTransactionAsync(ct);
 		await LockHeadAsync(db, ct);
 		var row = await db.CategoryAssistanceConnection.FromSqlRaw(
 			"SELECT * FROM category_assistance.\"Connection\" WHERE \"Id\"=1 FOR UPDATE").SingleAsync(ct);
-		if (row.Changing || row.Generation == Guid.Empty || row.Provider != configuration.Provider
-			|| row.Model != configuration.Model || row.ConfigurationFingerprint != fingerprint)
+		if (!IsBoundTo(row, configuration, fingerprint))
 		{
 			row.Generation = Guid.NewGuid();
 			row.Provider = configuration.Provider;
@@ -94,6 +100,10 @@ public sealed class CategoryAssistanceConnectionCoordinator(IDbContextFactory<Ap
 			&& row.Provider == configuration.Provider && row.Model == configuration.Model
 			&& row.ConfigurationFingerprint == fingerprint, ct);
 	}
+
+	private static bool IsBoundTo(CategoryAssistanceConnectionEntity row, Configuration configuration, string fingerprint)
+		=> !row.Changing && row.Generation != Guid.Empty && row.Provider == configuration.Provider
+			&& row.Model == configuration.Model && row.ConfigurationFingerprint == fingerprint;
 
 	private static async Task LockHeadAsync(ApplicationDbContext db, CancellationToken ct)
 		=> await db.TaxonomyHeads.FromSqlRaw("SELECT * FROM taxonomy.\"Head\" WHERE \"Id\"=1 FOR UPDATE").SingleAsync(ct);

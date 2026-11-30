@@ -10,6 +10,7 @@ import {
   useCategoryAssistanceSuggestions,
   useDecideSuggestion,
   useHistoricalAssistanceRecovery,
+  useHistoricalAssistanceRequest,
   useSaveCategoryAssistanceSettings,
 } from "./useCategoryAssistance";
 
@@ -159,6 +160,41 @@ describe("status-branching writes", () => {
   });
 });
 
+describe("useDecideSuggestion", () => {
+  it.each([
+    [
+      "a successful decision",
+      {
+        data: { affectedItemIds: [] },
+        error: undefined,
+        response: { status: 200 },
+      },
+    ],
+    [
+      "a refused decision",
+      { data: undefined, error: { status: 409 }, response: { status: 409 } },
+    ],
+  ])("refreshes every historical request after %s", async (_label, outcome) => {
+    mockClient.POST.mockResolvedValue(outcome);
+    const requestKey = queryKeys.historicalAssistanceRequest("actor", "op");
+    // Nothing observes this entry; keep it cached so its invalidation can be read back.
+    cache.setQueryDefaults(requestKey, { gcTime: Infinity });
+    cache.setQueryData(requestKey, { operationId: "op" });
+    const { result } = renderHook(() => useDecideSuggestion("a1"), {
+      wrapper,
+    });
+    await act(async () => {
+      await result.current.mutateAsync({
+        kind: "dismiss",
+        body: { operationId: "op" },
+      });
+    });
+    await waitFor(() =>
+      expect(cache.getQueryState(requestKey)?.isInvalidated).toBe(true),
+    );
+  });
+});
+
 describe("useHistoricalAssistanceRecovery", () => {
   it("reconciles received progress and keeps the storage outcome", async () => {
     const progress = { operationId: "op", state: "ready", groups: [] };
@@ -178,4 +214,108 @@ describe("useHistoricalAssistanceRecovery", () => {
       cache.getQueryData(queryKeys.historicalAssistanceRecovery("actor", "op")),
     ).toEqual(result.current.data);
   });
+});
+
+describe("useHistoricalAssistanceRequest", () => {
+  type RequestState =
+    components["schemas"]["CategoryAssistanceHistoricalProgress"]["state"];
+
+  function pollInterval() {
+    const query = cache.getQueryCache().find({
+      queryKey: queryKeys.historicalAssistanceRequest("actor", "op"),
+    })!;
+    const option = query.observers[0].options.refetchInterval;
+    return typeof option === "function"
+      ? option(query as Parameters<typeof option>[0])
+      : option;
+  }
+
+  it("does not poll before the request loads", () => {
+    mockClient.GET.mockReturnValue(new Promise(() => {}));
+    renderHook(() => useHistoricalAssistanceRequest("actor", "op", true), {
+      wrapper,
+    });
+    expect(pollInterval()).toBe(false);
+  });
+
+  function progressOf(state: RequestState, groupStates: string[][]) {
+    return {
+      operationId: "op",
+      createdAt: "2026-11-01T00:00:00Z",
+      groupCount: groupStates.length,
+      itemCount: groupStates.flat().length,
+      state,
+      groups: groupStates.map((states, index) => ({
+        group: {
+          store: "Store",
+          rawDescription: `item ${index}`,
+          itemCode: null,
+        },
+        itemCount: states.length,
+        attemptIds: states.map((_, attempt) => `a${index}-${attempt}`),
+        states,
+        failureReasons: states.map(() => null),
+      })),
+    };
+  }
+
+  async function intervalFor(state: RequestState, groupStates: string[][]) {
+    const progress = progressOf(state, groupStates);
+    mockClient.GET.mockResolvedValue({ data: progress, error: undefined });
+    const { result } = renderHook(
+      () => useHistoricalAssistanceRequest("actor", "op", true),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual(progress);
+    return pollInterval();
+  }
+
+  it("polls a pending request every 5 seconds", async () => {
+    expect(await intervalFor("pending", [["suggested"]])).toBe(5_000);
+  });
+
+  it.each<RequestState>(["ready", "partial", "failed"])(
+    "stops polling a %s request whose attempts are all settled",
+    async (state) => {
+      expect(
+        await intervalFor(state, [
+          ["accepted", "dismissed"],
+          ["stale", "failed"],
+          ["abstained", "indeterminate"],
+        ]),
+      ).toBe(false);
+    },
+  );
+
+  it.each<[RequestState, string]>([
+    ["partial", "abstained"],
+    ["failed", "indeterminate"],
+    ["ready", "indeterminate"],
+  ])(
+    "stops polling a %s request whose remaining attempt is %s",
+    async (state, settled) => {
+      expect(
+        await intervalFor(state, [["accepted"], ["dismissed", settled]]),
+      ).toBe(false);
+    },
+  );
+
+  it("stops polling a finished request with no groups", async () => {
+    expect(await intervalFor("ready", [])).toBe(false);
+  });
+
+  it.each<[RequestState, string]>([
+    ["ready", "suggested"],
+    ["partial", "applied"],
+    ["failed", "suggested"],
+    ["ready", "some-future-state"],
+  ])(
+    "keeps polling a %s request every 15 seconds while an attempt is %s",
+    async (state, changeable) => {
+      expect(
+        await intervalFor(state, [["accepted"], ["dismissed", changeable]]),
+      ).toBe(15_000);
+    },
+  );
 });

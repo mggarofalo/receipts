@@ -321,7 +321,7 @@ public sealed partial class NormalizationCatalogService(
 			? await context.NormalizedDescriptions.Where(target => target.Id == targetId).Select(target => target.DisplayLabel ?? target.CanonicalName).SingleOrDefaultAsync(ct)
 			: operation.NewCanonicalName;
 		int total = counts.Values.Sum();
-		return new(operation.Id, operation.Revision, operation.State, Key(operation), operation.MappingId, operation.TargetId,
+		return new(operation.Id, operation.Revision, operation.State.ToWire(), Key(operation), operation.MappingId, operation.TargetId,
 			operation.NewCanonicalName, operation.IncludeLegacyUnknown, total, total - counts.GetValueOrDefault("protected"),
 			counts.GetValueOrDefault("protected"), counts.GetValueOrDefault("applied"), counts.GetValueOrDefault("conflicted"),
 			counts.GetValueOrDefault("pending"), counts.GetValueOrDefault("undone"), operation.CreatedAt, targetName, operation.Exclude,

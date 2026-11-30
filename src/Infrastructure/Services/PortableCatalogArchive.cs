@@ -116,8 +116,7 @@ internal static partial class PortableCatalogArchive
 					case "operation":
 						var operation = Read<NormalizationCatalogOperationEntity>(payload);
 						if (operation.Id != id || operation.Members.Count != 0) { throw new InvalidOperationException("Invalid catalog operation in backup."); }
-						operation.State = "restored";
-						operation.Revision = Guid.NewGuid();
+						operation.Transition(CatalogOperationEvent.BackupImported);
 						operation.ErrorCode = "restored_observation";
 						operation.ErrorDetail = "Historical evidence restored. Source revisions changed; create a new preview to change restored purchases.";
 						var existingOperation = await context.NormalizationCatalogOperations.FindAsync([id], ct);
@@ -183,15 +182,24 @@ internal static partial class PortableCatalogArchive
 		bool activeTarget = item.NormalizedDescriptionId is Guid targetId && state.ActiveTargets.Contains(targetId);
 		ValidateReview(evidence, new Assignment(id, item.NormalizationOrigin, item.NormalizationMappingId, item.NormalizationAssignmentId),
 			NormalizationCatalogPolicy.Hash(new(location, item.Description, item.ReceiptItemCode)), item.NormalizedDescriptionId, activeTarget, mapping);
-		item.NormalizationReviewState = evidence.State;
-		item.NormalizationReviewReason = evidence.Reason;
-		item.NormalizationExclusionReason = evidence.ExclusionReason;
-		item.NormalizationReviewDecisionId = evidence.State == NormalizationReviewState.NeedsReview ? null : evidence.DecisionId;
-		item.ReviewedTargetId = evidence.TargetId;
-		item.ReviewedSourceHash = evidence.State == NormalizationReviewState.NeedsReview ? null : evidence.SourceHash;
-		item.ReviewedBy = evidence.ReviewedBy;
-		item.ReviewedAt = evidence.ReviewedAt;
-		item.ReviewMappingRevision = evidence.State == NormalizationReviewState.NeedsReview ? null : evidence.MappingRevision;
+		if (evidence.State == NormalizationReviewState.NeedsReview)
+		{
+			// Archives written before every NeedsReview write cleared its evidence can still carry leftovers.
+			item.RequireReview(evidence.Reason);
+		}
+		else
+		{
+			item.NormalizationReviewState = evidence.State;
+			item.NormalizationReviewReason = evidence.Reason;
+			// Only Excluded evidence carries a reason; older archives can hold a leftover on Verified rows.
+			item.NormalizationExclusionReason = evidence.State == NormalizationReviewState.Excluded ? evidence.ExclusionReason : null;
+			item.NormalizationReviewDecisionId = evidence.DecisionId;
+			item.ReviewedTargetId = evidence.TargetId;
+			item.ReviewedSourceHash = evidence.SourceHash;
+			item.ReviewedBy = evidence.ReviewedBy;
+			item.ReviewedAt = evidence.ReviewedAt;
+			item.ReviewMappingRevision = evidence.MappingRevision;
+		}
 		context.RestoredReviewEvidence.Add(id);
 	}
 
