@@ -3211,7 +3211,14 @@ namespace Infrastructure.Migrations
 
                     b.HasIndex("OperationId", "State", "UndoState", "ItemId");
 
-                    b.ToTable("HistoricalOperationItems", "taxonomy");
+                    b.ToTable("HistoricalOperationItems", "taxonomy", t =>
+                        {
+                            t.HasCheckConstraint("CK_HistoricalOperationItems_State", "\"State\" IN ('Pending', 'Applied', 'Conflicted', 'Skipped')");
+
+                            t.HasCheckConstraint("CK_HistoricalOperationItems_UndoRequiresApplied", "\"UndoState\" = 'Pending' OR \"State\" = 'Applied'");
+
+                            t.HasCheckConstraint("CK_HistoricalOperationItems_UndoState", "\"UndoState\" IN ('Pending', 'Applied', 'Conflicted', 'Skipped')");
+                        });
                 });
 
             modelBuilder.Entity("Infrastructure.Entities.Taxonomy.LegacyMigrationCrosswalkEntity", b =>

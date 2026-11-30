@@ -15,5 +15,5 @@ public static class RestructureLease
 	/// is: its categories are already back, and it can always be finished, so it keeps refusing edits until it is.
 	/// </summary>
 	public static bool IsAbandoned(HistoricalOperationState state, DateTimeOffset lastProgress, DateTimeOffset now) =>
-		state is HistoricalOperationState.Preview or HistoricalOperationState.Applying && now - lastProgress >= IdleLimit;
+		HistoricalReclassificationPolicy.IsApplyOpen(state) && now - lastProgress >= IdleLimit;
 }

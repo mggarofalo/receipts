@@ -35,8 +35,7 @@ internal sealed class HistoricalApprovedMappingExecutor(
 			?? throw new TaxonomyException(404, "Historical operation does not exist.");
 		if (operation.Kind != HistoricalOperationKind.ApprovedMappingV1 || operation.ApprovedMappingRevisionId is null)
 		{ throw new TaxonomyException(409, "Operation is not an approved mapping capture."); }
-		if (operation.State is HistoricalOperationState.Completed or HistoricalOperationState.Cancelled or HistoricalOperationState.Undoing or HistoricalOperationState.Undone)
-		{ return await ProgressAsync(db, operation, ct); }
+		if (!HistoricalReclassificationPolicy.IsApplyOpen(operation.State)) { return await ProgressAsync(db, operation, ct); }
 		operation.State = HistoricalReclassificationPolicy.BeginApply(operation.State);
 		var rows = await db.HistoricalOperationItems.Where(x => x.OperationId == id && x.State == HistoricalItemState.Pending)
 			.OrderBy(x => x.ItemId).Take(limit).ToListAsync(ct);
@@ -55,7 +54,7 @@ internal sealed class HistoricalApprovedMappingExecutor(
 		{
 			if (!MatchesCapture(operation, row, scope))
 			{
-				row.State = HistoricalItemState.Skipped;
+				row.State = HistoricalReclassificationPolicy.ApplyOutcome(row.State, HistoricalDecisionKind.Skip);
 				row.Reason = "invalid-capture-evidence";
 				continue;
 			}
@@ -88,7 +87,7 @@ internal sealed class HistoricalApprovedMappingExecutor(
 				resolution.CategoryId == row.TargetCategoryId && resolution.CategoryId.HasValue && resolution.ApprovalTaxonomyRevisionId.HasValue;
 			if (!eligible)
 			{
-				row.State = HistoricalItemState.Skipped;
+				row.State = HistoricalReclassificationPolicy.ApplyOutcome(row.State, HistoricalDecisionKind.Skip);
 				row.Reason = "stale-or-protected";
 				continue;
 			}
@@ -96,12 +95,12 @@ internal sealed class HistoricalApprovedMappingExecutor(
 				resolution.CategoryId!.Value, head.RevisionId, row.ExpectedAssignmentId, row.ApplyOperationId,
 				new(resolution.MappingRevisionId!.Value, resolution.ApprovalTaxonomyRevisionId!.Value, fingerprint),
 				options.Value.WritesEnabled, clock, ct);
-			row.State = HistoricalItemState.Applied;
+			row.State = HistoricalReclassificationPolicy.ApplyOutcome(row.State, HistoricalDecisionKind.Append);
 			row.AppliedAssignmentId = result.Id;
 		}
 		await db.SaveChangesAsync(ct);
 		if (!await db.HistoricalOperationItems.AnyAsync(x => x.OperationId == id && x.State == HistoricalItemState.Pending, ct))
-		{ operation.State = HistoricalOperationState.Completed; await db.SaveChangesAsync(ct); }
+		{ operation.State = HistoricalReclassificationPolicy.Complete(operation.State); await db.SaveChangesAsync(ct); }
 		await tx.CommitAsync(ct);
 		return await ProgressAsync(db, operation, ct);
 	}

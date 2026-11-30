@@ -211,7 +211,8 @@ public sealed class CategoryAssistanceAutoWriter(IDbContextFactory<ApplicationDb
 				new { attempt.Id, actor, revision, category, items = rows.Select(x => x.ItemId), evidence }))),
 			SelectionJson = JsonSerializer.Serialize(groups),
 			CapturedAt = clock.GetUtcNow(),
-			State = HistoricalOperationState.Applying
+			// Written whole in this transaction, so it is captured already applying: there is no preview to review.
+			State = HistoricalReclassificationPolicy.BeginApply(HistoricalOperationState.Preview)
 		};
 		db.HistoricalOperations.Add(operation);
 		await db.SaveChangesAsync(ct);
@@ -225,10 +226,10 @@ public sealed class CategoryAssistanceAutoWriter(IDbContextFactory<ApplicationDb
 		{
 			var result = await ClassificationService.AssignJevInTransactionAsync(db, actor, row.ItemId, category, revision,
 				row.ExpectedAssignmentId, row.ApplyOperationId, evidence, classificationOptions.Value.WritesEnabled, clock, ct);
-			row.State = HistoricalItemState.Applied;
+			row.State = HistoricalReclassificationPolicy.ApplyOutcome(row.State, HistoricalDecisionKind.Append);
 			row.AppliedAssignmentId = result.Id;
 		}
-		operation.State = HistoricalOperationState.Completed;
+		operation.State = HistoricalReclassificationPolicy.Complete(operation.State);
 		await db.SaveChangesAsync(ct);
 		return rows.Count;
 	}

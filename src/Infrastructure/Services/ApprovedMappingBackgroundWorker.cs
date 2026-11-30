@@ -46,6 +46,7 @@ public sealed class ApprovedMappingBackgroundWorker(
 		if (!options.Value.WritesEnabled) { return; }
 		await using var db = await factory.CreateDbContextAsync(ct);
 		Guid generation = await db.CategoryAssistanceSettings.AsNoTracking().Select(x => x.RestoreGeneration).SingleAsync(ct);
+		await RetireStaleSweepsAsync(db, ct);
 		var pendingQuery = from sweep in db.Set<HistoricalMappingSweepEntity>().AsNoTracking()
 						   join operation in db.HistoricalOperations.AsNoTracking() on sweep.PendingOperationId equals operation.Id
 						   where !sweep.Completed && sweep.RestoreGeneration == generation
@@ -67,7 +68,8 @@ public sealed class ApprovedMappingBackgroundWorker(
 		if (pending != null)
 		{
 			var operation = pending.Operation;
-			if (operation.State is HistoricalOperationState.Cancelled or HistoricalOperationState.Undoing or HistoricalOperationState.Undone)
+			HistoricalApplyPhase phase = HistoricalReclassificationPolicy.ApplyPhase(operation.State);
+			if (phase == HistoricalApplyPhase.Withdrawn)
 			{
 				await FinishAsync(pending.Sweep.Id, generation, ct);
 				return;
@@ -76,7 +78,7 @@ public sealed class ApprovedMappingBackgroundWorker(
 			request = new(pending.Sweep.Id, operation.Actor, operation.TaxonomyRevisionId,
 				operation.ApprovedMappingRevisionId!.Value, selection.Group, selection.ExcludedItemIds, pending.Sweep.RestoreGeneration);
 			// Apply the frozen page before capturing another; this also resumes a crash after capture.
-			if (operation.State is HistoricalOperationState.Preview or HistoricalOperationState.Applying)
+			if (phase == HistoricalApplyPhase.Open)
 			{
 				await ApplyAsync(request, operation.Id, ct);
 				return;
@@ -110,6 +112,24 @@ public sealed class ApprovedMappingBackgroundWorker(
 			await publisher.PublishAsync(new(CommittedEntityType.ReceiptItem, CommittedChangeType.Updated, SuppressToast: true));
 		}
 	}
+
+	/// <summary>
+	/// A restore gives the deployment a new generation, and a sweep from an older one can never continue: every step
+	/// requires the current generation. Close them so no checkpoint stays open forever. One statement reads the current
+	/// generation and closes in the same snapshot, so a sweep a concurrent restore's new generation started is never closed.
+	/// </summary>
+	/// <remarks>
+	/// Unlike <see cref="FinishAsync"/>, this deliberately takes neither the write gate nor
+	/// <see cref="HistoricalRestoreGeneration.RequireCurrentAsync"/>. Those fence a sweep that may still advance; this only
+	/// closes sweeps that never can. A sweep's generation is fixed when it is created, and settings is a single row whose
+	/// generation a restore changes inside its own transaction, holding that row FOR UPDATE until commit
+	/// (<see cref="CategoryAssistanceRestoreFence"/>). So this statement sees either the old generation or the new one,
+	/// never a half-finished restore, and every sweep it closes would fail the generation check on its next step anyway.
+	/// </remarks>
+	internal static Task<int> RetireStaleSweepsAsync(ApplicationDbContext db, CancellationToken ct) =>
+		db.Set<HistoricalMappingSweepEntity>()
+			.Where(sweep => !sweep.Completed && !db.CategoryAssistanceSettings.Any(x => x.RestoreGeneration == sweep.RestoreGeneration))
+			.ExecuteUpdateAsync(x => x.SetProperty(sweep => sweep.Completed, true), ct);
 
 	private async Task FinishAsync(Guid sweepId, Guid generation, CancellationToken ct)
 	{

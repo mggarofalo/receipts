@@ -46,9 +46,9 @@ internal sealed class HistoricalApprovedMappingSweep(IDbContextFactory<Applicati
 		{
 			var operation = await db.HistoricalOperations.AsNoTracking().SingleAsync(x => x.Id == pending, ct);
 			int count = await db.HistoricalOperationItems.CountAsync(x => x.OperationId == pending, ct);
-			if (operation.State is HistoricalOperationState.Preview or HistoricalOperationState.Applying)
-			{ return new(pending, count, false); }
-			if (operation.State != HistoricalOperationState.Completed)
+			HistoricalApplyPhase phase = HistoricalReclassificationPolicy.ApplyPhase(operation.State);
+			if (phase == HistoricalApplyPhase.Open) { return new(pending, count, false); }
+			if (phase == HistoricalApplyPhase.Withdrawn)
 			{ throw new TaxonomyException(409, "Sweep page cannot continue in its current state."); }
 			sweep.PendingOperationId = null;
 		}

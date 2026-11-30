@@ -344,7 +344,7 @@ public sealed class HistoricalReclassificationService(IDbContextFactory<Applicat
 			await transaction.CommitAsync(ct);
 			return await ProgressAsync(db, operation, ct);
 		}
-		if ((!reverting && operation.State is HistoricalOperationState.Completed or HistoricalOperationState.Cancelled or HistoricalOperationState.Undoing or HistoricalOperationState.Undone) ||
+		if ((!reverting && !HistoricalReclassificationPolicy.IsApplyOpen(operation.State)) ||
 			(reverting && operation.State == HistoricalOperationState.Undone))
 		{ return await ProgressAsync(db, operation, ct); }
 		TaxonomyHeadEntity head = await HeadAsync(db, ct);
@@ -401,10 +401,18 @@ public sealed class HistoricalReclassificationService(IDbContextFactory<Applicat
 				{ resultId = (await ClassificationService.AssignInTransactionAsync(db, actor, row.ItemId, command, options.Value.WritesEnabled, clock, ct)).Id; }
 				else { deferred.Add(new(row, item!, command)); }
 			}
-			HistoricalItemState state = decision.Kind switch
-			{ HistoricalDecisionKind.Append => HistoricalItemState.Applied, HistoricalDecisionKind.Conflict => HistoricalItemState.Conflicted, _ => HistoricalItemState.Skipped };
-			if (reverting) { row.UndoState = state; row.UndoAssignmentId = resultId; row.UndoReason = decision.Reason; }
-			else { row.State = state; row.AppliedAssignmentId = resultId; row.Reason = decision.Reason; }
+			if (reverting)
+			{
+				row.UndoState = HistoricalReclassificationPolicy.UndoOutcome(row.State, row.UndoState, decision.Kind);
+				row.UndoAssignmentId = resultId;
+				row.UndoReason = decision.Reason;
+			}
+			else
+			{
+				row.State = HistoricalReclassificationPolicy.ApplyOutcome(row.State, decision.Kind);
+				row.AppliedAssignmentId = resultId;
+				row.Reason = decision.Reason;
+			}
 		}
 		if (writer is not null && deferred.Count > 0)
 		{
@@ -418,7 +426,7 @@ public sealed class HistoricalReclassificationService(IDbContextFactory<Applicat
 		await db.SaveChangesAsync(ct);
 		if (!await Pending(db, id, reverting).AnyAsync(ct))
 		{
-			operation.State = reverting ? HistoricalOperationState.Undone : HistoricalOperationState.Completed;
+			operation.State = reverting ? HistoricalReclassificationPolicy.FinishUndo(operation.State) : HistoricalReclassificationPolicy.Complete(operation.State);
 			if (reverting && undone is not null) { await undone(db, ct); }
 			await db.SaveChangesAsync(ct);
 		}

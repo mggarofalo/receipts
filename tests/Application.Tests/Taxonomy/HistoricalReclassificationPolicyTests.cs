@@ -1,4 +1,5 @@
 using Application.Taxonomy;
+using FluentAssertions;
 
 namespace Application.Tests.Taxonomy;
 
@@ -106,5 +107,200 @@ public class HistoricalReclassificationPolicyTests
 			current with { TaxonomyRevisionId = Guid.NewGuid() }).Kind);
 		Assert.Equal(HistoricalDecisionKind.Conflict, HistoricalReclassificationPolicy.Undo(item, applied, Revision,
 			current with { CategorySelectable = false }).Kind);
+	}
+
+	// The trigger taxonomy.guard_historical_operation (AddHistoricalReclassification), copied independently so a
+	// change to either side fails here rather than drifting silently.
+	private static readonly (HistoricalOperationState From, HistoricalOperationState To)[] TriggerTransitions =
+	[
+		(HistoricalOperationState.Preview, HistoricalOperationState.Applying),
+		(HistoricalOperationState.Preview, HistoricalOperationState.Cancelled),
+		(HistoricalOperationState.Applying, HistoricalOperationState.Completed),
+		(HistoricalOperationState.Applying, HistoricalOperationState.Cancelled),
+		(HistoricalOperationState.Cancelled, HistoricalOperationState.Undoing),
+		(HistoricalOperationState.Completed, HistoricalOperationState.Undoing),
+		(HistoricalOperationState.Undoing, HistoricalOperationState.Undone)
+	];
+
+	public static TheoryData<HistoricalOperationState, HistoricalOperationState> AllStatePairs()
+	{
+		TheoryData<HistoricalOperationState, HistoricalOperationState> pairs = [];
+		foreach (HistoricalOperationState from in Enum.GetValues<HistoricalOperationState>())
+		{
+			foreach (HistoricalOperationState to in Enum.GetValues<HistoricalOperationState>()) { pairs.Add(from, to); }
+		}
+		return pairs;
+	}
+
+	[Fact]
+	public void AllStatePairsCoverEveryCombination() => AllStatePairs().Should().HaveCount(36);
+
+	[Theory]
+	[MemberData(nameof(AllStatePairs))]
+	public void CanTransitionMatchesTheDatabaseTriggerTableAndAllowsStayingInPlace(HistoricalOperationState from,
+		HistoricalOperationState to) =>
+		HistoricalReclassificationPolicy.CanTransition(from, to)
+			.Should().Be(from == to || TriggerTransitions.Contains((from, to)));
+
+	[Theory]
+	[InlineData(HistoricalOperationState.Applying)]
+	[InlineData(HistoricalOperationState.Completed)]
+	public void CompleteAcceptsAnApplyInProgressOrAnAlreadyCompletedOne(HistoricalOperationState state) =>
+		HistoricalReclassificationPolicy.Complete(state).Should().Be(HistoricalOperationState.Completed);
+
+	[Theory]
+	[InlineData(HistoricalOperationState.Preview)]
+	[InlineData(HistoricalOperationState.Cancelled)]
+	[InlineData(HistoricalOperationState.Undoing)]
+	[InlineData(HistoricalOperationState.Undone)]
+	public void CompleteRefusesEveryOtherState(HistoricalOperationState state) =>
+		FluentActions.Invoking(() => HistoricalReclassificationPolicy.Complete(state)).Should().Throw<InvalidOperationException>();
+
+	[Theory]
+	[InlineData(HistoricalOperationState.Undoing)]
+	[InlineData(HistoricalOperationState.Undone)]
+	public void FinishUndoAcceptsAnUndoInProgressOrAnAlreadyFinishedOne(HistoricalOperationState state) =>
+		HistoricalReclassificationPolicy.FinishUndo(state).Should().Be(HistoricalOperationState.Undone);
+
+	[Theory]
+	[InlineData(HistoricalOperationState.Preview)]
+	[InlineData(HistoricalOperationState.Applying)]
+	[InlineData(HistoricalOperationState.Completed)]
+	[InlineData(HistoricalOperationState.Cancelled)]
+	public void FinishUndoRefusesEveryOtherState(HistoricalOperationState state) =>
+		FluentActions.Invoking(() => HistoricalReclassificationPolicy.FinishUndo(state)).Should().Throw<InvalidOperationException>();
+
+	[Theory]
+	[InlineData(HistoricalOperationState.Preview, HistoricalApplyPhase.Open)]
+	[InlineData(HistoricalOperationState.Applying, HistoricalApplyPhase.Open)]
+	[InlineData(HistoricalOperationState.Completed, HistoricalApplyPhase.Completed)]
+	[InlineData(HistoricalOperationState.Cancelled, HistoricalApplyPhase.Withdrawn)]
+	[InlineData(HistoricalOperationState.Undoing, HistoricalApplyPhase.Withdrawn)]
+	[InlineData(HistoricalOperationState.Undone, HistoricalApplyPhase.Withdrawn)]
+	public void ApplyPhaseClassifiesEveryState(HistoricalOperationState state, HistoricalApplyPhase expected)
+	{
+		HistoricalReclassificationPolicy.ApplyPhase(state).Should().Be(expected);
+		HistoricalReclassificationPolicy.IsApplyOpen(state).Should().Be(expected == HistoricalApplyPhase.Open);
+	}
+
+	[Fact]
+	public void ApplyPhaseCoversEveryState() =>
+		Enum.GetValues<HistoricalOperationState>().Select(HistoricalReclassificationPolicy.ApplyPhase)
+			.Should().HaveCount(6);
+
+	[Theory]
+	[InlineData(HistoricalDecisionKind.Append, HistoricalItemState.Applied)]
+	[InlineData(HistoricalDecisionKind.Conflict, HistoricalItemState.Conflicted)]
+	[InlineData(HistoricalDecisionKind.Skip, HistoricalItemState.Skipped)]
+	public void ApplyOutcomeIsDecidedFromPending(HistoricalDecisionKind decision, HistoricalItemState expected) =>
+		HistoricalReclassificationPolicy.ApplyOutcome(HistoricalItemState.Pending, decision).Should().Be(expected);
+
+	[Theory]
+	[InlineData(HistoricalItemState.Applied)]
+	[InlineData(HistoricalItemState.Conflicted)]
+	[InlineData(HistoricalItemState.Skipped)]
+	public void ApplyOutcomeIsFinalOnceRecorded(HistoricalItemState state)
+	{
+		foreach (HistoricalDecisionKind decision in Enum.GetValues<HistoricalDecisionKind>())
+		{
+			FluentActions.Invoking(() => HistoricalReclassificationPolicy.ApplyOutcome(state, decision))
+				.Should().Throw<InvalidOperationException>();
+		}
+	}
+
+	[Theory]
+	[InlineData(HistoricalDecisionKind.Append, HistoricalItemState.Applied)]
+	[InlineData(HistoricalDecisionKind.Conflict, HistoricalItemState.Conflicted)]
+	[InlineData(HistoricalDecisionKind.Skip, HistoricalItemState.Skipped)]
+	public void UndoOutcomeIsDecidedForAnAppliedPurchaseWithPendingUndo(HistoricalDecisionKind decision,
+		HistoricalItemState expected) =>
+		HistoricalReclassificationPolicy.UndoOutcome(HistoricalItemState.Applied, HistoricalItemState.Pending, decision)
+			.Should().Be(expected);
+
+	[Fact]
+	public void UndoOutcomeRefusesUnappliedPurchasesAndRecordedUndos()
+	{
+		foreach (HistoricalItemState state in Enum.GetValues<HistoricalItemState>())
+		{
+			foreach (HistoricalItemState undoState in Enum.GetValues<HistoricalItemState>())
+			{
+				if (state == HistoricalItemState.Applied && undoState == HistoricalItemState.Pending) { continue; }
+				FluentActions.Invoking(() => HistoricalReclassificationPolicy.UndoOutcome(state, undoState,
+					HistoricalDecisionKind.Append)).Should().Throw<InvalidOperationException>($"{state}/{undoState}");
+			}
+		}
+	}
+
+	// Undo guard cases moved from OrganizationEffectPolicyTests when the two undo guards were merged.
+	private static readonly HistoricalReclassificationItem Effect = new(Guid.NewGuid(), Guid.NewGuid(),
+		new("Store", " Milk ", null), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+		Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+	private static readonly Guid AppliedAssignment = Guid.NewGuid();
+	private static readonly HistoricalCurrentState Owned = new(true, Effect.Group, Effect.ItemRevision,
+		Effect.ReceiptRevision, AppliedAssignment, Guid.NewGuid(), true);
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void UndoCanRestorePreviousCategoryOrNullWhenEffectIsStillOwned(bool previousNull)
+	{
+		HistoricalReclassificationItem effect = Effect with { PreviousCategoryId = previousNull ? null : Effect.PreviousCategoryId };
+		HistoricalReclassificationPolicy.Undo(effect, AppliedAssignment, Owned.TaxonomyRevisionId,
+			Owned with { CategorySelectable = !previousNull }).Should().Be(new HistoricalDecision(HistoricalDecisionKind.Append));
+	}
+
+	[Fact]
+	public void UndoKeepsLaterAssignmentEvenWhenCategoryCouldBeTheSame() =>
+		HistoricalReclassificationPolicy.Undo(Effect, AppliedAssignment, Owned.TaxonomyRevisionId,
+			Owned with { AssignmentId = Guid.NewGuid() })
+			.Should().Be(new HistoricalDecision(HistoricalDecisionKind.Conflict, "assignment-no-longer-owned"));
+
+	// Source text edits alone do not prevent undo (docs/historical-reclassification.md, "Conditional undo"): only the
+	// exact assignment the apply wrote proves ownership. A source edit gives the purchase new revisions, so revisions
+	// are not compared either.
+	[Theory]
+	[InlineData("store")]
+	[InlineData("description")]
+	[InlineData("code")]
+	[InlineData("item-revision")]
+	[InlineData("receipt-revision")]
+	[InlineData("all")]
+	public void UndoIsNotBlockedBySourceEditsOrRevisionChanges(string change)
+	{
+		HistoricalCurrentState current = change switch
+		{
+			"store" => Owned with { Group = Effect.Group with { Store = "store" } },
+			"description" => Owned with { Group = Effect.Group with { RawDescription = "Milk" } },
+			"code" => Owned with { Group = Effect.Group with { ItemCode = "" } },
+			"item-revision" => Owned with { ItemRevision = Guid.NewGuid() },
+			"receipt-revision" => Owned with { ReceiptRevision = Guid.NewGuid() },
+			_ => Owned with { Group = new("other", "other", "1"), ItemRevision = Guid.NewGuid(), ReceiptRevision = Guid.NewGuid() }
+		};
+		HistoricalReclassificationPolicy.Undo(Effect, AppliedAssignment, Owned.TaxonomyRevisionId, current)
+			.Should().Be(new HistoricalDecision(HistoricalDecisionKind.Append));
+	}
+
+	[Fact]
+	public void UndoSkipsMissingOrEmptyAppliedAssignmentEvidence()
+	{
+		foreach (Guid? applied in new Guid?[] { null, Guid.Empty })
+		{
+			HistoricalReclassificationPolicy.Undo(Effect, applied, Owned.TaxonomyRevisionId, Owned with { AssignmentId = applied })
+				.Should().Be(new HistoricalDecision(HistoricalDecisionKind.Skip, "not-applied"));
+		}
+	}
+
+	[Fact]
+	public void UndoPreservesUnavailablePurchase() =>
+		HistoricalReclassificationPolicy.Undo(Effect, AppliedAssignment, Owned.TaxonomyRevisionId, Owned with { Available = false })
+			.Should().Be(new HistoricalDecision(HistoricalDecisionKind.Skip, "source-unavailable"));
+
+	[Fact]
+	public void UndoRequiresCurrentTaxonomyAndSelectablePreviousCategory()
+	{
+		HistoricalReclassificationPolicy.Undo(Effect, AppliedAssignment, Guid.NewGuid(), Owned)
+			.Should().Be(new HistoricalDecision(HistoricalDecisionKind.Conflict, "taxonomy-changed"));
+		HistoricalReclassificationPolicy.Undo(Effect, AppliedAssignment, Owned.TaxonomyRevisionId, Owned with { CategorySelectable = false })
+			.Should().Be(new HistoricalDecision(HistoricalDecisionKind.Conflict, "previous-category-unavailable"));
 	}
 }

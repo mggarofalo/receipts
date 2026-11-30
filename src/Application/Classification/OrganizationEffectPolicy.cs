@@ -41,30 +41,4 @@ public static class OrganizationEffectPolicy
 			_ => OrganizationEligibility.UnknownProvenance
 		};
 	}
-
-	/// <summary>
-	/// A recorded automatic effect may be compensated only while its exact assignment and source
-	/// evidence remain current. Category equality never proves ownership. The caller supplies the
-	/// recorded effect, checks its scope/provenance, and appends compensation transactionally;
-	/// history is never deleted. CategorySelectable refers to the previous category for this call.
-	/// </summary>
-	public static HistoricalDecision Undo(HistoricalReclassificationItem effect, Guid? appliedAssignmentId,
-		Guid expectedTaxonomyRevision, HistoricalCurrentState current)
-	{
-		if (appliedAssignmentId is null || appliedAssignmentId == Guid.Empty)
-		{ return new(HistoricalDecisionKind.Skip, "not-applied"); }
-		if (!current.Available) { return new(HistoricalDecisionKind.Skip, "source-unavailable"); }
-		if (current.AssignmentId != appliedAssignmentId)
-		{ return new(HistoricalDecisionKind.Conflict, "assignment-no-longer-owned"); }
-		// Exact raw tuple equality preserves null/empty, whitespace and case differences, even
-		// when normalized discovery keys collide. Revisions also fence changes away and back.
-		if (current.Group != effect.Group || current.ItemRevision != effect.ItemRevision
-			|| current.ReceiptRevision != effect.ReceiptRevision)
-		{ return new(HistoricalDecisionKind.Conflict, "source-changed"); }
-		if (current.TaxonomyRevisionId != expectedTaxonomyRevision)
-		{ return new(HistoricalDecisionKind.Conflict, "taxonomy-changed"); }
-		if (effect.PreviousCategoryId.HasValue && !current.CategorySelectable)
-		{ return new(HistoricalDecisionKind.Conflict, "previous-category-unavailable"); }
-		return new(HistoricalDecisionKind.Append);
-	}
 }
