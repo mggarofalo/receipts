@@ -39,14 +39,32 @@ describe("decideCatalogChange", () => {
 });
 
 describe("initialChoice", () => {
-  it("prefers the suggested target over a suggested new name and keeps a missing revision null", () => {
+  it("prefers a suggested target with a revision over a suggested new name", () => {
+    expect(
+      initialChoice({
+        targetId: "t",
+        targetRevision: "r",
+        newCanonicalName: "Milk",
+      }),
+    ).toEqual({ kind: "existing", id: "t", revision: "r" });
+  });
+
+  it("starts from the suggested new name when the suggested target has no revision", () => {
     expect(
       initialChoice({
         targetId: "t",
         targetRevision: null,
         newCanonicalName: "Milk",
       }),
-    ).toEqual({ kind: "existing", id: "t", revision: null });
+    ).toEqual({ kind: "new", name: "Milk" });
+  });
+
+  it("keeps a missing revision null when the suggested target has no name to fall back on", () => {
+    expect(initialChoice({ targetId: "t", targetRevision: null })).toEqual({
+      kind: "existing",
+      id: "t",
+      revision: null,
+    });
   });
 
   it("carries the suggested revision with the target", () => {

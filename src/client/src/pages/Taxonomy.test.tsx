@@ -492,6 +492,23 @@ describe("Category tree", () => {
       { kind: "rename", categoryId: "food", name: "Groceries" },
     ]);
   });
+  it("clears a 400 rejection as soon as the reviewer edits the draft", async () => {
+    mockClient.POST.mockResolvedValueOnce(failure(400, "Name is invalid."));
+    await renderTree();
+    const d = await open("Rename", "Food");
+    await userEvent.type(d.getByLabelText("Reason"), "Update");
+    await userEvent.click(d.getByRole("button", { name: "Rename category" }));
+    expect(await d.findByRole("alert")).toHaveTextContent("Name is invalid.");
+    await userEvent.type(d.getByLabelText("Reason"), "d");
+    expect(d.queryByRole("alert")).not.toBeInTheDocument();
+    await userEvent.click(d.getByRole("button", { name: "Rename category" }));
+    await waitFor(() => expect(mockClient.POST).toHaveBeenCalledTimes(2));
+    const [first, second] = mockClient.POST.mock.calls.map(
+      ([, options]) => options.body,
+    );
+    expect(second.operationId).not.toBe(first.operationId);
+    expect(second.reason).toBe("Updated");
+  });
   it("supports opening and cancelling with the keyboard", async () => {
     await renderTree();
     const button = screen.getByRole("button", {

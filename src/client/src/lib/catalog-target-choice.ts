@@ -16,6 +16,14 @@ export function initialChoice(suggestion?: {
   targetRevision?: string | null;
   newCanonicalName?: string | null;
 }): TargetChoice {
+  // A target with no recorded revision cannot be previewed until reviewed, so
+  // a suggested name, when there is one, is the usable starting choice.
+  if (
+    suggestion?.targetId &&
+    !suggestion.targetRevision &&
+    suggestion.newCanonicalName
+  )
+    return { kind: "new", name: suggestion.newCanonicalName };
   if (suggestion?.targetId)
     return {
       kind: "existing",

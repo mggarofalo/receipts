@@ -33,10 +33,14 @@ let candidateState: Record<string, unknown>;
 let mappingState: Record<string, unknown>;
 let error: ReturnType<typeof toApiError> | null;
 let pending: boolean;
+let revokeError: ReturnType<typeof toApiError> | null;
+let revokePending: boolean;
 beforeEach(() => {
   vi.clearAllMocks();
   error = null;
   pending = false;
+  revokeError = null;
+  revokePending = false;
   candidateState = {
     data: [candidate],
     isPending: false,
@@ -59,7 +63,11 @@ beforeEach(() => {
     () =>
       ({
         preview: { mutate, error, isPending: pending },
-        revoke: { mutate: revoke, error: null, isPending: false },
+        revoke: {
+          mutate: revoke,
+          error: revokeError,
+          isPending: revokePending,
+        },
       }) as never,
   );
 });
@@ -338,14 +346,70 @@ it("recovers the conflicting proposed-name identity rather than searching the so
   expect(revoke).not.toHaveBeenCalled();
 });
 
+describe("only the latest catalog action speaks for the form", () => {
+  const mapping = {
+    id: candidate.id,
+    revision: candidate.revision,
+    source,
+    targetId: candidate.id,
+    targetName: "Beef Franks",
+    state: "active",
+    approvedAt: "2026-01-01T00:00:00Z",
+  };
+  async function failPreviewThenConfirmRevoke() {
+    mappingState = { ...mappingState, data: [mapping] };
+    const user = userEvent.setup();
+    const view = render(
+      <CatalogSourceReview source={source} onPreview={vi.fn()} />,
+    );
+    await user.click(screen.getByRole("radio", { name: /Beef Franks/ }));
+    await user.click(
+      screen.getByRole("button", { name: "Preview historical changes" }),
+    );
+    error = toApiError(503, { detail: "Preview failed upstream." });
+    view.rerender(<CatalogSourceReview source={source} onPreview={vi.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Preview failed upstream.",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Revoke future reuse" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Confirm revoke" }));
+    expect(revoke).toHaveBeenCalledOnce();
+    return view;
+  }
+
+  it("shows a later revoke failure instead of an earlier preview failure", async () => {
+    const { rerender } = await failPreviewThenConfirmRevoke();
+    revokeError = toApiError(409, { detail: "Mapping changed; reload it." });
+    rerender(<CatalogSourceReview source={source} onPreview={vi.fn()} />);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Mapping changed; reload it.");
+    expect(alert).not.toHaveTextContent("Preview failed upstream.");
+  });
+
+  it("clears an earlier preview failure once a later revoke succeeds", async () => {
+    const { rerender } = await failPreviewThenConfirmRevoke();
+    // The preview mutation still holds its old error; the revoke settled cleanly.
+    rerender(<CatalogSourceReview source={source} onPreview={vi.fn()} />);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Preview historical changes" }),
+    ).toBeEnabled();
+  });
+});
+
 describe("a suggested target without a revision", () => {
   const suggestion = {
     targetId: candidate.id,
     targetRevision: null,
     newCanonicalName: "Hot dogs",
   };
+  const unnamed = { targetId: candidate.id, targetRevision: null };
   const previewButton = () =>
     screen.getByRole("button", { name: "Preview historical changes" });
+  const nameInput = () =>
+    screen.getByRole("textbox", { name: "Or propose a new canonical name" });
   function expectExactlyOneTarget(body: Record<string, unknown>) {
     expect(body.exclude).toBe(false);
     expect((body.targetId == null) !== (body.newCanonicalName == null)).toBe(
@@ -353,7 +417,7 @@ describe("a suggested target without a revision", () => {
     );
   }
 
-  it("keeps preview disabled until the reviewer reviews the candidate revision, then sends only the target", async () => {
+  it("pre-fills the suggested name and sends only that name", async () => {
     const user = userEvent.setup();
     render(
       <CatalogSourceReview
@@ -362,6 +426,52 @@ describe("a suggested target without a revision", () => {
         onPreview={vi.fn()}
       />,
     );
+    expect(nameInput()).toHaveValue("Hot dogs");
+    expect(previewButton()).toBeEnabled();
+    await user.click(previewButton());
+
+    expect(mutate).toHaveBeenCalledTimes(1);
+    const body = mutate.mock.calls[0][0];
+    expect(body).toMatchObject({
+      targetId: null,
+      targetRevision: null,
+      newCanonicalName: "Hot dogs",
+    });
+    expectExactlyOneTarget(body);
+  });
+
+  it("sends only the target once the reviewer picks and reviews the suggested candidate", async () => {
+    const user = userEvent.setup();
+    render(
+      <CatalogSourceReview
+        source={source}
+        suggestion={suggestion}
+        onPreview={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole("radio", { name: /Beef Franks/ }));
+    expect(nameInput()).toHaveValue("");
+    await user.click(previewButton());
+
+    const body = mutate.mock.calls[0][0];
+    expect(body).toMatchObject({
+      targetId: candidate.id,
+      targetRevision: candidate.revision,
+      newCanonicalName: null,
+    });
+    expectExactlyOneTarget(body);
+  });
+
+  it("keeps preview disabled without a suggested name until the reviewer reviews the candidate revision", async () => {
+    const user = userEvent.setup();
+    render(
+      <CatalogSourceReview
+        source={source}
+        suggestion={unnamed}
+        onPreview={vi.fn()}
+      />,
+    );
+    expect(nameInput()).toHaveValue("");
     expect(previewButton()).toBeDisabled();
     await user.click(previewButton());
     expect(mutate).not.toHaveBeenCalled();
@@ -382,7 +492,7 @@ describe("a suggested target without a revision", () => {
     expectExactlyOneTarget(body);
   });
 
-  it("enables preview when the reviewer picks a candidate, then sends only that target", async () => {
+  it("sends only another candidate the reviewer picks", async () => {
     const other = {
       ...candidate,
       id: "10000000-0000-0000-0000-000000000002",
@@ -398,8 +508,6 @@ describe("a suggested target without a revision", () => {
         onPreview={vi.fn()}
       />,
     );
-    expect(previewButton()).toBeDisabled();
-
     await user.click(screen.getByRole("radio", { name: /Other franks/ }));
     expect(previewButton()).toBeEnabled();
     await user.click(previewButton());
@@ -413,7 +521,7 @@ describe("a suggested target without a revision", () => {
     expectExactlyOneTarget(body);
   });
 
-  it("sends only the new name once the reviewer types one", async () => {
+  it("sends only the name the reviewer types in place of the suggestion", async () => {
     const user = userEvent.setup();
     render(
       <CatalogSourceReview
@@ -422,10 +530,8 @@ describe("a suggested target without a revision", () => {
         onPreview={vi.fn()}
       />,
     );
-    await user.type(
-      screen.getByRole("textbox", { name: "Or propose a new canonical name" }),
-      "  Turkey Franks ",
-    );
+    await user.clear(nameInput());
+    await user.type(nameInput(), "  Turkey Franks ");
     expect(previewButton()).toBeEnabled();
     await user.click(previewButton());
 
@@ -438,13 +544,13 @@ describe("a suggested target without a revision", () => {
     expectExactlyOneTarget(body);
   });
 
-  it("keeps preview disabled when the suggested candidate is not in the shortlist", async () => {
+  it("keeps preview disabled without a suggested name when the suggested candidate is not in the shortlist", async () => {
     candidateState = { ...candidateState, data: [] };
     const user = userEvent.setup();
     render(
       <CatalogSourceReview
         source={source}
-        suggestion={suggestion}
+        suggestion={unnamed}
         onPreview={vi.fn()}
       />,
     );

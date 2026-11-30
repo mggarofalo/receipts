@@ -429,3 +429,92 @@ it.each(["Change remembered category", "Revoke remembered category"])(
     );
   },
 );
+
+it("keeps a rejected change locked when the refresh cannot reload the inspection", async () => {
+  let inspectFails = false;
+  post.mockImplementation(async (path) => {
+    if (!path.endsWith("inspect"))
+      return { error: { status: 422, detail: "Change rejected" } };
+    return inspectFails
+      ? { error: { status: 503, detail: "Inspection unavailable" } }
+      : { data: inspection };
+  });
+  renderPanel();
+  await ready();
+  await reason();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Change remembered category" }),
+  );
+  await screen.findByText("Change rejected");
+  inspectFails = true;
+  await userEvent.click(
+    screen.getByRole("button", { name: "Refresh remembered category" }),
+  );
+  await screen.findByText("Inspection unavailable");
+  expect(screen.getByText("Change rejected")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Change remembered category" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: /reason/i })).toBeDisabled();
+  expect(writes()).toHaveLength(1);
+});
+
+it("disables both changes while the inspection on screen failed to refresh", async () => {
+  let inspectFails = false;
+  post.mockImplementation(async (path) => {
+    if (!path.endsWith("inspect")) return { data: { id: "new" } };
+    return inspectFails
+      ? { error: { status: 503, detail: "Inspection unavailable" } }
+      : { data: inspection };
+  });
+  renderPanel();
+  await ready();
+  expect(
+    screen.getByRole("button", { name: "Change remembered category" }),
+  ).toBeEnabled();
+  inspectFails = true;
+  await userEvent.click(
+    screen.getByRole("button", { name: "Refresh remembered category" }),
+  );
+  await screen.findByText("Inspection unavailable");
+  // The failed refetch keeps the stale inspection on screen.
+  expect(screen.getByText("Remembered category: Dairy")).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Change remembered category" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Revoke remembered category" }),
+  ).toBeDisabled();
+  expect(writes()).toHaveLength(0);
+});
+
+it("disables a first approval while the inspection on screen failed to refresh", async () => {
+  let inspectFails = false;
+  post.mockImplementation(async (path) => {
+    if (!path.endsWith("inspect")) return { data: { id: "first" } };
+    return inspectFails
+      ? { error: { status: 503, detail: "Inspection unavailable" } }
+      : {
+          data: {
+            ...inspection,
+            mapping: null,
+            category: null,
+            disposition: "missing",
+          },
+        };
+  });
+  renderPanel();
+  await screen.findByText("Remembered category: None");
+  expect(
+    screen.getByRole("button", { name: "Remember for future matches" }),
+  ).toBeEnabled();
+  inspectFails = true;
+  await userEvent.click(
+    screen.getByRole("button", { name: "Refresh remembered category" }),
+  );
+  await screen.findByText("Inspection unavailable");
+  expect(
+    screen.getByRole("button", { name: "Remember for future matches" }),
+  ).toBeDisabled();
+  expect(writes()).toHaveLength(0);
+});

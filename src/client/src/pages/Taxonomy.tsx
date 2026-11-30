@@ -107,7 +107,7 @@ function TaxonomyEditor({
         : action === "move" || action === "rename"
           ? subtree.length
           : 1;
-  const { state, submit, refresh } = useTaxonomyChangeRequest({
+  const { state, submit, refresh, discard } = useTaxonomyChangeRequest({
     refetch: refetchCurrentTaxonomy,
     onSaved: (saved, body) => {
       const change = body.changes[0];
@@ -191,7 +191,10 @@ function TaxonomyEditor({
                   id="taxonomy-name"
                   required
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    discard();
+                  }}
                 />
               </div>
             )}
@@ -202,7 +205,10 @@ function TaxonomyEditor({
                   id="taxonomy-parent"
                   className="w-full rounded-md border bg-background p-2"
                   value={parentId}
-                  onChange={(e) => setParentId(e.target.value)}
+                  onChange={(e) => {
+                    setParentId(e.target.value);
+                    discard();
+                  }}
                 >
                   <option value="">Top level (no parent)</option>
                   {rows
@@ -229,7 +235,10 @@ function TaxonomyEditor({
                 id="taxonomy-reason"
                 required
                 value={reason}
-                onChange={(e) => setReason(e.target.value)}
+                onChange={(e) => {
+                  setReason(e.target.value);
+                  discard();
+                }}
               />
             </div>
           </fieldset>

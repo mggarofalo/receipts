@@ -69,6 +69,9 @@ export function RememberCategory({
   const saving = state.kind === "saving";
   const failed = state.kind === "failed" ? state : undefined;
   const locked = saving || !!failed;
+  // Either read failing (including a failed refresh, which keeps stale data)
+  // means the values on screen cannot back a new change.
+  const stale = inspection.isError || taxonomy.isError;
   const currentRows = categoryPaths(taxonomy.data?.nodes ?? []);
   const preselectedCategoryId =
     classification?.categoryId || preferredCategoryId;
@@ -126,6 +129,7 @@ export function RememberCategory({
     if (
       !isAdmin() ||
       locked ||
+      stale ||
       alreadyRemembered ||
       (differentMapping && confirmedHeadId !== head?.id) ||
       !inspected ||
@@ -159,10 +163,16 @@ export function RememberCategory({
 
   async function refresh() {
     if (saving) return;
+    const [inspectionResult, taxonomyResult] = await Promise.all([
+      inspection.refetch(),
+      taxonomy.refetch(),
+    ]);
+    // A failed refetch resolves with the stale cached data; it is not a
+    // refresh. Keep any failed request locked; the query alerts say why.
+    if (inspectionResult.isError || taxonomyResult.isError) return;
     setState({ kind: "idle" });
     change.reset();
     setConfirmedHeadId(undefined);
-    await Promise.all([inspection.refetch(), taxonomy.refetch()]);
   }
 
   const content = (
@@ -273,6 +283,7 @@ export function RememberCategory({
                 size="sm"
                 disabled={
                   locked ||
+                  stale ||
                   !valid ||
                   alreadyRemembered ||
                   (differentMapping && confirmedHeadId !== head?.id) ||
@@ -294,6 +305,7 @@ export function RememberCategory({
                   variant="outline"
                   disabled={
                     locked ||
+                    stale ||
                     inspection.isFetching ||
                     taxonomy.isFetching ||
                     inspected?.taxonomyRevisionId !== taxonomy.data?.id

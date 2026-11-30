@@ -29,6 +29,39 @@ export type CatalogSuggestion = {
   suggestionRunRevision?: string;
 };
 
+type CatalogAction = "preview" | "revoke";
+
+/** The latest catalog request this review sent, and how it ended. */
+type CatalogRequestState =
+  | { kind: "idle" }
+  | { kind: "pending"; action: CatalogAction }
+  | { kind: "failed"; action: CatalogAction; error: Error };
+
+interface MutationView {
+  isPending: boolean;
+  error: Error | null;
+}
+
+/**
+ * Only the latest action speaks for the form, so an older preview failure
+ * never masks a revoke outcome (or survives a successful revoke).
+ */
+function catalogRequest(
+  latest: CatalogAction | null,
+  mutations: Record<CatalogAction, MutationView>,
+): CatalogRequestState {
+  if (!latest) return { kind: "idle" };
+  const { isPending, error } = mutations[latest];
+  if (isPending) return { kind: "pending", action: latest };
+  if (error) return { kind: "failed", action: latest, error };
+  return { kind: "idle" };
+}
+
+const failureFallback: Record<CatalogAction, string> = {
+  preview: "The preview could not be prepared. Try again.",
+  revoke: "The mapping could not be revoked. Try again.",
+};
+
 export function CatalogSourceReview({
   source,
   suggestion,
@@ -51,6 +84,7 @@ export function CatalogSourceReview({
     suggestion?.includeLegacyUnknown ?? false,
   );
   const [revokeId, setRevokeId] = useState<string | null>(null);
+  const [latestAction, setLatestAction] = useState<CatalogAction | null>(null);
   const intent = useRef<{ fingerprint: string; id: string } | null>(null);
   const targetId = target.kind === "existing" ? target.id : undefined;
   const selected = candidates.data?.find(
@@ -59,8 +93,9 @@ export function CatalogSourceReview({
   // The existing choice keeps the revision the reviewer saw until they
   // explicitly review a newer one.
   const decision = decideCatalogChange(exclude, target);
-  const pending = preview.isPending || revoke.isPending;
-  const error = preview.error ?? revoke.error;
+  const request = catalogRequest(latestAction, { preview, revoke });
+  const pending = request.kind === "pending";
+  const failed = request.kind === "failed" ? request : undefined;
   return (
     <section
       className="space-y-4 rounded-lg border p-4"
@@ -239,17 +274,21 @@ export function CatalogSourceReview({
           const fingerprint = JSON.stringify(body);
           if (intent.current?.fingerprint !== fingerprint)
             intent.current = { fingerprint, id: crypto.randomUUID() };
+          setLatestAction("preview");
           preview.mutate({ ...body, clientRequestId: intent.current.id });
         }}
       >
-        {preview.isPending
+        {request.kind === "pending" && request.action === "preview"
           ? "Preparing preview..."
           : "Preview historical changes"}
       </Button>
-      {error && (
+      {failed && (
         <div role="alert" className="space-y-2 text-destructive">
-          <p>{extractErrorMessage(error)}</p>
-          <PendingIdentityRecovery error={error} source={source} />
+          <p>
+            {extractErrorMessage(failed.error) ??
+              failureFallback[failed.action]}
+          </p>
+          <PendingIdentityRecovery error={failed.error} source={source} />
         </div>
       )}
       <section className="space-y-2" aria-label="Saved source mappings">
@@ -281,11 +320,12 @@ export function CatalogSourceReview({
                     <Button
                       variant="destructive"
                       disabled={pending}
-                      onClick={() =>
+                      onClick={() => {
+                        setLatestAction("revoke");
                         revoke.mutate(mapping, {
                           onSuccess: () => setRevokeId(null),
-                        })
-                      }
+                        });
+                      }}
                     >
                       Confirm revoke
                     </Button>
