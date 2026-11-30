@@ -1,5 +1,6 @@
 import type { components } from "@/generated/api";
 import type { CategoryChoice } from "@/lib/category-paths";
+import type { RequestFailure } from "@/lib/request-failure";
 
 type S = components["schemas"];
 export type Group = S["HistoricalGroupSummary"];
@@ -83,7 +84,7 @@ export interface CleanupState {
 export type CleanupAction =
   | { type: "searchTyped"; text: string }
   | { type: "browseChanged"; change: Partial<GroupBrowse> }
-  | { type: "groupToggled"; group: Group }
+  | { type: "groupToggled"; group: Group; visible: Group[] }
   | { type: "visiblePageToggled"; visible: Group[] }
   | { type: "targetChosen"; group: string; choice: CategoryChoice }
   | { type: "bulkTargetChosen"; choice: CategoryChoice | undefined }
@@ -100,7 +101,12 @@ export type CleanupAction =
       operationId: string;
       undo?: UndoIntent;
     }
-  | { type: "requestFailed"; view: string | null; message: string }
+  | {
+      type: "requestFailed";
+      view: string | null;
+      message: string;
+      failure: RequestFailure;
+    }
   | { type: "requestSettled" }
   | { type: "operationOpened" };
 
@@ -128,11 +134,42 @@ function without<T>(record: Record<string, T>, key: string) {
   return next;
 }
 
-function toggleGroup(state: CleanupState, group: Group): CleanupState {
+/**
+ * Checks or unchecks one group. The cap counts the checked groups on the visible page — the
+ * same rows the page lists, counts and previews — so a group that left the page after a refetch
+ * does not hold a slot.
+ */
+function toggleGroup(
+  state: CleanupState,
+  group: Group,
+  visible: Group[],
+): CleanupState {
   const id = groupId(group.group);
   if (state.selected[id]) return { ...state, selected: without(state.selected, id) };
-  if (Object.keys(state.selected).length >= MAX_SELECTED_GROUPS) return state;
+  if (selectedRows(state, visible).length >= MAX_SELECTED_GROUPS) return state;
   return { ...state, selected: { ...state.selected, [id]: group } };
+}
+
+/**
+ * A definitive rejection means the server kept nothing, so resending the same body cannot
+ * succeed: drop the failed request's pending intent and let the next attempt build a fresh one.
+ * An uncertain outcome (timeout, network, 5xx) keeps it, so a retry stays idempotent.
+ */
+function releaseRejectedIntent(state: CleanupState): CleanupState {
+  const request = state.request;
+  switch (request.kind) {
+    case "disposition":
+      return {
+        ...state,
+        pendingDispositions: without(state.pendingDispositions, request.group),
+      };
+    case "preview":
+      return { ...state, pendingPreview: undefined };
+    // An undo intent is never released: once the server has frozen an operation's undo it only
+    // accepts that exact body, so a rebuilt one could only fail differently.
+    default:
+      return state;
+  }
 }
 
 export function cleanupReducer(
@@ -143,6 +180,8 @@ export function cleanupReducer(
     case "searchTyped":
       return { ...state, searchDraft: action.text };
     case "browseChanged":
+      // The selection a sent preview froze must stay on screen until it is confirmed or retried.
+      if (state.pendingPreview) return state;
       return {
         ...state,
         browse: { ...state.browse, offset: 0, ...action.change },
@@ -152,7 +191,9 @@ export function cleanupReducer(
       };
     case "groupToggled":
       // A sent preview freezes its choices until it is confirmed or retried.
-      return state.pendingPreview ? state : toggleGroup(state, action.group);
+      return state.pendingPreview
+        ? state
+        : toggleGroup(state, action.group, action.visible);
     case "visiblePageToggled": {
       if (state.pendingPreview) return state;
       const all =
@@ -160,7 +201,7 @@ export function cleanupReducer(
         action.visible.every((row) => state.selected[groupId(row.group)]);
       return action.visible
         .filter((row) => Boolean(state.selected[groupId(row.group)]) === all)
-        .reduce(toggleGroup, state);
+        .reduce((next, row) => toggleGroup(next, row, action.visible), state);
     }
     case "targetChosen":
       return {
@@ -217,7 +258,7 @@ export function cleanupReducer(
       };
     case "requestFailed":
       return {
-        ...state,
+        ...(action.failure === "retryable" ? state : releaseRejectedIntent(state)),
         request: { kind: "idle" },
         error: { view: action.view, message: action.message },
       };

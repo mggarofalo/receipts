@@ -71,10 +71,10 @@ const success = (data: unknown) => ({
   error: undefined,
   response: new Response(null, { status: 200 }),
 });
-const failure = (detail: string) => ({
+const failure = (detail: string, status = 503) => ({
   data: undefined,
-  error: { status: 503, detail },
-  response: new Response(null, { status: 503 }),
+  error: { status, detail },
+  response: new Response(null, { status }),
 });
 
 beforeEach(() => {
@@ -310,6 +310,76 @@ it("retries a disposition with its original CAS version and operation ID", async
   expect(second).toEqual(first);
   expect(first.expectedVersion).toBe(0);
   expect(first.operationId).toBeTruthy();
+});
+
+it("shows the group buttons again after a disposition is rejected with 409", async () => {
+  mockClient.PUT.mockResolvedValueOnce(
+    failure("Disposition changed elsewhere", 409),
+  );
+  renderWithQueryClient(<HistoricalCleanup />);
+  const dairy = within((await screen.findByText("Dairy")).closest("li")!);
+  await userEvent.click(dairy.getByRole("button", { name: "Later" }));
+  expect(
+    await screen.findByText(/Disposition changed elsewhere/),
+  ).toBeInTheDocument();
+  expect(dairy.getByRole("button", { name: "Later" })).toBeEnabled();
+  expect(dairy.getByRole("button", { name: "Leave as is" })).toBeEnabled();
+  expect(
+    dairy.queryByRole("button", { name: "Retry Later" }),
+  ).not.toBeInTheDocument();
+});
+
+describe("a failed preview", () => {
+  async function capturePreview() {
+    renderWithQueryClient(<HistoricalCleanup />);
+    await screen.findByText("Dairy");
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Select Dairy at Shop" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Bulk destination" }),
+    );
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Reason for reclassification" }),
+      "Refine",
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Capture server preview" }),
+    );
+  }
+
+  it("keeps the frozen preview for retry and locks paging after a 503", async () => {
+    mockClient.POST.mockResolvedValueOnce(failure("Preview timed out"));
+    await capturePreview();
+    expect(
+      await screen.findByRole("button", { name: "Retry server preview" }),
+    ).toBeEnabled();
+    expect(screen.getByText(/Preview timed out/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(
+      screen.getByRole("checkbox", { name: "Select Dairy at Shop" }),
+    ).toBeDisabled();
+  });
+
+  it("unfreezes the choices after a 409 so a fresh preview can be built", async () => {
+    mockClient.POST.mockResolvedValueOnce(
+      failure("Taxonomy changed since you chose", 409),
+    );
+    await capturePreview();
+    expect(
+      await screen.findByText(/Taxonomy changed since you chose/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Capture server preview" }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: "Retry server preview" }),
+    ).not.toBeInTheDocument();
+    const dairy = screen.getByRole("checkbox", { name: "Select Dairy at Shop" });
+    expect(dairy).toBeEnabled();
+    expect(dairy).toBeChecked();
+    expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+  });
 });
 
 it("allows a new selection after returning from a captured preview", async () => {

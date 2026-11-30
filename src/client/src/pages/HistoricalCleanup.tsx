@@ -21,6 +21,7 @@ import { usePageTitle } from "@/hooks/usePageTitle";
 import { CategoryPathPicker } from "@/components/categories/CategoryPathPicker";
 import { HistoricalAssistance } from "@/components/categories/HistoricalAssistance";
 import { categoryPaths } from "@/lib/category-paths";
+import { classifyRequestFailure } from "@/lib/request-failure";
 import { formatCurrency } from "@/lib/format";
 import {
   cleanupReducer,
@@ -50,6 +51,12 @@ type Progress = S["HistoricalProgress"];
 const OPERATION_PARAM = "operation";
 const message = (error: unknown) =>
   extractErrorMessage(error) ?? "Request failed. Try again.";
+const failed = (view: string | null, cause: unknown, suffix = "") => ({
+  type: "requestFailed" as const,
+  view,
+  message: `${message(cause)}${suffix}`,
+  failure: classifyRequestFailure(cause),
+});
 
 export function HistoricalCleanup() {
   usePageTitle("Clean up history");
@@ -62,6 +69,8 @@ export function HistoricalCleanup() {
     state;
   const offset = browse.offset;
   const busy = isBusy(state);
+  // A sent preview freezes its page of choices until it is confirmed, retried or rejected.
+  const browseLocked = !!pendingPreview;
   const error = errorFor(state, operationId);
   const itemOffset = itemOffsetFor(state, operationId);
   const undoIntent = operationId ? state.undoIntents[operationId] : undefined;
@@ -102,7 +111,7 @@ export function HistoricalCleanup() {
     dispatch({ type: "operationOpened" });
   }
   function toggle(row: Group) {
-    dispatch({ type: "groupToggled", group: row });
+    dispatch({ type: "groupToggled", group: row, visible });
   }
   async function setDisposition(row: Group, value: Disposition["disposition"]) {
     const key = groupId(row.group);
@@ -121,7 +130,7 @@ export function HistoricalCleanup() {
       await groups.refetch();
       dispatch({ type: "requestSettled" });
     } catch (cause) {
-      dispatch({ type: "requestFailed", view: null, message: message(cause) });
+      dispatch(failed(null, cause));
     }
   }
   async function preview() {
@@ -142,13 +151,14 @@ export function HistoricalCleanup() {
     try {
       const data = await previewReclassification.mutateAsync(intent);
       if (!data) throw new Error("Preview unavailable");
-      dispatch({ type: "previewCaptured" });
-      chooseOperation(intent.operationId);
-      await cache.invalidateQueries({ queryKey: queryKeys.historicalOperations });
-      dispatch({ type: "requestSettled" });
     } catch (cause) {
-      dispatch({ type: "requestFailed", view: null, message: message(cause) });
+      dispatch(failed(null, cause));
+      return;
     }
+    dispatch({ type: "previewCaptured" });
+    dispatch({ type: "requestSettled" });
+    chooseOperation(intent.operationId);
+    void cache.invalidateQueries({ queryKey: queryKeys.historicalOperations });
   }
   async function advance(step: OperationStep) {
     if (!operationId) return;
@@ -188,11 +198,9 @@ export function HistoricalCleanup() {
       ]);
       dispatch({ type: "requestSettled" });
     } catch (cause) {
-      dispatch({
-        type: "requestFailed",
-        view: operationId,
-        message: `${message(cause)} Refresh progress before retrying.`,
-      });
+      dispatch(
+        failed(operationId, cause, " Refresh progress before retrying."),
+      );
     }
   }
 
@@ -466,7 +474,12 @@ export function HistoricalCleanup() {
                   }
                 />
               </div>
-              <Button type="submit" variant="outline" className="self-end">
+              <Button
+                type="submit"
+                variant="outline"
+                className="self-end"
+                disabled={browseLocked}
+              >
                 Search
               </Button>
             </form>
@@ -474,6 +487,7 @@ export function HistoricalCleanup() {
               State
               <select
                 aria-label="State"
+                disabled={browseLocked}
                 className="block h-9 rounded-md border bg-background px-2"
                 value={browse.state}
                 onChange={(event) =>
@@ -494,6 +508,7 @@ export function HistoricalCleanup() {
               Disposition
               <select
                 aria-label="Disposition"
+                disabled={browseLocked}
                 className="block h-9 rounded-md border bg-background px-2"
                 value={browse.disposition}
                 onChange={(event) =>
@@ -523,6 +538,7 @@ export function HistoricalCleanup() {
               Order groups
               <select
                 aria-label="Order groups"
+                disabled={browseLocked}
                 className="block h-9 max-w-full rounded-md border bg-background px-2"
                 value={browse.sort}
                 onChange={(event) =>
@@ -684,7 +700,7 @@ export function HistoricalCleanup() {
               <div className="flex gap-2">
                 <Button
                   variant="outline"
-                  disabled={offset === 0}
+                  disabled={browseLocked || offset === 0}
                   onClick={() =>
                     dispatch({
                       type: "browseChanged",
@@ -696,7 +712,7 @@ export function HistoricalCleanup() {
                 </Button>
                 <Button
                   variant="outline"
-                  disabled={groups.data.nextOffset === null}
+                  disabled={browseLocked || groups.data.nextOffset === null}
                   onClick={() =>
                     dispatch({
                       type: "browseChanged",

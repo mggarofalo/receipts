@@ -1,4 +1,5 @@
 import type { CategoryChoice } from "@/lib/category-paths";
+import type { RequestFailure } from "@/lib/request-failure";
 import {
   cleanupReducer,
   errorFor,
@@ -47,8 +48,12 @@ const choice = (categoryId: string): CategoryChoice => ({
   path: [],
 });
 
+const rows = (count: number, prefix = "Group") =>
+  Array.from({ length: count }, (_, i) => row(`${prefix} ${i}`));
+
 const dairy = row("Dairy");
 const bread = row("Bread");
+const page = [dairy, bread];
 const dairyId = groupId(dairy.group);
 const breadId = groupId(bread.group);
 
@@ -72,10 +77,30 @@ const undoIntent: UndoIntent = {
   limit: 100,
 };
 
-const toggled = (group: Group): CleanupAction => ({
+const toggled = (group: Group, visible: Group[] = page): CleanupAction => ({
   type: "groupToggled",
   group,
+  visible,
 });
+
+const failed = (
+  failure: RequestFailure,
+  view: string | null = null,
+  message = "Failed",
+): CleanupAction => ({ type: "requestFailed", view, message, failure });
+
+const dispositionSent: CleanupAction = {
+  type: "dispositionSent",
+  group: dairyId,
+  intent: dispositionIntent,
+};
+
+const undoSent: CleanupAction = {
+  type: "stepSent",
+  step: "undo",
+  operationId: "op-1",
+  undo: undoIntent,
+};
 
 /** A state with a preview sent but not yet confirmed. */
 function previewing(): CleanupState {
@@ -118,6 +143,16 @@ describe("browseChanged", () => {
     expect(state.bulkTarget).toBeUndefined();
     expect(state.browse.query).toBe("milk");
   });
+
+  it("is ignored while a preview is pending, keeping the frozen selection", () => {
+    const state = previewing();
+    const next = from(state, {
+      type: "browseChanged",
+      change: { offset: 25, sort: "largestAmount" },
+    });
+    expect(next).toBe(state);
+    expect(next.selected).toEqual({ [dairyId]: dairy });
+  });
 });
 
 describe("groupToggled", () => {
@@ -127,18 +162,25 @@ describe("groupToggled", () => {
     expect(from(selected, toggled(dairy)).selected).toEqual({});
   });
 
-  it(`stops adding groups at ${MAX_SELECTED_GROUPS}`, () => {
-    const rows = Array.from({ length: MAX_SELECTED_GROUPS + 1 }, (_, i) =>
-      row(`Group ${i}`),
-    );
-    const state = run(...rows.map(toggled));
+  it(`stops adding groups at ${MAX_SELECTED_GROUPS} on the visible page`, () => {
+    const visible = rows(MAX_SELECTED_GROUPS + 1);
+    const state = run(...visible.map((group) => toggled(group, visible)));
     expect(Object.keys(state.selected)).toHaveLength(MAX_SELECTED_GROUPS);
-    expect(state.selected[groupId(rows[MAX_SELECTED_GROUPS].group)]).toBe(
+    expect(state.selected[groupId(visible[MAX_SELECTED_GROUPS].group)]).toBe(
       undefined,
     );
     // Deselecting still works at the cap.
-    const fewer = from(state, toggled(rows[0]));
+    const fewer = from(state, toggled(visible[0], visible));
     expect(Object.keys(fewer.selected)).toHaveLength(MAX_SELECTED_GROUPS - 1);
+  });
+
+  it("does not count selected groups that are no longer on the page", () => {
+    const before = rows(MAX_SELECTED_GROUPS, "Old");
+    const full = run(...before.map((group) => toggled(group, before)));
+    expect(Object.keys(full.selected)).toHaveLength(MAX_SELECTED_GROUPS);
+    // A refetch replaced the page; the old selections hold no slot.
+    const state = from(full, toggled(dairy, page));
+    expect(state.selected[dairyId]).toBe(dairy);
   });
 
   it("is ignored while a preview is pending", () => {
@@ -152,7 +194,7 @@ describe("visiblePageToggled", () => {
   it("selects every visible group when not all are selected", () => {
     const state = run(toggled(dairy), {
       type: "visiblePageToggled",
-      visible: [dairy, bread],
+      visible: page,
     });
     expect(Object.keys(state.selected).sort()).toEqual(
       [dairyId, breadId].sort(),
@@ -162,17 +204,29 @@ describe("visiblePageToggled", () => {
   it("clears the visible groups when all are selected", () => {
     const state = run(toggled(dairy), toggled(bread), {
       type: "visiblePageToggled",
-      visible: [dairy, bread],
+      visible: page,
     });
     expect(state.selected).toEqual({});
   });
 
   it("respects the selection cap", () => {
-    const rows = Array.from({ length: MAX_SELECTED_GROUPS + 5 }, (_, i) =>
-      row(`Group ${i}`),
-    );
-    const state = run({ type: "visiblePageToggled", visible: rows });
+    const state = run({
+      type: "visiblePageToggled",
+      visible: rows(MAX_SELECTED_GROUPS + 5),
+    });
     expect(Object.keys(state.selected)).toHaveLength(MAX_SELECTED_GROUPS);
+  });
+
+  it("does not count selected groups that are no longer on the page", () => {
+    const before = rows(MAX_SELECTED_GROUPS, "Old");
+    const visible = rows(MAX_SELECTED_GROUPS, "New");
+    const state = run(
+      { type: "visiblePageToggled", visible: before },
+      { type: "visiblePageToggled", visible },
+    );
+    expect(visible.every((group) => state.selected[groupId(group.group)])).toBe(
+      true,
+    );
   });
 
   it("does nothing for an empty page", () => {
@@ -184,24 +238,15 @@ describe("visiblePageToggled", () => {
 
   it("is ignored while a preview is pending", () => {
     const state = previewing();
-    expect(
-      from(state, { type: "visiblePageToggled", visible: [dairy, bread] }),
-    ).toBe(state);
+    expect(from(state, { type: "visiblePageToggled", visible: page })).toBe(
+      state,
+    );
   });
 });
 
 describe("disposition lifecycle", () => {
-  const sent: CleanupAction = {
-    type: "dispositionSent",
-    group: dairyId,
-    intent: dispositionIntent,
-  };
-
   it("stores the intent, marks the request in flight and clears the error", () => {
-    const state = run(
-      { type: "requestFailed", view: null, message: "Old failure" },
-      sent,
-    );
+    const state = run(failed("retryable", null, "Old failure"), dispositionSent);
     expect(state.pendingDispositions).toEqual({ [dairyId]: dispositionIntent });
     expect(state.request).toEqual({ kind: "disposition", group: dairyId });
     expect(state.error).toBeUndefined();
@@ -209,7 +254,7 @@ describe("disposition lifecycle", () => {
   });
 
   it("forgets the intent and the group's selection once saved", () => {
-    const state = run(toggled(dairy), toggled(bread), sent, {
+    const state = run(toggled(dairy), toggled(bread), dispositionSent, {
       type: "dispositionSaved",
       group: dairyId,
     });
@@ -217,16 +262,37 @@ describe("disposition lifecycle", () => {
     expect(state.selected).toEqual({ [breadId]: bread });
   });
 
-  it("keeps the pending intent after a failure so a retry resends it", () => {
-    const state = run(sent, {
-      type: "requestFailed",
-      view: null,
-      message: "Connection lost",
-    });
+  it("keeps the pending intent after a retryable failure so a retry resends it", () => {
+    const state = run(
+      dispositionSent,
+      failed("retryable", null, "Connection lost"),
+    );
     expect(state.request).toEqual({ kind: "idle" });
     expect(state.pendingDispositions[dairyId]).toBe(dispositionIntent);
     expect(state.error).toEqual({ view: null, message: "Connection lost" });
   });
+
+  it.each<RequestFailure>(["conflict", "rejected"])(
+    "releases the pending intent after a %s failure",
+    (failure) => {
+      const other: CleanupAction = {
+        type: "dispositionSent",
+        group: breadId,
+        intent: { ...dispositionIntent, group: bread.group },
+      };
+      const state = run(
+        other,
+        failed("retryable"),
+        dispositionSent,
+        failed(failure, null, "Changed elsewhere"),
+      );
+      expect(state.request).toEqual({ kind: "idle" });
+      expect(state.pendingDispositions[dairyId]).toBeUndefined();
+      // Only the failed request's intent is released.
+      expect(state.pendingDispositions[breadId]).toBeDefined();
+      expect(state.error).toEqual({ view: null, message: "Changed elsewhere" });
+    },
+  );
 });
 
 describe("preview lifecycle", () => {
@@ -240,36 +306,34 @@ describe("preview lifecycle", () => {
     expect(from(captured, toggled(bread)).selected[breadId]).toBe(bread);
   });
 
-  it("keeps the pending preview after a failure", () => {
-    const state = from(previewing(), {
-      type: "requestFailed",
-      view: null,
-      message: "Timed out",
-    });
+  it("keeps the pending preview after a retryable failure", () => {
+    const state = from(previewing(), failed("retryable"));
     expect(state.pendingPreview).toBe(previewIntent);
     expect(isBusy(state)).toBe(false);
   });
+
+  it.each<RequestFailure>(["conflict", "rejected"])(
+    "releases the pending preview after a %s failure, unfreezing the choices",
+    (failure) => {
+      const state = from(previewing(), failed(failure));
+      expect(state.pendingPreview).toBeUndefined();
+      expect(isBusy(state)).toBe(false);
+      // The selection survives and is editable again.
+      expect(state.selected).toEqual({ [dairyId]: dairy });
+      expect(from(state, toggled(bread)).selected[breadId]).toBe(bread);
+    },
+  );
 });
 
 describe("stepSent", () => {
   it("records the undo intent for its operation", () => {
-    const state = run({
-      type: "stepSent",
-      step: "undo",
-      operationId: "op-1",
-      undo: undoIntent,
-    });
+    const state = run(undoSent);
     expect(state.undoIntents).toEqual({ "op-1": undoIntent });
     expect(state.request).toEqual({ kind: "undo", operationId: "op-1" });
   });
 
   it("leaves undo intents alone for a step without one", () => {
-    const before = run({
-      type: "stepSent",
-      step: "undo",
-      operationId: "op-1",
-      undo: undoIntent,
-    });
+    const before = run(undoSent);
     const state = from(
       before,
       { type: "requestSettled" },
@@ -280,20 +344,46 @@ describe("stepSent", () => {
   });
 
   it("clears a previous error", () => {
-    const state = run(
-      { type: "requestFailed", view: "op-1", message: "Failed" },
-      { type: "stepSent", step: "cancel", operationId: "op-1" },
-    );
+    const state = run(failed("retryable", "op-1"), {
+      type: "stepSent",
+      step: "cancel",
+      operationId: "op-1",
+    });
     expect(state.error).toBeUndefined();
   });
+
+  // The server accepts only the frozen body once an undo has started, so no failure releases it.
+  it.each<RequestFailure>(["retryable", "conflict", "rejected"])(
+    "keeps the undo intent after a %s failure",
+    (failure) => {
+      const state = run(undoSent, failed(failure, "op-1"));
+      expect(state.undoIntents["op-1"]).toBe(undoIntent);
+      expect(undoReasonFor(state, "op-1")).toBe("Frozen reason");
+      expect(state.request).toEqual({ kind: "idle" });
+      expect(state.error).toEqual({ view: "op-1", message: "Failed" });
+    },
+  );
+
+  it.each<RequestFailure>(["conflict", "rejected"])(
+    "keeps every intent when an apply fails with %s",
+    (failure) => {
+      const before = run(undoSent, { type: "requestSettled" }, dispositionSent, {
+        type: "requestSettled",
+      });
+      const state = from(
+        before,
+        { type: "stepSent", step: "apply", operationId: "op-1" },
+        failed(failure, "op-1"),
+      );
+      expect(state.undoIntents).toBe(before.undoIntents);
+      expect(state.pendingDispositions).toBe(before.pendingDispositions);
+    },
+  );
 });
 
 describe("operationOpened and requestSettled", () => {
   it("operationOpened clears the error", () => {
-    const state = run(
-      { type: "requestFailed", view: null, message: "Failed" },
-      { type: "operationOpened" },
-    );
+    const state = run(failed("retryable"), { type: "operationOpened" });
     expect(state.error).toBeUndefined();
   });
 
@@ -337,28 +427,20 @@ describe("selectors", () => {
   });
 
   it("undoReasonFor prefers the frozen intent's reason over a draft", () => {
-    const state = run(
-      { type: "stepSent", step: "undo", operationId: "op-1", undo: undoIntent },
-      { type: "requestSettled" },
-      { type: "undoReasonTyped", operationId: "op-1", text: "Something else" },
-    );
+    const state = run(undoSent, { type: "requestSettled" }, {
+      type: "undoReasonTyped",
+      operationId: "op-1",
+      text: "Something else",
+    });
     expect(undoReasonFor(state, "op-1")).toBe("Frozen reason");
   });
 
   it("errorFor shows the error only in the view it was raised in", () => {
-    const listError = run({
-      type: "requestFailed",
-      view: null,
-      message: "List failed",
-    });
+    const listError = run(failed("retryable", null, "List failed"));
     expect(errorFor(listError, null)).toBe("List failed");
     expect(errorFor(listError, "op-1")).toBe("");
 
-    const opError = run({
-      type: "requestFailed",
-      view: "op-1",
-      message: "Apply failed",
-    });
+    const opError = run(failed("retryable", "op-1", "Apply failed"));
     expect(errorFor(opError, "op-1")).toBe("Apply failed");
     expect(errorFor(opError, "op-2")).toBe("");
     expect(errorFor(opError, null)).toBe("");
@@ -370,7 +452,7 @@ describe("selectors", () => {
       { type: "targetChosen", group: dairyId, choice: choice("milk") },
       { type: "bulkTargetChosen", choice: choice("bakery") },
     );
-    expect(previewChoices(state, [dairy, bread])).toEqual([
+    expect(previewChoices(state, page)).toEqual([
       { group: dairy.group, targetCategoryId: "milk" },
       { group: bread.group, targetCategoryId: "bakery" },
     ]);
