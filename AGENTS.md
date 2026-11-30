@@ -41,7 +41,7 @@ If a PR looks like a blocker, report it and stop — do not close it.
 
 Conventional Commits: `<type>(<scope>): <description>`. Enforced by `commit-msg` hook and CI PR title check. See **[docs/development.md](docs/development.md#commit-convention)** for types, scopes, and config.
 
-The `pre-commit` hook runs the full build and unit-test pipeline. It takes 5–10 minutes, and longer when other worktrees are building at the same time. Run `git commit` as a background command rather than with a foreground timeout (foreground commands are capped at 10 minutes, which kills the hook partway), and wait for it to finish before you push. Don't chain it after other slow commands. See [docs/development.md](docs/development.md#pre-commit-hook) for quick mode.
+The `pre-commit` hook runs only the checks the staged paths can affect. It prints the scope it chose, and `PRECOMMIT_ALL=1` forces every check. A docs-only commit finishes in seconds, but a commit that touches .NET or client code still runs that side's build and tests: about 2–5 minutes for one side and 5–10 for both, longer when other worktrees are building at the same time. Run `git commit` as a background command rather than with a foreground timeout (foreground commands are capped at 10 minutes, which kills the hook partway), and wait for it to finish before you push. Don't chain it after other slow commands. See [docs/development.md](docs/development.md#pre-commit-hook) for the scoping rules and quick mode.
 
 ### Breaking API changes
 
