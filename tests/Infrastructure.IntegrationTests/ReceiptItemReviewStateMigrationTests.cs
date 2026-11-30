@@ -13,7 +13,7 @@ namespace Infrastructure.IntegrationTests;
 [Trait("Prerequisite", "Postgres")]
 public class ReceiptItemReviewStateMigrationTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
-	private const string Previous = "20261130031921_RequireSyncedAtForSyncedYnabRecords";
+	private const string Previous = "20261130034507_MakeHistoricalOperationTransitionsExplicit";
 	private const string Migration = "20261130041109_ConstrainReceiptItemReviewState";
 	private static readonly DateTimeOffset ReviewedAt = new(2026, 11, 1, 12, 0, 0, TimeSpan.Zero);
 

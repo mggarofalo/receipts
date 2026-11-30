@@ -10,6 +10,7 @@ public class ReceiptItemEntityConfiguration : IEntityTypeConfiguration<ReceiptIt
 	/// <summary>
 	/// The SQL form of <see cref="NormalizationReview"/>'s invariants. NeedsReview may keep leftover evidence columns,
 	/// because the SQL downgrade guards do not clear all of them; the application ignores them.
+	/// Line endings are normalised so the constraint text does not depend on how this file was checked out.
 	/// </summary>
 	internal static readonly string ReviewEvidenceCheckSql =
 		$"""
@@ -20,7 +21,7 @@ public class ReceiptItemEntityConfiguration : IEntityTypeConfiguration<ReceiptIt
 			AND (("NormalizationReviewReason" = '{NormalizationReviewReason.ApprovedMapping.ToWire()}' AND "ReviewMappingRevision" IS NOT NULL)
 				OR ("ReviewMappingRevision" IS NULL AND "NormalizationReviewReason" = CASE "NormalizationReviewState"
 					WHEN 'Verified' THEN '{NormalizationReviewReason.PurchaseReview.ToWire()}' ELSE '{NormalizationReviewReason.PurchaseExclusion.ToWire()}' END)))
-		""";
+		""".ReplaceLineEndings("\n");
 
 	private static string Quoted(IEnumerable<NormalizationReviewReason> reasons) => string.Join(", ", reasons.Select(reason => $"'{reason.ToWire()}'"));
 
