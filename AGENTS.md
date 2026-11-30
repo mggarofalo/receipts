@@ -41,6 +41,8 @@ If a PR looks like a blocker, report it and stop — do not close it.
 
 Conventional Commits: `<type>(<scope>): <description>`. Enforced by `commit-msg` hook and CI PR title check. See **[docs/development.md](docs/development.md#commit-convention)** for types, scopes, and config.
 
+The `pre-commit` hook runs the full build and unit-test pipeline. It takes 5–10 minutes, and longer when other worktrees are building at the same time. Run `git commit` as a background command rather than with a foreground timeout (foreground commands are capped at 10 minutes, which kills the hook partway), and wait for it to finish before you push. Don't chain it after other slow commands. See [docs/development.md](docs/development.md#pre-commit-hook) for quick mode.
+
 ### Breaking API changes
 
 The **API Breaking Changes** CI gate (`scripts/check-breaking.mjs`) fails any PR that makes an incompatible change to `openapi/spec.yaml`. When the break is intended, do both:
