@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
@@ -50,6 +51,36 @@ beforeEach(async () => {
   } as ReturnType<typeof ynab.useYnabConnectionStatus>);
 });
 
+type SyncResponse = { results: Record<string, unknown>[] };
+type SyncOutcome =
+  | { data: SyncResponse }
+  | { error: Error }
+  | { pending: true };
+
+/**
+ * Mirror the real mutation: `data` and `isError` describe the latest call only.
+ * Each `mutate` consumes the next queued outcome.
+ */
+async function mockSyncMemosOutcomes(...outcomes: SyncOutcome[]) {
+  const ynab = await import("@/hooks/useYnab");
+  const queue = [...outcomes];
+  vi.mocked(ynab.useSyncYnabMemos).mockImplementation(function useMockSync() {
+    const [latest, setLatest] = useState<SyncOutcome | undefined>();
+    return mockMutationResult({
+      mutate: (receiptId: string) => {
+        mockSyncMemosMutate(receiptId);
+        const next = queue.shift();
+        if (next) setLatest(next);
+      },
+      data: latest && "data" in latest ? latest.data : undefined,
+      error: latest && "error" in latest ? latest.error : null,
+      isError: !!latest && "error" in latest,
+      isSuccess: !!latest && "data" in latest,
+      isPending: !!latest && "pending" in latest,
+    });
+  });
+}
+
 describe("YnabMemoSyncContent", () => {
   it("renders the card title and sync button", () => {
     renderWithProviders(<YnabMemoSyncContent receiptId="r1" />);
@@ -66,10 +97,7 @@ describe("YnabMemoSyncContent", () => {
 
     await user.click(screen.getByRole("button", { name: /Sync Memos/i }));
 
-    expect(mockSyncMemosMutate).toHaveBeenCalledWith(
-      "r-clicked",
-      expect.any(Object),
-    );
+    expect(mockSyncMemosMutate).toHaveBeenCalledWith("r-clicked");
   });
 
   it("disables the sync button while sync is pending", async () => {
@@ -117,20 +145,8 @@ describe("YnabMemoSyncContent", () => {
       failed: 0,
       total: 4,
     });
-    // Simulate that results have been set (non-empty) so CardContent renders
-    // We need to trigger the internal state — use a spy on useSyncYnabMemos
-    // to capture the onSuccess callback and call it, or simply verify the
-    // live region exists when results are populated by inspecting the DOM.
-    //
-    // Since results is internal state initialized to undefined, and the live
-    // region is inside the conditional render (results && results.length > 0),
-    // we verify the region structure when results are present by checking
-    // aria-live is on the correct wrapper when the component renders with data.
-    //
-    // We test this indirectly: after a sync click that yields results, the
-    // live region should be in the DOM with aria-live="polite".
-    const mutateWithCallback = vi.fn().mockImplementation((_id, opts) => {
-      opts?.onSuccess?.({
+    await mockSyncMemosOutcomes({
+      data: {
         results: [
           {
             localTransactionId: "tx-1",
@@ -139,11 +155,8 @@ describe("YnabMemoSyncContent", () => {
             ambiguousCandidates: null,
           },
         ],
-      });
+      },
     });
-    vi.mocked(ynab.useSyncYnabMemos).mockReturnValue(
-      mockMutationResult({ mutate: mutateWithCallback }),
-    );
 
     const user = userEvent.setup();
     renderWithProviders(<YnabMemoSyncContent receiptId="r1" />);
@@ -169,8 +182,8 @@ describe("YnabMemoSyncContent", () => {
       }));
       const reason =
         "A unique match could not be confirmed because another local payment may claim this transaction.";
-      mockSyncMemosMutate.mockImplementation((_id, options) =>
-        options.onSuccess({
+      await mockSyncMemosOutcomes({
+        data: {
           results: [
             {
               localTransactionId: "local-1",
@@ -180,8 +193,8 @@ describe("YnabMemoSyncContent", () => {
               ambiguousCandidates: candidates,
             },
           ],
-        }),
-      );
+        },
+      });
       const user = userEvent.setup();
       renderWithProviders(<YnabMemoSyncContent receiptId="receipt-1" />);
       await user.click(screen.getByRole("button", { name: "Sync Memos" }));
@@ -221,4 +234,61 @@ describe("YnabMemoSyncContent", () => {
       expect(mockSyncMemosMutate).toHaveBeenCalledTimes(2);
     },
   );
+
+  it("drops the previous results when a re-sync fails", async () => {
+    await mockSyncMemosOutcomes(
+      {
+        data: {
+          results: [
+            {
+              localTransactionId: "tx-1",
+              outcome: "noMatch",
+              error: "No YNAB transaction matched",
+              ambiguousCandidates: null,
+            },
+          ],
+        },
+      },
+      { error: new Error("YNAB unavailable") },
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<YnabMemoSyncContent receiptId="r1" />);
+    await user.click(screen.getByRole("button", { name: "Sync Memos" }));
+    expect(screen.getByText("No YNAB transaction matched")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Sync Memos" }));
+
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(
+      screen.queryByText("No YNAB transaction matched"),
+    ).not.toBeInTheDocument();
+    expect(mockSyncMemosMutate).toHaveBeenCalledTimes(2);
+  });
+
+  it("hides the previous results while a re-sync is in flight", async () => {
+    await mockSyncMemosOutcomes(
+      {
+        data: {
+          results: [
+            {
+              localTransactionId: "tx-1",
+              outcome: "synced",
+              error: null,
+              ambiguousCandidates: null,
+            },
+          ],
+        },
+      },
+      { pending: true },
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<YnabMemoSyncContent receiptId="r1" />);
+    await user.click(screen.getByRole("button", { name: "Sync Memos" }));
+    expect(document.querySelector("[aria-live='polite']")).not.toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Sync Memos" }));
+
+    expect(screen.getByRole("button", { name: /Syncing/i })).toBeDisabled();
+    expect(document.querySelector("[aria-live='polite']")).toBeNull();
+  });
 });

@@ -18,6 +18,7 @@ interface YnabReceiptCardProps {
   isUnavailable?: boolean;
   syncStatusUnavailable?: boolean;
   persistedSyncStatus?: ReceiptYnabSyncStatusValue;
+  persistedSyncStatusUpdatedAt?: number;
 }
 
 /**
@@ -32,6 +33,7 @@ export function YnabReceiptCard({
   isUnavailable = false,
   syncStatusUnavailable = false,
   persistedSyncStatus,
+  persistedSyncStatusUpdatedAt,
 }: YnabReceiptCardProps) {
   if (!isAvailable) return null;
 
@@ -62,6 +64,7 @@ export function YnabReceiptCard({
               receiptId={receiptId}
               hasTransactions={hasTransactions}
               persistedSyncStatus={persistedSyncStatus}
+              persistedSyncStatusUpdatedAt={persistedSyncStatusUpdatedAt}
               syncStatusUnavailable={syncStatusUnavailable}
             />
           </section>

@@ -582,18 +582,15 @@ it("cannot dispatch an obsolete candidate choice while a new memo sync is pendin
   await clickAction("Sync Memos");
   await started.promise;
   try {
-    const resolve = screen.getByRole("button", { name: "Resolve" });
-    await user.click(resolve);
-    const staleDialog = screen.queryByRole("dialog", {
-      name: "Resolve Ambiguous Match",
-    });
-    if (staleDialog) {
-      const select = within(staleDialog).getAllByRole("button", {
-        name: "Select",
-      })[0];
-      expect.soft(select).toBeDisabled();
-      await user.click(select);
-    }
+    // The pending re-sync owns the results: the previous attempt's candidates are gone.
+    expect
+      .soft(screen.queryByRole("button", { name: "Resolve" }))
+      .not.toBeInTheDocument();
+    expect
+      .soft(
+        screen.queryByRole("dialog", { name: "Resolve Ambiguous Match" }),
+      )
+      .not.toBeInTheDocument();
     expect
       .soft(calls.filter((call) => call.path === "sync-memos/resolve"))
       .toHaveLength(0);
