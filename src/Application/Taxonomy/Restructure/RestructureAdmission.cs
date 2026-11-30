@@ -20,6 +20,6 @@ public static class RestructureAdmission
 	/// Whether a restructure in <paramref name="state"/> is still being applied or undone. Nothing else may begin, or begin
 	/// undoing, while one is.
 	/// </summary>
-	public static bool IsUnfinished(HistoricalOperationState state) => state is HistoricalOperationState.Preview
-		or HistoricalOperationState.Applying or HistoricalOperationState.Undoing;
+	public static bool IsUnfinished(HistoricalOperationState state) =>
+		HistoricalReclassificationPolicy.IsApplyOpen(state) || state == HistoricalOperationState.Undoing;
 }
