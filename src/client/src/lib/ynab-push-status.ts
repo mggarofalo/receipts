@@ -47,3 +47,31 @@ export function resolveYnabPushStatus(
     ? attempt.operationStatus
     : persisted.status;
 }
+
+export interface YnabPushView {
+  /** The status to show: the push response until a newer persisted read lands. */
+  status: ReceiptYnabSyncStatusValue | undefined;
+  /** This session's push synced, and nothing newer contradicts it. */
+  attemptSucceeded: boolean;
+  /**
+   * A newer persisted read reports synced although this push did not; the push's
+   * own warnings and errors no longer describe the receipt.
+   */
+  attemptSuperseded: boolean;
+}
+
+export function describeYnabPush(
+  attempt: YnabPushAttempt | undefined,
+  persisted: PersistedYnabSyncStatus,
+): YnabPushView {
+  const status = resolveYnabPushStatus(attempt, persisted);
+  return {
+    status,
+    attemptSucceeded:
+      attempt?.operationStatus === "synced" && status === "synced",
+    attemptSuperseded:
+      attempt !== undefined &&
+      attempt.operationStatus !== "synced" &&
+      status === "synced",
+  };
+}

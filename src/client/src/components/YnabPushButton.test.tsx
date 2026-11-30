@@ -304,8 +304,9 @@ describe("YnabPushButton", () => {
   );
   describe("when a persisted status is read after the push response", () => {
     async function mockPushResult(
-      operationStatus: "pending" | "synced",
+      operationStatus: "pending" | "synced" | "failed",
       receivedAt: number,
+      overrides: Record<string, unknown> = {},
     ) {
       const ynab = await import("@/hooks/useYnab");
       vi.mocked(ynab.usePushYnabTransactions).mockReturnValue(
@@ -328,10 +329,77 @@ describe("YnabPushButton", () => {
             error: operationStatus === "pending" ? "Push still settling" : null,
             unmappedCategories: [],
             receivedAt,
+            ...overrides,
           },
         }),
       );
     }
+
+    it("keeps 'Pushed to YNAB' and the pushed summary when a newer read confirms the synced push", async () => {
+      // Regression: a confirming read used to flip the label to "Already pushed".
+      await mockPushResult("synced", 1000);
+
+      renderWithProviders(
+        <YnabPushButton
+          receiptId="r1"
+          hasTransactions
+          persistedSyncStatus="synced"
+          persistedSyncStatusUpdatedAt={2000}
+        />,
+      );
+
+      expect(
+        screen.getByRole("button", { name: "Pushed to YNAB" }),
+      ).toBeDisabled();
+      expect(
+        screen.queryByRole("button", { name: /already pushed/i }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByText("1 transaction(s) pushed")).toBeInTheDocument();
+      expect(
+        screen.getByLabelText("YNAB sync status: Synced"),
+      ).toBeInTheDocument();
+    });
+
+    it("hides a pending push's error once a newer read reports synced", async () => {
+      await mockPushResult("pending", 1000);
+
+      renderWithProviders(
+        <YnabPushButton
+          receiptId="r1"
+          hasTransactions
+          persistedSyncStatus="synced"
+          persistedSyncStatusUpdatedAt={2000}
+        />,
+      );
+
+      expect(screen.queryByText("Push still settling")).not.toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("keeps a failed push's error and unmapped envelopes when a newer read reports notSynced", async () => {
+      await mockPushResult("failed", 1000, {
+        error: "Unmapped envelopes found.",
+        unmappedCategories: ["Gas"],
+      });
+
+      renderWithProviders(
+        <YnabPushButton
+          receiptId="r1"
+          hasTransactions
+          persistedSyncStatus="notSynced"
+          persistedSyncStatusUpdatedAt={2000}
+        />,
+      );
+
+      expect(screen.getByText("Unmapped envelopes found.")).toBeInTheDocument();
+      expect(
+        screen.getByText(/Unmapped envelopes: Gas\. Link them in/),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByLabelText("YNAB sync status: Not Synced"),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Push to YNAB" })).toBeEnabled();
+    });
 
     it("shows a later persisted Synced status instead of the stale pending push result", async () => {
       await mockPushResult("pending", 1000);

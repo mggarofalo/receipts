@@ -1,4 +1,5 @@
 import {
+  describeYnabPush,
   isPushAttemptCurrent,
   isUnsettledYnabSyncStatus,
   resolveYnabPushStatus,
@@ -54,5 +55,88 @@ describe("isUnsettledYnabSyncStatus", () => {
     [undefined, false],
   ] as const)("%s → %s", (status, expected) => {
     expect(isUnsettledYnabSyncStatus(status)).toBe(expected);
+  });
+});
+
+describe("describeYnabPush", () => {
+  const pushed = (
+    operationStatus: YnabPushAttempt["operationStatus"],
+  ): YnabPushAttempt => ({ operationStatus, receivedAt: 1000 });
+
+  it("describes the persisted status alone when there is no attempt", () => {
+    expect(
+      describeYnabPush(undefined, { status: "synced", updatedAt: 2000 }),
+    ).toEqual({
+      status: "synced",
+      attemptSucceeded: false,
+      attemptSuperseded: false,
+    });
+  });
+
+  it("reports a current synced attempt as succeeded", () => {
+    expect(describeYnabPush(pushed("synced"), {})).toEqual({
+      status: "synced",
+      attemptSucceeded: true,
+      attemptSuperseded: false,
+    });
+  });
+
+  it("keeps a synced attempt succeeded when a newer read confirms it", () => {
+    expect(
+      describeYnabPush(pushed("synced"), { status: "synced", updatedAt: 2000 }),
+    ).toEqual({
+      status: "synced",
+      attemptSucceeded: true,
+      attemptSuperseded: false,
+    });
+  });
+
+  it("drops a synced attempt's success when a newer read contradicts it", () => {
+    expect(
+      describeYnabPush(pushed("synced"), { status: "failed", updatedAt: 2000 }),
+    ).toEqual({
+      status: "failed",
+      attemptSucceeded: false,
+      attemptSuperseded: false,
+    });
+  });
+
+  it.each(["pending", "unknown", "failed", "notSynced"] as const)(
+    "marks a %s attempt superseded once a newer read reports synced",
+    (operationStatus) => {
+      expect(
+        describeYnabPush(pushed(operationStatus), {
+          status: "synced",
+          updatedAt: 2000,
+        }),
+      ).toEqual({
+        status: "synced",
+        attemptSucceeded: false,
+        attemptSuperseded: true,
+      });
+    },
+  );
+
+  it("does not supersede an unsynced attempt while the synced read predates it", () => {
+    expect(
+      describeYnabPush(pushed("pending"), { status: "synced", updatedAt: 500 }),
+    ).toEqual({
+      status: "pending",
+      attemptSucceeded: false,
+      attemptSuperseded: false,
+    });
+  });
+
+  it("does not supersede a failed attempt when a newer read reports notSynced", () => {
+    expect(
+      describeYnabPush(pushed("failed"), {
+        status: "notSynced",
+        updatedAt: 2000,
+      }),
+    ).toEqual({
+      status: "notSynced",
+      attemptSucceeded: false,
+      attemptSuperseded: false,
+    });
   });
 });

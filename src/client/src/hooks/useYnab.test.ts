@@ -1517,6 +1517,29 @@ describe("useYnab", () => {
       expect(statusRequestCount()).toBe(2);
     });
 
+    it("keeps statusMap identity across a poll that returns identical data", async () => {
+      mockStatuses("pending");
+      const { result } = renderHook(
+        () => useReceiptYnabSyncStatuses(["r1", "r2"]),
+        { wrapper: createWrapper() },
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      const firstMap = result.current.statusMap;
+      const firstUpdatedAt = result.current.statusesUpdatedAt;
+      expect(firstMap.get("r2")).toBe("pending");
+
+      // A fresh but equal response object: structural sharing keeps query.data.
+      mockStatuses("pending");
+      await act(async () =>
+        vi.advanceTimersByTimeAsync(UNSETTLED_SYNC_STATUS_POLL_MS),
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+
+      expect(statusRequestCount()).toBe(2);
+      expect(result.current.statusesUpdatedAt).toBeGreaterThan(firstUpdatedAt);
+      expect(result.current.statusMap).toBe(firstMap);
+    });
+
     it.each(["synced", "failed", "notSynced"])(
       "does not poll when every status is settled (%s)",
       async (syncStatus) => {

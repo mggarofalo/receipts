@@ -780,13 +780,18 @@ export function useReceiptYnabSyncStatuses(
         : false,
   });
   const base = useStableQuery(query);
-  return useMemo(() => {
-    const statusMap = new Map<string, ReceiptYnabSyncStatusValue>();
+  // Keep the map's identity across polls that return unchanged data.
+  const statusMap = useMemo(() => {
+    const map = new Map<string, ReceiptYnabSyncStatusValue>();
     for (const item of query.data?.data ?? []) {
-      statusMap.set(item.receiptId, item.syncStatus);
+      map.set(item.receiptId, item.syncStatus);
     }
-    return { ...base, statusMap, statusesUpdatedAt: query.dataUpdatedAt };
-  }, [base, query.data, query.dataUpdatedAt]);
+    return map;
+  }, [query.data]);
+  return useMemo(
+    () => ({ ...base, statusMap, statusesUpdatedAt: query.dataUpdatedAt }),
+    [base, statusMap, query.dataUpdatedAt],
+  );
 }
 
 export function useYnabRateLimitStatus(enabled = true) {

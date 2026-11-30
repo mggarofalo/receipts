@@ -7,10 +7,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { YnabSyncBadge } from "@/components/YnabSyncBadge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { extractErrorMessage } from "@/lib/problem-details";
-import {
-  isPushAttemptCurrent,
-  resolveYnabPushStatus,
-} from "@/lib/ynab-push-status";
+import { describeYnabPush } from "@/lib/ynab-push-status";
 
 interface YnabPushButtonProps {
   receiptId: string;
@@ -35,15 +32,17 @@ export function YnabPushButton({
   };
 
   const result = pushMutation.data;
-  const persisted = {
-    status: persistedSyncStatus,
-    updatedAt: persistedSyncStatusUpdatedAt,
-  };
   // The push response stands in only until a later persisted read lands; then the
   // server's record wins, so later transitions (pending → synced) show through.
-  const effectiveStatus = resolveYnabPushStatus(result, persisted);
-  const mutationSucceeded =
-    isPushAttemptCurrent(result, persisted) && result.operationStatus === "synced";
+  const {
+    status: effectiveStatus,
+    attemptSucceeded: mutationSucceeded,
+    attemptSuperseded,
+  } = describeYnabPush(result, {
+    status: persistedSyncStatus,
+    updatedAt: persistedSyncStatusUpdatedAt,
+  });
+  const attemptMessages = result && !attemptSuperseded ? result : undefined;
 
   const isSynced = effectiveStatus === "synced";
 
@@ -85,25 +84,27 @@ export function YnabPushButton({
             </AlertDescription>
           </Alert>
         )}
-        {result && result.error && (
+        {attemptMessages && attemptMessages.error && (
           <Alert
             variant={
-              result.operationStatus === "failed" ? "destructive" : "default"
+              attemptMessages.operationStatus === "failed"
+                ? "destructive"
+                : "default"
             }
             role="alert"
           >
-            <AlertDescription>{result.error}</AlertDescription>
+            <AlertDescription>{attemptMessages.error}</AlertDescription>
           </Alert>
         )}
 
-        {result &&
-          !result.success &&
-          result.unmappedCategories &&
-          result.unmappedCategories.length > 0 && (
+        {attemptMessages &&
+          !attemptMessages.success &&
+          attemptMessages.unmappedCategories &&
+          attemptMessages.unmappedCategories.length > 0 && (
             <Alert variant="destructive" role="alert">
               <AlertDescription>
                 Unmapped envelopes:{" "}
-                {result.unmappedCategories.join(", ")}. Link them in{" "}
+                {attemptMessages.unmappedCategories.join(", ")}. Link them in{" "}
                 <a href="/settings/ynab" className="underline">
                   YNAB Settings
                 </a>
