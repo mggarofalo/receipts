@@ -45,7 +45,8 @@ public sealed partial class NormalizationAiService(
 		}
 		return false;
 	}
-	private static readonly string[] ReservingStates = NormalizationAiDecisionPolicy.ReservingStates;
+	private static readonly NormalizationAiRunState[] ReservingStates = NormalizationAiDecisionPolicy.ReservingStates;
+	private static readonly NormalizationAiRunState[] InFlightStates = NormalizationAiDecisionPolicy.InFlightStates;
 	private void RequireOwner(string actor)
 	{
 		if (!Settings.Enabled || string.IsNullOrWhiteSpace(Settings.OwnerUserId)) { throw Error(503, "not_configured", "ChatGPT normalization is not configured for this deployment."); }
@@ -57,10 +58,10 @@ public sealed partial class NormalizationAiService(
 		&& run.Proposals.All(proposal => proposal.SourceLocation == null);
 	private static NormalizationAiException WorkflowRetired() => Error(409, "workflow_retired",
 		"Per-purchase ChatGPT suggestions are retired. Discard this run and request suggestions from Catalog.");
-	private static NormalizationAiRun ToModel(NormalizationAiRunEntity run) => new(run.Id, run.Revision, run.ClientRequestId, run.State, run.Model,
+	private static NormalizationAiRun ToModel(NormalizationAiRunEntity run) => new(run.Id, run.Revision, run.ClientRequestId, run.State.ToWire(), run.Model,
 		run.CreatedAt, run.CompletedAt, run.ErrorCode, run.ErrorDetail,
 		run.Proposals.OrderBy(proposal => proposal.Id).Select(proposal => new NormalizationAiProposal(proposal.Id, proposal.ReceiptItemId,
-			proposal.Description, proposal.Action, proposal.TargetId, proposal.CanonicalName, proposal.DisplayLabel, proposal.Reason, proposal.State,
+			proposal.Description, proposal.Action, proposal.TargetId, proposal.CanonicalName, proposal.DisplayLabel, proposal.Reason, proposal.State.ToWire(),
 			proposal.SourceLocation is null ? null : new Application.Normalization.NormalizationSourceKey(proposal.SourceLocation, proposal.Description, proposal.SourceItemCode),
 			proposal.TargetRevision, proposal.IncludeLegacyUnknown, proposal.LabelOnly, proposal.SuggestedDisplayLabel)).ToArray(),
 		run.UsageJson is null ? null : JsonSerializer.Deserialize<ChatGptUsage>(run.UsageJson));
@@ -97,7 +98,7 @@ public sealed partial class NormalizationAiService(
 			if (!await EnsureBoundAsync(context, connection, cancellationToken)) { await lease.CommitAsync(cancellationToken); return new(true, true, false, connection.Generation, []); }
 			// Once work is reserved, refreshes must not take the rotating-credential lock.
 			// An already-started read may overlap admission; the worker safely backs off.
-			if (!admission && await context.NormalizationAiRuns.AnyAsync(run => run.State == "queued" || run.State == "running", cancellationToken))
+			if (!admission && await context.NormalizationAiRuns.AnyAsync(run => InFlightStates.Contains(run.State), cancellationToken))
 			{ return new(true, true, false, generation, [], Busy: true); }
 			await lease.CommitAsync(cancellationToken);
 		}
@@ -116,7 +117,7 @@ public sealed partial class NormalizationAiService(
 	}
 
 	private static IQueryable<Guid> Reserved(ApplicationDbContext context) => context.NormalizationAiProposals
-		.Where(proposal => proposal.State == "pending" && context.NormalizationAiRuns.Any(run => run.Id == proposal.RunId && ReservingStates.Contains(run.State)))
+		.Where(proposal => proposal.State == NormalizationAiProposalState.Pending && context.NormalizationAiRuns.Any(run => run.Id == proposal.RunId && ReservingStates.Contains(run.State)))
 		.Select(proposal => proposal.ReceiptItemId);
 
 	public async Task<IReadOnlyList<NormalizationAiRun>> ListRunsAsync(string actor, CancellationToken cancellationToken)
@@ -143,7 +144,7 @@ public sealed partial class NormalizationAiService(
 		await using NormalizationAiStoreLock lease = await NormalizationAiStoreLock.AcquireAsync(context, cancellationToken);
 		NormalizationAiRunEntity run = await OwnedRunAsync(context, actor, id, cancellationToken);
 		NormalizationAiDecisionPolicy.RequireCancellable(run.State);
-		if (run.State != "cancelled") { Finish(run, "cancelled", "cancelled", "Cancelled. Any usage already incurred cannot be reversed."); await context.SaveChangesAsync(cancellationToken); }
+		if (run.State != NormalizationAiRunState.Cancelled) { Finish(run, NormalizationAiRunState.Cancelled, "cancelled", "Cancelled. Any usage already incurred cannot be reversed."); await context.SaveChangesAsync(cancellationToken); }
 		await lease.CommitAsync(cancellationToken);
 		return ToModel(run);
 	}
@@ -165,7 +166,7 @@ public sealed partial class NormalizationAiService(
 		{ throw Error(409, "unsupported_protocol", "This saved catalog request uses an older protocol. Cancel it and create a new selection."); }
 		if (await ConnectionUnavailableAsync(context, run.ConnectionGeneration, cancellationToken)) { throw Error(409, "connection_changed", "The connection changed. Cancel this run and create a new selection."); }
 		Guid[] itemIds = run.Proposals.Select(proposal => proposal.ReceiptItemId).ToArray();
-		if (await context.NormalizationAiProposals.AnyAsync(proposal => proposal.RunId != id && proposal.State == "pending" && itemIds.Contains(proposal.ReceiptItemId)
+		if (await context.NormalizationAiProposals.AnyAsync(proposal => proposal.RunId != id && proposal.State == NormalizationAiProposalState.Pending && itemIds.Contains(proposal.ReceiptItemId)
 			&& context.NormalizationAiRuns.Any(other => other.Id == proposal.RunId && ReservingStates.Contains(other.State)), cancellationToken))
 		{ throw Error(409, "source_changed", "Some items belong to another pending run. Cancel this run and refresh the selection."); }
 		List<ReceiptItemEntity> items = await context.ReceiptItems.IgnoreAutoIncludes().Where(item => item.DeletedAt == null
@@ -184,7 +185,7 @@ public sealed partial class NormalizationAiService(
 			if (!proposal.LabelOnly && !(await Infrastructure.Services.NormalizationCatalogService.ReadDecisionAsync(context,
 				items.Single(item => item.Id == proposal.ReceiptItemId), proposal.IncludeLegacyUnknown, cancellationToken)).Eligible)
 			{ throw Error(409, "source_changed", "A source group is now protected. Refresh before requesting suggestions."); }
-			if (await context.NormalizationAiProposals.AnyAsync(other => other.RunId != id && other.State == "pending"
+			if (await context.NormalizationAiProposals.AnyAsync(other => other.RunId != id && other.State == NormalizationAiProposalState.Pending
 				&& other.SourceLocation == proposal.SourceLocation && other.Description == proposal.Description && other.SourceItemCode == proposal.SourceItemCode
 				&& context.NormalizationAiRuns.Any(otherRun => otherRun.Id == other.RunId && ReservingStates.Contains(otherRun.State)), cancellationToken))
 			{ throw Error(409, "source_reserved", "A source group already has another pending run. Cancel this run and refresh."); }
@@ -192,7 +193,7 @@ public sealed partial class NormalizationAiService(
 			{ throw Error(409, "source_changed", "A source receipt changed. Select its current source group."); }
 		}
 		NormalizationAiDecisionPolicy.RequireAdmission(await context.NormalizationAiRuns.CountAsync(other => other.Id != id
-			&& other.OwnerUserId == actor && ReservingStates.Contains(other.State) && (other.State != "ready" || other.Proposals.Any(proposal => proposal.State == "pending")), cancellationToken), Settings.PendingRunLimit);
+			&& other.OwnerUserId == actor && ReservingStates.Contains(other.State) && (other.State != NormalizationAiRunState.Ready || other.Proposals.Any(proposal => proposal.State == NormalizationAiProposalState.Pending)), cancellationToken), Settings.PendingRunLimit);
 		NormalizationAiRunEntity retry = new()
 		{
 			Id = Guid.NewGuid(),
@@ -220,13 +221,13 @@ public sealed partial class NormalizationAiService(
 				CandidatesJson = proposal.CandidatesJson
 			}).ToList()
 		};
-		Finish(run, "cancelled", "retried", "An explicit retry created a new run; earlier usage may still have been incurred.");
+		Finish(run, NormalizationAiRunState.Cancelled, "retried", "An explicit retry created a new run; earlier usage may still have been incurred.");
 		context.NormalizationAiRuns.Add(retry);
 		var automaticAttempt = await context.NormalizationAssistanceAttempts.SingleOrDefaultAsync(attempt => attempt.RunId == id, cancellationToken);
 		if (automaticAttempt is not null)
 		{
 			// Explicit retries retain inbox ownership; the scheduler still cannot replay inference.
-			automaticAttempt.RunId = retry.Id; automaticAttempt.Revision = Guid.NewGuid();
+			automaticAttempt.FollowRetry(retry.Id);
 		}
 		await context.SaveChangesAsync(cancellationToken);
 		await lease.CommitAsync(cancellationToken);
@@ -298,21 +299,19 @@ public sealed partial class NormalizationAiService(
 		connection.Generation = Guid.NewGuid();
 		var preference = await context.NormalizationAssistancePreferences.SingleOrDefaultAsync(cancellationToken);
 		if (preference is not null) { preference.Enabled = false; preference.Revision = Guid.NewGuid(); }
+		// Cancel reserving runs first; the inbox sweep below then sees them as already cancelled in this context.
+		foreach (NormalizationAiRunEntity run in (await context.NormalizationAiRuns.Where(run => ReservingStates.Contains(run.State)).ToListAsync(cancellationToken))
+			.Where(run => ReservingStates.Contains(run.State)))
+		{
+			run.Finish(NormalizationAiRunState.Cancelled, now, "context_changed", "Data or connection context changed; create a new run.");
+		}
 		await Infrastructure.Services.NormalizationReviewInboxService.CancelOutstandingAsync(context, "context_changed", now, cancellationToken);
 		foreach (var operation in await context.NormalizationCatalogOperations.WhereState(CatalogOperationLifecycle.Active).ToListAsync(cancellationToken))
 		{
 			operation.Transition(CatalogOperationEvent.RestoreFenced);
 			operation.ErrorCode = "context_changed"; operation.ErrorDetail = "A backup restore changed source observations. Create a new preview.";
 		}
-		foreach (NormalizationAiRunEntity run in await context.NormalizationAiRuns.Where(run => ReservingStates.Contains(run.State)).ToListAsync(cancellationToken))
-		{
-			run.State = "cancelled"; run.Revision = Guid.NewGuid(); run.ClaimToken = null; run.LeaseExpiresAt = null;
-			run.CompletedAt = now; run.ErrorCode = "context_changed"; run.ErrorDetail = "Data or connection context changed; create a new run.";
-		}
 	}
-	private void Finish(NormalizationAiRunEntity run, string state, string? code = null, string? detail = null)
-	{
-		run.State = state; run.Revision = Guid.NewGuid(); run.ClaimToken = null; run.LeaseExpiresAt = null;
-		run.CompletedAt = timeProvider.GetUtcNow(); run.ErrorCode = code; run.ErrorDetail = detail;
-	}
+	private void Finish(NormalizationAiRunEntity run, NormalizationAiRunState state, string? code = null, string? detail = null)
+		=> run.Finish(state, timeProvider.GetUtcNow(), code, detail);
 }

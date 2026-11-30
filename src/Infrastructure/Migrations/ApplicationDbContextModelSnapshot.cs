@@ -2389,7 +2389,10 @@ namespace Infrastructure.Migrations
                     b.HasIndex("RunId", "ReceiptItemId")
                         .IsUnique();
 
-                    b.ToTable("NormalizationAiProposals", "matching");
+                    b.ToTable("NormalizationAiProposals", "matching", t =>
+                        {
+                            t.HasCheckConstraint("CK_NormalizationAiProposals_State", "\"State\" IN ('pending', 'applied', 'overridden', 'abstained', 'no_change', 'discarded')");
+                        });
                 });
 
             modelBuilder.Entity("Infrastructure.Entities.NormalizationAi.NormalizationAiRunEntity", b =>
@@ -2427,6 +2430,9 @@ namespace Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("text");
 
+                    b.Property<DateTimeOffset?>("NotBefore")
+                        .HasColumnType("timestamptz");
+
                     b.Property<string>("OwnerUserId")
                         .IsRequired()
                         .HasMaxLength(450)
@@ -2458,7 +2464,14 @@ namespace Infrastructure.Migrations
 
                     b.HasIndex("State", "CreatedAt");
 
-                    b.ToTable("NormalizationAiRuns", "matching");
+                    b.ToTable("NormalizationAiRuns", "matching", t =>
+                        {
+                            t.HasCheckConstraint("CK_NormalizationAiRuns_Lease", "(\"State\" = 'running') = (\"ClaimToken\" IS NOT NULL) AND (\"State\" = 'running') = (\"LeaseExpiresAt\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_NormalizationAiRuns_NotBefore", "\"NotBefore\" IS NULL OR \"State\" = 'queued'");
+
+                            t.HasCheckConstraint("CK_NormalizationAiRuns_State", "\"State\" IN ('queued', 'running', 'ready', 'unknown', 'failed', 'cancelled', 'applied', 'expired')");
+                        });
                 });
 
             modelBuilder.Entity("Infrastructure.Entities.NormalizationAi.NormalizationAssistanceAttemptEntity", b =>
@@ -2545,7 +2558,12 @@ namespace Infrastructure.Migrations
 
                     b.HasIndex("State", "NextAttemptAt");
 
-                    b.ToTable("NormalizationAssistanceAttempts", "matching");
+                    b.ToTable("NormalizationAssistanceAttempts", "matching", t =>
+                        {
+                            t.HasCheckConstraint("CK_NormalizationAssistanceAttempts_Lease", "\"LeaseExpiresAt\" IS NULL OR \"State\" = 'admitting'");
+
+                            t.HasCheckConstraint("CK_NormalizationAssistanceAttempts_State", "\"State\" IN ('pending', 'admitting', 'admitted', 'paused', 'auth_required')");
+                        });
                 });
 
             modelBuilder.Entity("Infrastructure.Entities.NormalizationAi.NormalizationAssistancePreferenceEntity", b =>

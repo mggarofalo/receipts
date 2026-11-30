@@ -10,7 +10,9 @@ public sealed partial class NormalizationAiService
 	/// A live coordinator retains the operator lease through finalization, so cannot be recovered.</summary>
 	public async Task<bool> RecoverConnectionChangeAsync(CancellationToken cancellationToken)
 	{
-		if (runnerOptions is null) { return false; }
+		// Without runner options there is no credential store and no operator lease, so no live coordinator can
+		// still own a change. Waiting would leave Changing set forever; finish it under the store lock instead.
+		if (runnerOptions is null) { return await RecoverUnownedChangeAsync(cancellationToken); }
 		Guid observed;
 		await using (ApplicationDbContext read = await contextFactory.CreateDbContextAsync(cancellationToken))
 		{
@@ -35,5 +37,18 @@ public sealed partial class NormalizationAiService
 			return true;
 		}
 		catch (ChatGptRunnerException error) when (error.Code is "busy" or "operator_busy") { return false; }
+	}
+
+	private async Task<bool> RecoverUnownedChangeAsync(CancellationToken cancellationToken)
+	{
+		await using ApplicationDbContext context = await contextFactory.CreateDbContextAsync(cancellationToken);
+		await using NormalizationAiStoreLock lease = await NormalizationAiStoreLock.AcquireAsync(context, cancellationToken);
+		NormalizationAiConnectionEntity current = await ConnectionAsync(context, cancellationToken);
+		if (!current.Changing) { return true; }
+		current.Changing = false;
+		await FenceForRestoreAsync(context, timeProvider.GetUtcNow(), cancellationToken);
+		await context.SaveChangesAsync(cancellationToken);
+		await lease.CommitAsync(cancellationToken);
+		return true;
 	}
 }

@@ -12,8 +12,8 @@ public sealed partial class NormalizationAiService
 		await using ApplicationDbContext context = await contextFactory.CreateDbContextAsync(cancellationToken);
 		await using NormalizationAiStoreLock lease = await NormalizationAiStoreLock.AcquireAsync(context, cancellationToken);
 		DateTimeOffset now = timeProvider.GetUtcNow();
-		foreach (NormalizationAiRunEntity run in await context.NormalizationAiRuns.Where(run => run.State == "running" && run.LeaseExpiresAt <= now).ToListAsync(cancellationToken))
-		{ Finish(run, "unknown", "unknown_outcome", "The worker stopped before a durable result. Usage may have occurred; retry only deliberately."); }
+		foreach (NormalizationAiRunEntity run in await context.NormalizationAiRuns.Where(run => run.State == NormalizationAiRunState.Running && run.LeaseExpiresAt <= now).ToListAsync(cancellationToken))
+		{ Finish(run, NormalizationAiRunState.Unknown, "unknown_outcome", "The worker stopped before a durable result. Usage may have occurred; retry only deliberately."); }
 		// Flush the recovered states inside the lock so the retention query sees them as unknown in this pass.
 		await context.SaveChangesAsync(cancellationToken);
 		await ExpireUnacceptedAsync(context, cancellationToken);
@@ -26,10 +26,10 @@ public sealed partial class NormalizationAiService
 		DateTimeOffset cutoff = NormalizationAiDecisionPolicy.UnacceptedRetentionCutoff(timeProvider.GetUtcNow(), Settings.UnacceptedRetentionDays);
 		// Accepted provenance survives, but discarded/abstained siblings have no audit retention need.
 		foreach (NormalizationAiRunEntity accepted in await context.NormalizationAiRuns.Include(run => run.Proposals)
-			.Where(run => run.State == "applied" && run.CreatedAt < cutoff && run.Proposals.Any(proposal => proposal.State != "applied" && proposal.State != "overridden"))
+			.Where(run => run.State == NormalizationAiRunState.Applied && run.CreatedAt < cutoff && run.Proposals.Any(proposal => proposal.State != NormalizationAiProposalState.Applied && proposal.State != NormalizationAiProposalState.Overridden))
 			.ToListAsync(cancellationToken))
 		{
-			NormalizationAiProposalEntity[] discarded = accepted.Proposals.Where(proposal => proposal.State != "applied" && proposal.State != "overridden").ToArray();
+			NormalizationAiProposalEntity[] discarded = accepted.Proposals.Where(proposal => !IsAccepted(proposal)).ToArray();
 			context.NormalizationAiProposals.RemoveRange(discarded);
 			foreach (NormalizationAiProposalEntity proposal in discarded) { accepted.Proposals.Remove(proposal); }
 			accepted.Revision = Guid.NewGuid();
@@ -39,10 +39,10 @@ public sealed partial class NormalizationAiService
 		{
 			// Keep the non-payload request tombstone so a delayed retry of an old HTTP request
 			// cannot incur usage again after its source text and candidates have been purged.
-			var unaccepted = run.Proposals.Where(proposal => proposal.State != "applied" && proposal.State != "overridden").ToArray();
+			var unaccepted = run.Proposals.Where(proposal => !IsAccepted(proposal)).ToArray();
 			context.NormalizationAiProposals.RemoveRange(unaccepted);
 			foreach (var proposal in unaccepted) { run.Proposals.Remove(proposal); }
-			Finish(run, run.Proposals.Count > 0 ? "applied" : "expired", "expired", "Unaccepted suggestions expired and their item payloads were removed. Accepted decision evidence was retained.");
+			Finish(run, run.Proposals.Count > 0 ? NormalizationAiRunState.Applied : NormalizationAiRunState.Expired, "expired", "Unaccepted suggestions expired and their item payloads were removed. Accepted decision evidence was retained.");
 		}
 	}
 
@@ -56,26 +56,31 @@ public sealed partial class NormalizationAiService
 		await using (NormalizationAiStoreLock lease = await NormalizationAiStoreLock.AcquireAsync(context, cancellationToken))
 		{
 			// One bounded inference at a time per deployment/connection, even with API replicas.
-			if (await context.NormalizationAiRuns.AnyAsync(run => run.State == "running", cancellationToken)) { return false; }
+			if (await context.NormalizationAiRuns.AnyAsync(run => run.State == NormalizationAiRunState.Running, cancellationToken)) { return false; }
 			DateTimeOffset now = timeProvider.GetUtcNow();
-			// Queued leases are durable not-before times after confirmed local contention.
+			// NotBefore is a durable back-off after confirmed local contention.
 			claimed = await context.NormalizationAiRuns.Include(run => run.Proposals)
-				.Where(run => run.State == "queued" && (run.LeaseExpiresAt == null || run.LeaseExpiresAt <= now))
+				.Where(run => run.State == NormalizationAiRunState.Queued && (run.NotBefore == null || run.NotBefore <= now))
 				.OrderBy(run => run.CreatedAt).FirstOrDefaultAsync(cancellationToken);
 			if (claimed is null) { return false; }
 			if (IsPerPurchase(claimed))
 			{
-				Finish(claimed, "failed", "workflow_retired", WorkflowRetired().Message);
+				Finish(claimed, NormalizationAiRunState.Failed, "workflow_retired", WorkflowRetired().Message);
 				await context.SaveChangesAsync(cancellationToken); await lease.CommitAsync(cancellationToken); return true;
 			}
 			if (claimed.PromptVersion != NormalizationCatalogAiPolicy.Version)
 			{
-				Finish(claimed, "failed", "unsupported_protocol", "This saved request uses an unsupported protocol. Create a new request.");
+				Finish(claimed, NormalizationAiRunState.Failed, "unsupported_protocol", "This saved request uses an unsupported protocol. Create a new request.");
 				await context.SaveChangesAsync(cancellationToken); await lease.CommitAsync(cancellationToken); return true;
 			}
 			if (!await EnsureBoundAsync(context, await ConnectionAsync(context, cancellationToken), cancellationToken) || claimed.OwnerUserId != Settings.OwnerUserId || await ConnectionUnavailableAsync(context, claimed.ConnectionGeneration, cancellationToken)
 				|| !await OwnerAuthorizedAsync(context, claimed.OwnerUserId, cancellationToken))
-			{ Finish(claimed, "cancelled", "connection_changed", "The connection owner or generation changed."); await context.SaveChangesAsync(cancellationToken); await lease.CommitAsync(cancellationToken); return true; }
+			{
+				// A binding mismatch runs the fence in this context, which has already cancelled the tracked run.
+				if (claimed.State == NormalizationAiRunState.Queued)
+				{ Finish(claimed, NormalizationAiRunState.Cancelled, "connection_changed", "The connection owner or generation changed."); }
+				await context.SaveChangesAsync(cancellationToken); await lease.CommitAsync(cancellationToken); return true;
+			}
 			if (await context.NormalizationAssistanceAttempts.AnyAsync(attempt => attempt.RunId == claimed.Id, cancellationToken))
 			{
 				bool stale = false;
@@ -88,19 +93,17 @@ public sealed partial class NormalizationAiService
 				}
 				if (stale)
 				{
-					Finish(claimed, "cancelled", "source_changed", "The saved purchase changed before suggestions started. Review the current source.");
+					Finish(claimed, NormalizationAiRunState.Cancelled, "source_changed", "The saved purchase changed before suggestions started. Review the current source.");
 					await context.SaveChangesAsync(cancellationToken); await lease.CommitAsync(cancellationToken); return true;
 				}
 			}
-			claimed.State = "running"; claimed.ClaimToken = claim; claimed.Revision = Guid.NewGuid();
-			claimed.ErrorCode = null; claimed.ErrorDetail = null;
-			claimed.LeaseExpiresAt = timeProvider.GetUtcNow() + Settings.LeaseDuration;
+			claimed.Claim(claim, timeProvider.GetUtcNow() + Settings.LeaseDuration);
 			await context.SaveChangesAsync(cancellationToken);
 			await lease.CommitAsync(cancellationToken);
 		}
 		IReadOnlyList<NormalizationAiDecision>? decisions = null;
 		ChatGptUsage? usage = null;
-		string outcome = "ready";
+		NormalizationAiRunState outcome = NormalizationAiRunState.Ready;
 		string? code = null;
 		string? detail = null;
 		Task<ChatGptInferenceResult>? inference = null;
@@ -116,21 +119,21 @@ public sealed partial class NormalizationAiService
 				await Task.WhenAny(inference, Task.Delay(TimeSpan.FromMilliseconds(250), inferenceCancellation.Token));
 				if (inference.IsCompleted) { break; }
 				await using ApplicationDbContext polling = await contextFactory.CreateDbContextAsync(inferenceCancellation.Token);
-				bool active = await polling.NormalizationAiRuns.AsNoTracking().AnyAsync(run => run.Id == claimed.Id && run.State == "running" && run.ClaimToken == claim, inferenceCancellation.Token);
+				bool active = await polling.NormalizationAiRuns.AsNoTracking().AnyAsync(run => run.Id == claimed.Id && run.State == NormalizationAiRunState.Running && run.ClaimToken == claim, inferenceCancellation.Token);
 				if (!active || claimed.OwnerUserId != Settings.OwnerUserId || await ConnectionUnavailableAsync(polling, claimed.ConnectionGeneration, inferenceCancellation.Token)) { inferenceCancellation.Cancel(); break; }
 			}
 			ChatGptInferenceResult response = await inference;
 			usage = response.Usage;
 			decisions = NormalizationCatalogAiPolicy.Validate(response.Text, inputs);
 		}
-		catch (NormalizationAiException exception) { outcome = "failed"; code = exception.Code; detail = exception.Message; }
+		catch (NormalizationAiException exception) { outcome = NormalizationAiRunState.Failed; code = exception.Code; detail = exception.Message; }
 		catch (ChatGptRunnerException exception)
 		{
 			if (!exception.RequestMayHaveStarted)
 			{
 				bool busy = exception.Code == "busy";
 				bool retry = busy && timeProvider.GetUtcNow() < claimed.CreatedAt + TimeSpan.FromMinutes(5);
-				outcome = retry ? "queued" : "failed";
+				outcome = retry ? NormalizationAiRunState.Queued : NormalizationAiRunState.Failed;
 				code = busy ? retry ? "runner_busy" : "runner_busy_timeout" : SafeCode(exception.Code);
 				detail = retry ? "Waiting for another local ChatGPT operation. No inference was started."
 					: busy ? "The local ChatGPT runtime stayed busy. Finish the other operation and retry. No inference was started."
@@ -139,12 +142,12 @@ public sealed partial class NormalizationAiService
 			else
 			{
 				// A provider error does not prove that a request incurred no usage. Never replay automatically.
-				outcome = "unknown"; code = "unknown_outcome";
+				outcome = NormalizationAiRunState.Unknown; code = "unknown_outcome";
 				detail = "The provider did not return a validated result (" + SafeCode(exception.Code) + "). Usage may have occurred.";
 			}
 		}
-		catch (OperationCanceledException) { outcome = "unknown"; code = "unknown_outcome"; detail = "Inference was interrupted. Usage may have occurred; retry only deliberately."; }
-		catch (Exception) { outcome = "unknown"; code = "unknown_outcome"; detail = "The runtime stopped before a validated result. Usage may have occurred."; }
+		catch (OperationCanceledException) { outcome = NormalizationAiRunState.Unknown; code = "unknown_outcome"; detail = "Inference was interrupted. Usage may have occurred; retry only deliberately."; }
+		catch (Exception) { outcome = NormalizationAiRunState.Unknown; code = "unknown_outcome"; detail = "The runtime stopped before a validated result. Usage may have occurred."; }
 		finally
 		{
 			// A polling/database failure must stop and observe the provider process before releasing this worker.
@@ -158,11 +161,11 @@ public sealed partial class NormalizationAiService
 		await using ApplicationDbContext final = await contextFactory.CreateDbContextAsync(completionToken);
 		await using NormalizationAiStoreLock finalLease = await NormalizationAiStoreLock.AcquireAsync(final, completionToken);
 		NormalizationAiRunEntity? runResult = await final.NormalizationAiRuns.Include(run => run.Proposals).SingleOrDefaultAsync(run => run.Id == claimed.Id, completionToken);
-		if (runResult is null || runResult.State != "running" || runResult.ClaimToken != claim || runResult.LeaseExpiresAt <= timeProvider.GetUtcNow()
+		if (runResult is null || runResult.State != NormalizationAiRunState.Running || runResult.ClaimToken != claim || runResult.LeaseExpiresAt <= timeProvider.GetUtcNow()
 			|| await ConnectionUnavailableAsync(final, runResult.ConnectionGeneration, completionToken)) { return true; }
 		if (!await OwnerAuthorizedAsync(final, runResult.OwnerUserId, completionToken))
 		{
-			Finish(runResult, "cancelled", "owner_changed", "The connection owner is no longer an enabled administrator.");
+			Finish(runResult, NormalizationAiRunState.Cancelled, "owner_changed", "The connection owner is no longer an enabled administrator.");
 			await final.SaveChangesAsync(completionToken);
 			await finalLease.CommitAsync(completionToken);
 			return true;
@@ -180,22 +183,20 @@ public sealed partial class NormalizationAiService
 					proposal.TargetRevision = target.Revision; proposal.CanonicalName = target.Name; proposal.DisplayLabel = target.DisplayLabel;
 					if (proposal.LabelOnly && (decision.SuggestedDisplayLabel is null
 						|| string.Equals(decision.SuggestedDisplayLabel, target.DisplayLabel ?? target.Name, StringComparison.OrdinalIgnoreCase)))
-					{ proposal.State = "no_change"; }
+					{ proposal.Decide(NormalizationAiProposalState.NoChange); }
 				}
 				else if (decision.Action == "create") { proposal.CanonicalName = decision.DisplayLabel; }
-				else { proposal.State = "abstained"; }
+				else { proposal.Decide(NormalizationAiProposalState.Abstained); }
 			}
 		}
 		runResult.UsageJson = usage is null ? null : JsonSerializer.Serialize(usage);
-		Finish(runResult, outcome, code, detail);
-		if (outcome == "queued")
-		{
-			runResult.CompletedAt = null;
-			runResult.LeaseExpiresAt = timeProvider.GetUtcNow() + TimeSpan.FromSeconds(5);
-		}
+		if (outcome == NormalizationAiRunState.Queued) { runResult.Requeue(timeProvider.GetUtcNow() + TimeSpan.FromSeconds(5), code!, detail!); }
+		else { Finish(runResult, outcome, code, detail); }
 		await final.SaveChangesAsync(completionToken);
 		await finalLease.CommitAsync(completionToken);
 		return true;
 	}
+	private static bool IsAccepted(NormalizationAiProposalEntity proposal)
+		=> proposal.State is NormalizationAiProposalState.Applied or NormalizationAiProposalState.Overridden;
 	private static string SafeCode(string code) => code.Length <= 64 && code.All(character => char.IsAsciiLetterOrDigit(character) || character == '_') ? code : "provider_error";
 }
