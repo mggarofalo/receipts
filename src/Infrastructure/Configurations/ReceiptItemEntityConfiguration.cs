@@ -14,7 +14,7 @@ public class ReceiptItemEntityConfiguration : IEntityTypeConfiguration<ReceiptIt
 	internal static readonly string ReviewEvidenceCheckSql =
 		$"""
 		("NormalizationReviewState" = 'NeedsReview' AND ("NormalizationReviewReason" IS NULL OR "NormalizationReviewReason" IN ({Quoted(Enum.GetValues<NormalizationReviewReason>().Where(reason => reason.IsPending()))})))
-		OR ("NormalizationReviewDecisionId" IS NOT NULL AND "ReviewedSourceHash" IS NOT NULL AND "ReviewedBy" IS NOT NULL AND "ReviewedAt" IS NOT NULL
+		OR ("NormalizationReviewReason" IS NOT NULL AND "NormalizationReviewDecisionId" IS NOT NULL AND "ReviewedSourceHash" IS NOT NULL AND "ReviewedBy" IS NOT NULL AND "ReviewedAt" IS NOT NULL
 			AND (("NormalizationReviewState" = 'Verified' AND "ReviewedTargetId" IS NOT NULL AND "NormalizationExclusionReason" IS NULL)
 				OR ("NormalizationReviewState" = 'Excluded' AND "ReviewedTargetId" IS NULL AND "NormalizationExclusionReason" IS NOT NULL))
 			AND (("NormalizationReviewReason" = '{NormalizationReviewReason.ApprovedMapping.ToWire()}' AND "ReviewMappingRevision" IS NOT NULL)

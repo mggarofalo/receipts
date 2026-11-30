@@ -37,11 +37,13 @@ public class ReceiptItemReviewStateMigrationTests(PostgresFixture fixture) : ICl
 		ReviewRow needsReviewWithAuthority = new("NeedsReview", "approved_mapping", null, null, null, null, null, null, null);
 		ReviewRow coherentVerified = new("Verified", "approved_mapping", null, Guid.NewGuid(), Guid.NewGuid(), "hash", "reviewer", ReviewedAt, Guid.NewGuid());
 		ReviewRow coherentExcluded = new("Excluded", "purchase_exclusion", "Bag fee", Guid.NewGuid(), null, "hash", "reviewer", ReviewedAt, null);
+		ReviewRow verifiedWithoutReason = Verified(Guid.NewGuid(), Guid.NewGuid()) with { Reason = null };
 		Dictionary<string, Guid> ids = await SeedAsync(connection, new()
 		{
 			["a"] = verifiedWithExclusion,
 			["b"] = verifiedWithoutReviewer,
 			["c"] = needsReviewWithAuthority,
+			["e"] = verifiedWithoutReason,
 			["verified"] = coherentVerified,
 			["excluded"] = coherentExcluded,
 		});
@@ -60,9 +62,13 @@ public class ReceiptItemReviewStateMigrationTests(PostgresFixture fixture) : ICl
 		ReviewRow authority = await ReadAsync(connection, ids["c"]);
 		authority.State.Should().Be("NeedsReview");
 		authority.Reason.Should().Be("source_changed", "a decision authority is never a pending reason");
+		ReviewRow reasonless = await ReadAsync(connection, ids["e"]);
+		reasonless.State.Should().Be("NeedsReview", "a decided row must name its authority");
+		reasonless.Reason.Should().Be("source_changed");
+		reasonless.DecisionId.Should().BeNull();
 		(await ReadAsync(connection, ids["verified"])).Should().Be(coherentVerified);
 		(await ReadAsync(connection, ids["excluded"])).Should().Be(coherentExcluded);
-		(await ReviewWorkCountAsync(connection, [ids["b"], ids["c"]])).Should().Be(2, "downgraded purchases are registered for review");
+		(await ReviewWorkCountAsync(connection, [ids["b"], ids["c"], ids["e"]])).Should().Be(3, "downgraded purchases are registered for review");
 	}
 
 	[Fact]
@@ -93,6 +99,7 @@ public class ReceiptItemReviewStateMigrationTests(PostgresFixture fixture) : ICl
 	[InlineData("""UPDATE receipts."ReceiptItems" SET "NormalizationExclusionReason" = 'Coupon'""", "CK_ReceiptItems_ReviewEvidence")]
 	[InlineData("""UPDATE receipts."ReceiptItems" SET "NormalizationReviewReason" = 'future_reason'""", "CK_ReceiptItems_NormalizationReviewReason")]
 	[InlineData("""UPDATE receipts."ReceiptItems" SET "NormalizationOrigin" = 'future_origin'""", "CK_ReceiptItems_NormalizationOrigin")]
+	[InlineData("""UPDATE receipts."ReceiptItems" SET "NormalizationReviewReason" = NULL""", "CK_ReceiptItems_ReviewEvidence")]
 	public async Task ConstraintsRejectStatesTheApplicationCannotRepresent(string update, string constraint)
 	{
 		// Arrange
