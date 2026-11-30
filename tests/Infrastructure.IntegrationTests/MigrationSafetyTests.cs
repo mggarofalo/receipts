@@ -504,7 +504,7 @@ public class MigrationSafetyTests(PostgresFixture fixture) : IClassFixture<Postg
 	[Fact]
 	public async Task RequireSyncedAtForSyncedYnabRecords_BackfillsSyncedRowsFromUpdatedAt()
 	{
-		const string priorMigration = "20261101121424_MakeReviewItemPreparedLinear";
+		const string priorMigration = "20261129231701_MakeNormalizationAiLifecyclesExplicit";
 		DateTimeOffset updatedAt = new(2026, 11, 1, 12, 30, 0, TimeSpan.Zero);
 		DateTimeOffset originalSyncedAt = new(2026, 10, 1, 8, 0, 0, TimeSpan.Zero);
 		AccountEntity account = AccountEntityGenerator.Generate();
