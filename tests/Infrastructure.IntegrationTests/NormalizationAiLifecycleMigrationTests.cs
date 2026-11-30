@@ -14,7 +14,7 @@ namespace Infrastructure.IntegrationTests;
 [Trait("Prerequisite", "Postgres")]
 public class NormalizationAiLifecycleMigrationTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
-	private const string Previous = "20261101121424_MakeReviewItemPreparedLinear";
+	private const string Previous = "20261129222440_GuardCatalogOperationState";
 	private const string Migration = "20261129231701_MakeNormalizationAiLifecyclesExplicit";
 	private static readonly DateTimeOffset BackOff = new(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
 	private static readonly DateTimeOffset StaleLease = new(2026, 11, 28, 9, 30, 0, TimeSpan.Zero);
@@ -67,7 +67,7 @@ public class NormalizationAiLifecycleMigrationTests(PostgresFixture fixture) : I
 		await using NpgsqlConnection connection = await database.OpenConnectionAsync();
 		await using NpgsqlCommand command = new("""
 			SELECT conname FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace
-			WHERE n.nspname = 'matching' AND c.contype = 'c' AND conname LIKE 'CK_Normalization%'
+			WHERE n.nspname = 'matching' AND c.contype = 'c' AND (conname LIKE 'CK_NormalizationAi%' OR conname LIKE 'CK_NormalizationAssistance%')
 			ORDER BY conname
 			""", connection);
 		List<string> names = [];

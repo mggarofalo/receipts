@@ -1222,6 +1222,7 @@ namespace Infrastructure.Migrations
                         .HasColumnType("text");
 
                     b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
                     b.Property<string>("State")
@@ -1248,7 +1249,10 @@ namespace Infrastructure.Migrations
                     b.HasIndex("Actor", "ClientRequestId")
                         .IsUnique();
 
-                    b.ToTable("NormalizationCatalogOperations", "matching");
+                    b.ToTable("NormalizationCatalogOperations", "matching", t =>
+                        {
+                            t.HasCheckConstraint("CK_NormalizationCatalogOperation_State", "\"State\" IN ('preview', 'applying', 'paused', 'undoing', 'undo_paused', 'completed', 'cancelled', 'undone', 'restored')");
+                        });
                 });
 
             modelBuilder.Entity("Infrastructure.Entities.Core.NormalizationReviewWorkEntity", b =>
