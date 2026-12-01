@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Application.Exceptions;
 using Application.Interfaces.Services;
+using Application.Models.NormalizedDescriptions;
 using Domain.Core;
 using Domain.NormalizedDescriptions;
 using FluentAssertions;
@@ -95,7 +96,8 @@ public partial class TemplateNormalizationOwnershipTests
 	{
 		Seed seed = await SeedAsync();
 		NormalizedDescriptionService registry = RealRegistry();
-		await registry.UpdateStatusAsync(seed.Milk, NormalizedDescriptionStatus.Rejected, CancellationToken.None);
+		(await registry.UpdateStatusAsync(seed.Milk, NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.Rejected, CancellationToken.None))
+			.Outcome.Should().Be(NormalizedDescriptionStatusChangeOutcome.Changed);
 		using ServiceProvider provider = BuildProvider(registry);
 		var created = await provider.GetRequiredService<IItemTemplateService>().CreateAsync([new(Guid.NewGuid(), "Milk")], CancellationToken.None);
 		created.Should().ContainSingle().Which.NormalizedDescriptionId.Should().Be(seed.Milk);
@@ -121,7 +123,7 @@ public partial class TemplateNormalizationOwnershipTests
 		IItemTemplateService service = provider.GetRequiredService<IItemTemplateService>();
 		Guid id = creating ? Guid.NewGuid() : seed.Template;
 		Task operation = creating ? service.CreateAsync([new(id, "Declared template")], CancellationToken.None) : service.UpdateAsync([new(id, "Declared template")], CancellationToken.None);
-		try { await entered.Task.WaitAsync(TimeSpan.FromSeconds(10)); await RealRegistry().UpdateStatusAsync(target, NormalizedDescriptionStatus.Rejected, CancellationToken.None); }
+		try { await entered.Task.WaitAsync(TimeSpan.FromSeconds(10)); await RealRegistry().UpdateStatusAsync(target, NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.Rejected, CancellationToken.None); }
 		finally { release.TrySetResult(); }
 		await operation.WaitAsync(TimeSpan.FromSeconds(10));
 		await using ApplicationDbContext verify = fixture.CreateDbContext();

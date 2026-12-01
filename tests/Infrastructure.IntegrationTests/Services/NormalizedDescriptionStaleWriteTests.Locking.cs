@@ -31,7 +31,7 @@ public partial class NormalizedDescriptionStaleWriteTests
 			item.NormalizedDescriptionId = seed.Milk;
 			if (requeue)
 			{
-				(await setup.NormalizedDescriptions.SingleAsync(row => row.Id == seed.Milk)).Status = NormalizedDescriptionStatus.PendingReview;
+				(await setup.NormalizedDescriptions.SingleAsync(row => row.Id == seed.Milk)).RestoreStatus(NormalizedDescriptionStatus.PendingReview);
 			}
 
 			await setup.SaveChangesAsync();
@@ -42,11 +42,12 @@ public partial class NormalizedDescriptionStaleWriteTests
 		NormalizedDescriptionService rejectService = CanonicalService(Options(rejectionAttempt));
 		string fingerprint = (await mergeService.PreviewRequeuePendingAsync(CancellationToken.None)).PendingFingerprint;
 		Task merge = requeue ? mergeService.RequeuePendingAsync(fingerprint, CancellationToken.None) : mergeService.MergeAsync(seed.Bread, seed.Milk, CancellationToken.None);
-		Task<bool>? reject = null;
+		Task<NormalizedDescriptionStatusChange>? reject = null;
 		try
 		{
 			await mergeGate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-			reject = rejectService.UpdateStatusAsync(seed.Milk, NormalizedDescriptionStatus.Rejected, CancellationToken.None);
+			reject = rejectService.UpdateStatusAsync(
+				seed.Milk, requeue ? NormalizedDescriptionStatus.PendingReview : NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.Rejected, CancellationToken.None);
 			int pid = await rejectionAttempt.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
 			await WaitForPostgresLockAsync(pid);
 		}
@@ -74,12 +75,12 @@ public partial class NormalizedDescriptionStaleWriteTests
 		using NormalizedDescriptionResolutionService worker = CreateResolver(provider);
 		NormalizedDescriptionService reviewer = CanonicalService(rejectOptions);
 		Task<NormalizedDescriptionResolutionService.ResolutionSummary>? resolution = null;
-		Task<bool>? rejection = null;
+		Task<NormalizedDescriptionStatusChange>? rejection = null;
 		try
 		{
 			if (rejectionWins)
 			{
-				rejection = reviewer.UpdateStatusAsync(seed.Milk, NormalizedDescriptionStatus.Rejected, CancellationToken.None);
+				rejection = reviewer.UpdateStatusAsync(seed.Milk, NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.Rejected, CancellationToken.None);
 			}
 			else
 			{
@@ -93,7 +94,7 @@ public partial class NormalizedDescriptionStaleWriteTests
 			}
 			else
 			{
-				rejection = reviewer.UpdateStatusAsync(seed.Milk, NormalizedDescriptionStatus.Rejected, CancellationToken.None);
+				rejection = reviewer.UpdateStatusAsync(seed.Milk, NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.Rejected, CancellationToken.None);
 			}
 
 			int pid = await loserAttempt.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -104,7 +105,7 @@ public partial class NormalizedDescriptionStaleWriteTests
 		var summary = await resolution!;
 		summary.Linked.Should().Be(rejectionWins ? 0 : 1);
 		summary.Skipped.Should().Be(rejectionWins ? 1 : 0);
-		(await rejection!).Should().BeTrue();
+		(await rejection!).Outcome.Should().Be(NormalizedDescriptionStatusChangeOutcome.Changed);
 		await using ApplicationDbContext verify = fixture.CreateDbContext();
 		ReceiptItemEntity item = await verify.ReceiptItems.SingleAsync(item => item.Id == seed.Item);
 		item.NormalizedDescriptionId.Should().BeNull();

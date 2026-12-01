@@ -410,7 +410,7 @@ describe("useUpdateStatusMutation", () => {
     vi.clearAllMocks();
   });
 
-  it("patches with status", async () => {
+  it("patches with the expected and requested status", async () => {
     mockClient.PATCH.mockResolvedValue({
       data: undefined,
       error: undefined,
@@ -422,14 +422,20 @@ describe("useUpdateStatusMutation", () => {
       wrapper: createQueryWrapper(),
     });
 
-    result.current.mutate({ id: "n-1", status: "active" });
+    result.current.mutate({
+      id: "n-1",
+      expectedStatus: "pendingReview",
+      status: "active",
+    });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    // expectedStatus is what lets the server refuse a change that would silently undo
+    // another reviewer's decision made after this one loaded the row.
     expect(mockClient.PATCH).toHaveBeenCalledWith(
       "/api/normalized-descriptions/{id}/status",
       {
         params: { path: { id: "n-1" } },
-        body: { status: "active" },
+        body: { expectedStatus: "pendingReview", status: "active" },
       },
     );
   });
@@ -453,7 +459,7 @@ describe("useUpdateStatusMutation", () => {
     const { result } = renderHook(() => useUpdateStatusMutation(), {
       wrapper: ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: queryClient }, children),
     });
-    result.current.mutate({ id: "n-1", status: "active" });
+    result.current.mutate({ id: "n-1", expectedStatus: "pendingReview", status: "active" });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     await waitFor(() => expect(queryClient.getQueryState(["reports", "spending-by-normalized-description"])?.isInvalidated).toBe(true));
@@ -484,7 +490,11 @@ describe("useUpdateStatusMutation", () => {
       const { result } = renderHook(() => useUpdateStatusMutation(), {
         wrapper: createQueryWrapper(),
       });
-      result.current.mutate({ id: "n-1", status });
+      result.current.mutate({
+        id: "n-1",
+        expectedStatus: status === "active" ? "pendingReview" : "active",
+        status,
+      });
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
       expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(expected));
@@ -501,7 +511,7 @@ describe("useUpdateStatusMutation", () => {
     const { result } = renderHook(() => useUpdateStatusMutation(), {
       wrapper: createQueryWrapper(),
     });
-    result.current.mutate({ id: "a", status: "pendingReview" });
+    result.current.mutate({ id: "a", expectedStatus: "active", status: "pendingReview" });
     await waitFor(() => expect(result.current.isError).toBe(true));
   });
 });

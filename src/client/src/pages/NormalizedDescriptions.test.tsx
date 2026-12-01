@@ -395,7 +395,11 @@ describe("NormalizedDescriptions review queue", () => {
     )!;
     const approveBtn = within(row).getByRole("button", { name: "Approve" });
     await user.click(approveBtn);
-    expect(mutate).toHaveBeenCalledWith({ id: "p-1", status: "active" });
+    expect(mutate).toHaveBeenCalledWith({
+      id: "p-1",
+      expectedStatus: "pendingReview",
+      status: "active",
+    });
   });
 
   it("opens merge dialog when Merge is clicked", async () => {
@@ -758,7 +762,7 @@ describe("NormalizedDescriptions registry tab", () => {
       within(dialog).getByRole("button", { name: "Send back to review" }),
     );
     expect(mutate).toHaveBeenCalledWith(
-      { id: "a-1", status: "pendingReview" },
+      { id: "a-1", expectedStatus: "active", status: "pendingReview" },
       expect.any(Object),
     );
   });
@@ -1196,7 +1200,7 @@ describe("NormalizedDescriptions rename and reject", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "Reject" }));
     expect(mutate).toHaveBeenCalledWith(
-      { id: "p-1", status: "rejected" },
+      { id: "p-1", expectedStatus: "pendingReview", status: "rejected" },
       expect.any(Object),
     );
   });

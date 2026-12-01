@@ -66,7 +66,7 @@ public class NormalizedDescriptionService(
 			// discover why (RECEIPTS-876 tombstones are not surfaced anywhere they would look).
 			if (existing.Status == NormalizedDescriptionStatus.Rejected)
 			{
-				existing.Status = NormalizedDescriptionStatus.Active;
+				await NormalizedDescriptionStatusWriter.ChangeStatusAsync(context, [existing], NormalizedDescriptionStatus.Active, timeProvider.GetUtcNow(), cancellationToken);
 				context.AddSemanticAuditEntry(
 					NormalizedDescriptionEntityType,
 					existing.Id.ToString(),
@@ -624,7 +624,8 @@ public class NormalizedDescriptionService(
 			?? new NormalizedDescriptionDetail(mapper.ToDomain(created), items.Count, NearestNeighbourName: null, [canonicalName]);
 	}
 
-	public async Task<bool> UpdateStatusAsync(Guid id, NormalizedDescriptionStatus status, CancellationToken cancellationToken)
+	public async Task<NormalizedDescriptionStatusChange> UpdateStatusAsync(
+		Guid id, NormalizedDescriptionStatus expectedStatus, NormalizedDescriptionStatus status, CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
 		await using IDbContextTransaction? transaction = context.Database.IsRelational()
@@ -633,27 +634,27 @@ public class NormalizedDescriptionService(
 		await NormalizationWriteGuard.LockTargetsAsync(context, [id], cancellationToken);
 		NormalizedDescriptionEntity? entity = await context.NormalizedDescriptions
 			.FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
-		if (entity is null || entity.Status == status)
+		if (entity is null)
 		{
-			return false;
+			return new(NormalizedDescriptionStatusChangeOutcome.NotFound, null);
 		}
 
-		NormalizedDescriptionStatus previous = entity.Status;
-		entity.Status = status;
-		if (status != NormalizedDescriptionStatus.Active)
+		if (entity.Status == status)
 		{
-			foreach (var mapping in await context.NormalizationSourceMappings.Where(mapping => mapping.TargetId == id && mapping.State == "active").ToListAsync(cancellationToken))
-			{
-				mapping.State = "revoked";
-				mapping.Revision = Guid.NewGuid();
-			}
+			return new(NormalizedDescriptionStatusChangeOutcome.Unchanged, entity.Status);
 		}
 
-		if (status == NormalizedDescriptionStatus.Rejected)
+		if (entity.Status != expectedStatus)
 		{
-			await DetachItemsForRejectionAsync(context, entity, previous, cancellationToken);
+			return new(NormalizedDescriptionStatusChangeOutcome.StatusConflict, entity.Status);
 		}
 
+		if (!NormalizedDescriptionStatusTransitions.IsAllowed(entity.Status, status))
+		{
+			return new(NormalizedDescriptionStatusChangeOutcome.NotAllowed, entity.Status);
+		}
+
+		await NormalizedDescriptionStatusWriter.ChangeStatusAsync(context, [entity], status, timeProvider.GetUtcNow(), cancellationToken);
 		await context.SaveChangesAsync(cancellationToken);
 		if (transaction is not null)
 		{
@@ -663,83 +664,7 @@ public class NormalizedDescriptionService(
 			CommittedEntityType.NormalizedDescription,
 			CommittedChangeType.Updated,
 			id));
-		return true;
-	}
-
-	/// <summary>
-	/// Unlinks every receipt item from a row being rejected, so the items fall back to
-	/// unnormalized while the row survives as a tombstone (RECEIPTS-876).
-	/// </summary>
-	/// <remarks>
-	/// IgnoreQueryFilters reaches past soft-delete so trashed items are detached too. A trashed
-	/// item left pointing at a tombstone would come back from the recycle bin linked to a row the
-	/// reviewer rejected, and no report would ever show it again.
-	/// </remarks>
-	private async Task DetachItemsForRejectionAsync(
-		ApplicationDbContext context,
-		NormalizedDescriptionEntity entity,
-		NormalizedDescriptionStatus previous,
-		CancellationToken cancellationToken)
-	{
-		IQueryable<ReceiptItemEntity> itemQuery = context.Database.IsNpgsql()
-			? context.ReceiptItems.FromSqlInterpolated($"""
-				SELECT * FROM receipts."ReceiptItems" WHERE "NormalizedDescriptionId" = {entity.Id}
-				ORDER BY "Id" FOR UPDATE
-				""")
-			: context.ReceiptItems.Where(item => item.NormalizedDescriptionId == entity.Id);
-		List<ReceiptItemEntity> items = await itemQuery.IgnoreQueryFilters().IgnoreAutoIncludes().ToListAsync(cancellationToken);
-
-		int unlinkedItemCount = 0;
-		foreach (ReceiptItemEntity item in items)
-		{
-			if (item.DeletedAt is null)
-			{
-				unlinkedItemCount++;
-			}
-
-			item.NormalizedDescriptionId = null;
-		}
-
-		// Templates declaring this text are unlinked too (RECEIPTS-881). The row survives as a
-		// tombstone, so nothing in the database forces this — a template would keep pointing at a
-		// Rejected entry and go on stamping new receipt items with it, which is precisely the
-		// resolver bypass working against the reviewer's decision.
-		//
-		// The template itself is left alone. Rejecting a canonical entry is a judgement about
-		// receipt text, not about the user's curated entry-time defaults, and silently deleting
-		// someone's template as a side effect of an admin action on a different screen would be a
-		// much bigger surprise than an unlinked one. An unlinked template simply re-links on its
-		// next use — which, if the text is still tombstoned, GetOrCreateForTemplateAsync treats as
-		// the user contradicting the rejection on purpose.
-		IQueryable<ItemTemplateEntity> templateQuery = context.Database.IsNpgsql()
-			? context.ItemTemplates.FromSqlInterpolated($"""
-				SELECT * FROM library."ItemTemplates" WHERE "NormalizedDescriptionId" = {entity.Id}
-				ORDER BY "Id" FOR UPDATE
-				""")
-			: context.ItemTemplates.Where(template => template.NormalizedDescriptionId == entity.Id);
-		List<ItemTemplateEntity> templates = await templateQuery.IgnoreQueryFilters().ToListAsync(cancellationToken);
-
-		foreach (ItemTemplateEntity template in templates)
-		{
-			template.NormalizedDescriptionId = null;
-		}
-
-		// A rejection is a reviewer's judgement, not the mechanical status flip the automatic
-		// audit would record. Naming it explicitly keeps "who decided this text was garbage, and
-		// how much data moved" answerable later (RECEIPTS-890).
-		context.AddSemanticAuditEntry(
-			NormalizedDescriptionEntityType,
-			entity.Id.ToString(),
-			AuditAction.Update,
-			[
-				new FieldChange { FieldName = "operation", OldValue = null, NewValue = "Reject" },
-				new FieldChange { FieldName = "status", OldValue = previous.ToString(), NewValue = NormalizedDescriptionStatus.Rejected.ToString() },
-				new FieldChange { FieldName = "canonicalName", OldValue = null, NewValue = entity.CanonicalName },
-				new FieldChange { FieldName = "unlinkedItemCount", OldValue = null, NewValue = unlinkedItemCount.ToString() },
-				new FieldChange { FieldName = "unlinkedTrashedItemCount", OldValue = null, NewValue = (items.Count - unlinkedItemCount).ToString() },
-				new FieldChange { FieldName = "unlinkedTemplateCount", OldValue = null, NewValue = templates.Count.ToString() },
-			],
-			timeProvider.GetUtcNow());
+		return new(NormalizedDescriptionStatusChangeOutcome.Changed, status);
 	}
 
 	public const string RenameTargetNotFound = "Normalized description not found.";

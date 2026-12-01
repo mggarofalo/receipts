@@ -893,108 +893,116 @@ public class NormalizedDescriptionsControllerTests
 		_mediatorMock.Verify(m => m.Send(It.IsAny<RenameNormalizedDescriptionCommand>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 
-	[Fact]
-	public async Task UpdateNormalizedDescriptionStatus_Rejected_IsAcceptedAndForwarded()
-	{
-		Guid id = Guid.NewGuid();
-		UpdateNormalizedDescriptionStatusRequest request = new() { Status = DtoStatus.Rejected };
+	// ── PATCH status ─────────────────────────────────────────────
 
-		_mediatorMock
-			.Setup(m => m.Send(It.IsAny<GetNormalizedDescriptionByIdQuery>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(RenamedDetail(id, "MISC 4.99", null));
+	private void SetupStatusChange(NormalizedDescriptionStatusChangeOutcome outcome, DomainStatus? currentStatus) =>
 		_mediatorMock
 			.Setup(m => m.Send(It.IsAny<UpdateNormalizedDescriptionStatusCommand>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(true);
+			.ReturnsAsync(new NormalizedDescriptionStatusChange(outcome, currentStatus));
 
-		Results<NoContent, NotFound, BadRequestProblem> result =
+	[Fact]
+	public async Task UpdateNormalizedDescriptionStatus_Changed_ReturnsNoContentAndForwardsExpectedAndRequestedStatus()
+	{
+		Guid id = Guid.NewGuid();
+		UpdateNormalizedDescriptionStatusRequest request = new() { ExpectedStatus = DtoStatus.PendingReview, Status = DtoStatus.Rejected };
+		SetupStatusChange(NormalizedDescriptionStatusChangeOutcome.Changed, DomainStatus.Rejected);
+
+		Results<NoContent, NotFound, BadRequestProblem, ConflictProblem> result =
 			await _controller.UpdateNormalizedDescriptionStatus(id, request, CancellationToken.None);
 
 		Assert.IsType<NoContent>(result.Result);
 		_mediatorMock.Verify(
 			m => m.Send(
-				It.Is<UpdateNormalizedDescriptionStatusCommand>(c => c.Status == DomainStatus.Rejected),
+				It.Is<UpdateNormalizedDescriptionStatusCommand>(c =>
+					c.Id == id && c.ExpectedStatus == DomainStatus.PendingReview && c.Status == DomainStatus.Rejected),
+				It.IsAny<CancellationToken>()),
+			Times.Once);
+		// The command reports a missing row itself; the old existence pre-check is gone.
+		_mediatorMock.Verify(m => m.Send(It.IsAny<GetNormalizedDescriptionByIdQuery>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Theory]
+	[InlineData(DtoStatus.Active, DomainStatus.Active)]
+	[InlineData(DtoStatus.PendingReview, DomainStatus.PendingReview)]
+	[InlineData(DtoStatus.Rejected, DomainStatus.Rejected)]
+	public async Task UpdateNormalizedDescriptionStatus_MapsBothStatusesToDomain(DtoStatus dto, DomainStatus domain)
+	{
+		UpdateNormalizedDescriptionStatusRequest request = new() { ExpectedStatus = dto, Status = dto };
+		SetupStatusChange(NormalizedDescriptionStatusChangeOutcome.Unchanged, domain);
+
+		await _controller.UpdateNormalizedDescriptionStatus(Guid.NewGuid(), request, CancellationToken.None);
+
+		_mediatorMock.Verify(
+			m => m.Send(
+				It.Is<UpdateNormalizedDescriptionStatusCommand>(c => c.ExpectedStatus == domain && c.Status == domain),
 				It.IsAny<CancellationToken>()),
 			Times.Once);
 	}
 
-	// ── PATCH status ─────────────────────────────────────────────
-
 	[Fact]
-	public async Task UpdateNormalizedDescriptionStatus_ExistingRow_ReturnsNoContent()
+	public async Task UpdateNormalizedDescriptionStatus_Unchanged_ReturnsNoContent()
 	{
-		Guid id = Guid.NewGuid();
-		UpdateNormalizedDescriptionStatusRequest request = new() { Status = DtoStatus.PendingReview };
+		// Already at the requested status: repeating the request is safe, so it is not an error.
+		UpdateNormalizedDescriptionStatusRequest request = new() { ExpectedStatus = DtoStatus.PendingReview, Status = DtoStatus.Active };
+		SetupStatusChange(NormalizedDescriptionStatusChangeOutcome.Unchanged, DomainStatus.Active);
 
-		NormalizedDescriptionDetail existing = new(new NormalizedDescription(id, "whole milk", DomainStatus.Active, DateTimeOffset.UtcNow), LinkedItemCount: 0, NearestNeighbourName: null, []);
-		_mediatorMock
-			.Setup(m => m.Send(It.Is<GetNormalizedDescriptionByIdQuery>(q => q.Id == id), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(existing);
-		_mediatorMock
-			.Setup(m => m.Send(
-				It.Is<UpdateNormalizedDescriptionStatusCommand>(c => c.Id == id && c.Status == DomainStatus.PendingReview),
-				It.IsAny<CancellationToken>()))
-			.ReturnsAsync(true);
-
-		Results<NoContent, NotFound, BadRequestProblem> result =
-			await _controller.UpdateNormalizedDescriptionStatus(id, request, CancellationToken.None);
-
-		Assert.IsType<NoContent>(result.Result);
-		_mediatorMock.Verify(m => m.Send(
-			It.Is<UpdateNormalizedDescriptionStatusCommand>(c => c.Id == id && c.Status == DomainStatus.PendingReview),
-			It.IsAny<CancellationToken>()), Times.Once);
-	}
-
-	[Fact]
-	public async Task UpdateNormalizedDescriptionStatus_ActiveStatus_MapsToDomainCorrectly()
-	{
-		Guid id = Guid.NewGuid();
-		UpdateNormalizedDescriptionStatusRequest request = new() { Status = DtoStatus.Active };
-
-		NormalizedDescriptionDetail existing = new(new NormalizedDescription(id, "whole milk", DomainStatus.PendingReview, DateTimeOffset.UtcNow), LinkedItemCount: 0, NearestNeighbourName: null, []);
-		_mediatorMock
-			.Setup(m => m.Send(It.Is<GetNormalizedDescriptionByIdQuery>(q => q.Id == id), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(existing);
-		_mediatorMock
-			.Setup(m => m.Send(
-				It.Is<UpdateNormalizedDescriptionStatusCommand>(c => c.Id == id && c.Status == DomainStatus.Active),
-				It.IsAny<CancellationToken>()))
-			.ReturnsAsync(true);
-
-		Results<NoContent, NotFound, BadRequestProblem> result =
-			await _controller.UpdateNormalizedDescriptionStatus(id, request, CancellationToken.None);
+		Results<NoContent, NotFound, BadRequestProblem, ConflictProblem> result =
+			await _controller.UpdateNormalizedDescriptionStatus(Guid.NewGuid(), request, CancellationToken.None);
 
 		Assert.IsType<NoContent>(result.Result);
 	}
 
 	[Fact]
-	public async Task UpdateNormalizedDescriptionStatus_MissingRow_ReturnsNotFound()
+	public async Task UpdateNormalizedDescriptionStatus_NotFound_ReturnsBodilessNotFound()
 	{
-		Guid id = Guid.NewGuid();
-		UpdateNormalizedDescriptionStatusRequest request = new() { Status = DtoStatus.Active };
+		UpdateNormalizedDescriptionStatusRequest request = new() { ExpectedStatus = DtoStatus.PendingReview, Status = DtoStatus.Active };
+		SetupStatusChange(NormalizedDescriptionStatusChangeOutcome.NotFound, null);
 
-		_mediatorMock
-			.Setup(m => m.Send(It.Is<GetNormalizedDescriptionByIdQuery>(q => q.Id == id), It.IsAny<CancellationToken>()))
-			.ReturnsAsync((NormalizedDescriptionDetail?)null);
-
-		Results<NoContent, NotFound, BadRequestProblem> result =
-			await _controller.UpdateNormalizedDescriptionStatus(id, request, CancellationToken.None);
+		Results<NoContent, NotFound, BadRequestProblem, ConflictProblem> result =
+			await _controller.UpdateNormalizedDescriptionStatus(Guid.NewGuid(), request, CancellationToken.None);
 
 		Assert.IsType<NotFound>(result.Result);
-		// Should never reach the update command when the existence check fails.
-		_mediatorMock.Verify(m => m.Send(It.IsAny<UpdateNormalizedDescriptionStatusCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task UpdateNormalizedDescriptionStatus_StatusConflict_ReturnsConflictWithCurrentStatus()
+	{
+		UpdateNormalizedDescriptionStatusRequest request = new() { ExpectedStatus = DtoStatus.Active, Status = DtoStatus.Rejected };
+		SetupStatusChange(NormalizedDescriptionStatusChangeOutcome.StatusConflict, DomainStatus.PendingReview);
+
+		Results<NoContent, NotFound, BadRequestProblem, ConflictProblem> result =
+			await _controller.UpdateNormalizedDescriptionStatus(Guid.NewGuid(), request, CancellationToken.None);
+
+		ConflictProblem conflict = Assert.IsType<ConflictProblem>(result.Result);
+		conflict.Value!.Detail.Should().Be(NormalizedDescriptionsController.StatusChangedSinceRead);
+		// The wire spelling, so the client can compare it with the statuses it already has.
+		conflict.Value.Extensions["currentStatus"].Should().Be("pendingReview");
+	}
+
+	[Fact]
+	public async Task UpdateNormalizedDescriptionStatus_NotAllowed_ReturnsConflictNamingTheMoveAndCurrentStatus()
+	{
+		UpdateNormalizedDescriptionStatusRequest request = new() { ExpectedStatus = DtoStatus.Rejected, Status = DtoStatus.PendingReview };
+		SetupStatusChange(NormalizedDescriptionStatusChangeOutcome.NotAllowed, DomainStatus.Rejected);
+
+		Results<NoContent, NotFound, BadRequestProblem, ConflictProblem> result =
+			await _controller.UpdateNormalizedDescriptionStatus(Guid.NewGuid(), request, CancellationToken.None);
+
+		ConflictProblem conflict = Assert.IsType<ConflictProblem>(result.Result);
+		conflict.Value!.Detail.Should().Be("An entry cannot move from rejected to pendingReview.");
+		conflict.Value.Extensions["currentStatus"].Should().Be("rejected");
 	}
 
 	[Fact]
 	public async Task UpdateNormalizedDescriptionStatus_EmptyId_ReturnsBadRequest()
 	{
-		UpdateNormalizedDescriptionStatusRequest request = new() { Status = DtoStatus.Active };
+		UpdateNormalizedDescriptionStatusRequest request = new() { ExpectedStatus = DtoStatus.PendingReview, Status = DtoStatus.Active };
 
-		Results<NoContent, NotFound, BadRequestProblem> result =
+		Results<NoContent, NotFound, BadRequestProblem, ConflictProblem> result =
 			await _controller.UpdateNormalizedDescriptionStatus(Guid.Empty, request, CancellationToken.None);
 
 		BadRequestProblem bad = Assert.IsType<BadRequestProblem>(result.Result);
 		bad.Value!.Detail.Should().Be(NormalizedDescriptionsController.IdCannotBeEmpty);
-		_mediatorMock.Verify(m => m.Send(It.IsAny<GetNormalizedDescriptionByIdQuery>(), It.IsAny<CancellationToken>()), Times.Never);
 		_mediatorMock.Verify(m => m.Send(It.IsAny<UpdateNormalizedDescriptionStatusCommand>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 

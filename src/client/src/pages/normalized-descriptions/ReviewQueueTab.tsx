@@ -279,7 +279,11 @@ function ReviewQueueResults({
                         list.isPlaceholderData
                       }
                       onClick={() =>
-                        updateStatus.mutate({ id: row.id, status: "active" })
+                        updateStatus.mutate({
+                          id: row.id,
+                          expectedStatus: row.status,
+                          status: "active",
+                        })
                       }
                     />
                     {/* Next to Approve because it answers the same question — "is this a real

@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using API.Authentication;
 using API.Generated.Dtos;
 using API.Services;
@@ -65,6 +67,8 @@ public class NormalizedDescriptionsController(IMediator mediator) : ControllerBa
 	public const string ExpectedFingerprintRequired = "expectedFingerprint must not be empty";
 	public const string PromotableSetChanged = "The set of names eligible for promotion changed since it was previewed. Nothing was promoted. Re-read the preview and try again.";
 	public const string PromotionAlreadyUndone = "This promotion was already undone.";
+	public const string StatusChangedSinceRead = "This entry's status changed since you loaded it. Nothing was changed. Reload and try again.";
+	public const string StatusMoveNotAllowed = "An entry cannot move from {0} to {1}.";
 	public const string PendingSetChanged = "The set of pending-review descriptions changed since it was previewed. Nothing was deleted — re-read the preview and try again.";
 
 	[HttpGet(RouteEmbeddingCoverage)]
@@ -261,8 +265,8 @@ public class NormalizedDescriptionsController(IMediator mediator) : ControllerBa
 
 	[HttpPatch(RouteUpdateStatus)]
 	[EndpointSummary("Update the status of a normalized description")]
-	[EndpointDescription("Flips a NormalizedDescription between Active and PendingReview. Returns 204 on success and 404 when the row does not exist. Admin-only.")]
-	public async Task<Results<NoContent, NotFound, BadRequestProblem>> UpdateNormalizedDescriptionStatus(
+	[EndpointDescription("Moves a NormalizedDescription along its lifecycle when it still has expectedStatus. Returns 204 when it moved or already had the requested status, 404 when the row does not exist, and 409 with currentStatus when the status changed since it was read or the move is not allowed. Admin-only.")]
+	public async Task<Results<NoContent, NotFound, BadRequestProblem, ConflictProblem>> UpdateNormalizedDescriptionStatus(
 		[FromRoute] Guid id,
 		[FromBody] UpdateNormalizedDescriptionStatusRequest request,
 		CancellationToken cancellationToken)
@@ -272,28 +276,40 @@ public class NormalizedDescriptionsController(IMediator mediator) : ControllerBa
 			return ApiProblem.BadRequest(IdCannotBeEmpty);
 		}
 
-		DomainStatus domainStatus = request.Status switch
+		UpdateNormalizedDescriptionStatusCommand command = new(id, ToDomain(request.ExpectedStatus), ToDomain(request.Status));
+		NormalizedDescriptionStatusChange change = await mediator.Send(command, cancellationToken);
+		return change.Outcome switch
 		{
-			DtoStatus.Active => DomainStatus.Active,
-			DtoStatus.PendingReview => DomainStatus.PendingReview,
-			DtoStatus.Rejected => DomainStatus.Rejected,
-			_ => throw new InvalidOperationException($"Unhandled status value: {request.Status}"),
+			NormalizedDescriptionStatusChangeOutcome.Changed or NormalizedDescriptionStatusChangeOutcome.Unchanged => TypedResults.NoContent(),
+			NormalizedDescriptionStatusChangeOutcome.NotFound => TypedResults.NotFound(),
+			NormalizedDescriptionStatusChangeOutcome.StatusConflict => StatusConflict(StatusChangedSinceRead, change),
+			NormalizedDescriptionStatusChangeOutcome.NotAllowed => StatusConflict(
+				string.Format(CultureInfo.InvariantCulture, StatusMoveNotAllowed, WireName(change.CurrentStatus!.Value), WireName(command.Status)), change),
+			_ => throw new InvalidOperationException($"Unhandled status change outcome: {change.Outcome}"),
 		};
-
-		// The UpdateStatusAsync service returns false for both "row missing" and "row already at
-		// target status". To preserve REST semantics, do an existence check first so we can
-		// reliably return 404 for the missing case and 204 for both a real flip and a no-op.
-		GetNormalizedDescriptionByIdQuery existsQuery = new(id);
-		NormalizedDescriptionDetail? existing = await mediator.Send(existsQuery, cancellationToken);
-		if (existing is null)
-		{
-			return TypedResults.NotFound();
-		}
-
-		UpdateNormalizedDescriptionStatusCommand command = new(id, domainStatus);
-		await mediator.Send(command, cancellationToken);
-		return TypedResults.NoContent();
 	}
+
+	private static ConflictProblem StatusConflict(string detail, NormalizedDescriptionStatusChange change) =>
+		ApiProblem.Conflict(detail, new Dictionary<string, object?> { ["currentStatus"] = WireName(change.CurrentStatus!.Value) });
+
+	// The status as the API spells it (NormalizedDescriptionStatus in the spec), for problem documents.
+	private static string WireName(DomainStatus status) => JsonNamingPolicy.CamelCase.ConvertName(ToDto(status).ToString());
+
+	private static DomainStatus ToDomain(DtoStatus status) => status switch
+	{
+		DtoStatus.Active => DomainStatus.Active,
+		DtoStatus.PendingReview => DomainStatus.PendingReview,
+		DtoStatus.Rejected => DomainStatus.Rejected,
+		_ => throw new InvalidOperationException($"Unhandled status value: {status}"),
+	};
+
+	private static DtoStatus ToDto(DomainStatus status) => status switch
+	{
+		DomainStatus.Active => DtoStatus.Active,
+		DomainStatus.PendingReview => DtoStatus.PendingReview,
+		DomainStatus.Rejected => DtoStatus.Rejected,
+		_ => throw new InvalidOperationException($"Unhandled status value: {status}"),
+	};
 
 	[HttpPatch(RouteRename)]
 	[EndpointSummary("Set or clear a normalized description's display label")]
@@ -513,13 +529,7 @@ public class NormalizedDescriptionsController(IMediator mediator) : ControllerBa
 			CanonicalName = source.CanonicalName,
 			DisplayLabel = source.DisplayLabel,
 			DisplayName = source.DisplayName,
-			Status = source.Status switch
-			{
-				DomainStatus.Active => DtoStatus.Active,
-				DomainStatus.PendingReview => DtoStatus.PendingReview,
-				DomainStatus.Rejected => DtoStatus.Rejected,
-				_ => throw new InvalidOperationException($"Unhandled status value: {source.Status}"),
-			},
+			Status = ToDto(source.Status),
 			CreatedAt = source.CreatedAt,
 			LinkedItemCount = detail.LinkedItemCount,
 			LastSeen = detail.LastSeen,

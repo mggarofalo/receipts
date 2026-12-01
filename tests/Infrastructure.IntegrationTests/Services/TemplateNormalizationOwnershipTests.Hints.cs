@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Diagnostics;
 using Application.Commands.ReceiptItem.Create;
 using Application.Interfaces.Services;
+using Application.Models.NormalizedDescriptions;
 using Domain.Core;
 using Domain.NormalizedDescriptions;
 using FluentAssertions;
@@ -98,7 +99,9 @@ public partial class TemplateNormalizationOwnershipTests
 	public async Task HintedCreateRejectsATombstonedTarget_WithoutRejectingTheReceipt()
 	{
 		Seed seed = await SeedAsync();
-		await RealRegistry().UpdateStatusAsync(seed.Milk, Domain.NormalizedDescriptions.NormalizedDescriptionStatus.Rejected, CancellationToken.None);
+		(await RealRegistry().UpdateStatusAsync(
+			seed.Milk, Domain.NormalizedDescriptions.NormalizedDescriptionStatus.Active, Domain.NormalizedDescriptions.NormalizedDescriptionStatus.Rejected, CancellationToken.None))
+			.Outcome.Should().Be(NormalizedDescriptionStatusChangeOutcome.Changed);
 		using ServiceProvider provider = BuildProvider(Mock.Of<INormalizedDescriptionService>());
 		var created = await provider.GetRequiredService<CreateReceiptItemCommandHandler>().Handle(new([NewItem(seed.Bread)], seed.Receipt, [seed.Template]), CancellationToken.None);
 		created.Should().ContainSingle().Which.NormalizedDescriptionId.Should().BeNull();

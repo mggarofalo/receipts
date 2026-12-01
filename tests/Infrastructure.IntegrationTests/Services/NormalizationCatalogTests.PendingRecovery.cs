@@ -31,8 +31,8 @@ public sealed partial class NormalizationCatalogTests
 		var deletedParent = await ItemsAsync(Source, 1, NormalizationOrigin.LegacyUnknown, excluded.Id);
 		await using (var db = fixture.CreateDbContext())
 		{
-			(await db.NormalizedDescriptions.SingleAsync(x => x.Id == targets[0].Id)).Status = NormalizedDescriptionStatus.PendingReview;
-			(await db.NormalizedDescriptions.SingleAsync(x => x.Id == targets[1].Id)).Status = NormalizedDescriptionStatus.Rejected;
+			(await db.NormalizedDescriptions.SingleAsync(x => x.Id == targets[0].Id)).RestoreStatus(NormalizedDescriptionStatus.PendingReview);
+			(await db.NormalizedDescriptions.SingleAsync(x => x.Id == targets[1].Id)).RestoreStatus(NormalizedDescriptionStatus.Rejected);
 			(await db.NormalizedDescriptions.SingleAsync(x => x.Id == targets[2].Id)).DisplayLabel = "Readable identity";
 			(await db.ReceiptItems.SingleAsync(x => x.Id == deletedItem[0])).DeletedAt = DateTimeOffset.UtcNow;
 			var parentId = (await db.ReceiptItems.SingleAsync(x => x.Id == deletedParent[0])).ReceiptId;
@@ -68,7 +68,7 @@ public sealed partial class NormalizationCatalogTests
 		{
 			var saved = await db.NormalizedDescriptions.SingleAsync(x => x.Id == collision.Id);
 			saved.DisplayLabel = "Proposed readable name";
-			saved.Status = status;
+			saved.RestoreStatus(status);
 			await db.SaveChangesAsync();
 		}
 		var facts = await FactsAsync(ids);

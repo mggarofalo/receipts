@@ -10,7 +10,9 @@ import { getSessionVersion } from "@/lib/auth";
 type NormalizedDescriptionStatus =
   components["schemas"]["NormalizedDescriptionStatus"];
 
-function repairNormalizedDescriptionChange(queryClient: ReturnType<typeof useQueryClient>) {
+function repairNormalizedDescriptionChange(
+  queryClient: ReturnType<typeof useQueryClient>,
+) {
   const sessionVersion = getSessionVersion();
   return repairDomainChange(
     queryClient,
@@ -69,7 +71,9 @@ export function useMergeMutation() {
     onSuccess: (data) => {
       const count = data?.itemsRelinkedCount ?? 0;
       if (count > 0) {
-        toast.success(`Merged — ${count} item${count === 1 ? "" : "s"} re-linked`);
+        toast.success(
+          `Merged — ${count} item${count === 1 ? "" : "s"} re-linked`,
+        );
       } else {
         // Zero now means one thing: the merge happened and the discarded row had
         // no live items to move. It used to also mean "one of those ids does not
@@ -201,16 +205,19 @@ export function useUpdateStatusMutation() {
   return useSessionMutation({
     mutationFn: async ({
       id,
+      expectedStatus,
       status,
     }: {
       id: string;
+      /** The status the admin was looking at. The server answers 409 if the row has moved on since. */
+      expectedStatus: NormalizedDescriptionStatus;
       status: NormalizedDescriptionStatus;
     }) => {
       const { error } = await client.PATCH(
         "/api/normalized-descriptions/{id}/status",
         {
           params: { path: { id } },
-          body: { status },
+          body: { expectedStatus, status },
         },
       );
       // Success is a bodiless 204; a bodiless failure is still a truthy

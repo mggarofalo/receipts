@@ -65,7 +65,7 @@ public sealed partial class NormalizationCatalogTests
 			}
 			else
 			{
-				entity.Status = NormalizedDescriptionStatus.Rejected;
+				entity.RestoreStatus(NormalizedDescriptionStatus.Rejected);
 			}
 
 			await db.SaveChangesAsync();

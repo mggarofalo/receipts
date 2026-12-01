@@ -1,5 +1,6 @@
 using Application.Commands.NormalizedDescription.UpdateStatus;
 using Application.Interfaces.Services;
+using Application.Models.NormalizedDescriptions;
 using Domain.NormalizedDescriptions;
 using FluentAssertions;
 using Moq;
@@ -9,45 +10,50 @@ namespace Application.Tests.Commands.NormalizedDescription.UpdateStatus;
 public class UpdateNormalizedDescriptionStatusCommandHandlerTests
 {
 	[Fact]
-	public async Task Handle_StatusChanged_ReturnsTrue()
+	public async Task Handle_PassesExpectedAndRequestedStatusToService_ReturnsItsResult()
 	{
 		// Arrange
 		Mock<INormalizedDescriptionService> mockService = new();
 		Guid id = Guid.NewGuid();
+		NormalizedDescriptionStatusChange change = new(NormalizedDescriptionStatusChangeOutcome.Changed, NormalizedDescriptionStatus.Active);
 
 		mockService
-			.Setup(s => s.UpdateStatusAsync(id, NormalizedDescriptionStatus.Active, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(true);
+			.Setup(s => s.UpdateStatusAsync(id, NormalizedDescriptionStatus.PendingReview, NormalizedDescriptionStatus.Active, It.IsAny<CancellationToken>()))
+			.ReturnsAsync(change);
 
 		UpdateNormalizedDescriptionStatusCommandHandler handler = new(mockService.Object);
-		UpdateNormalizedDescriptionStatusCommand command = new(id, NormalizedDescriptionStatus.Active);
+		UpdateNormalizedDescriptionStatusCommand command = new(id, NormalizedDescriptionStatus.PendingReview, NormalizedDescriptionStatus.Active);
 
 		// Act
-		bool result = await handler.Handle(command, CancellationToken.None);
+		NormalizedDescriptionStatusChange result = await handler.Handle(command, CancellationToken.None);
 
 		// Assert
-		result.Should().BeTrue();
-		mockService.Verify(s => s.UpdateStatusAsync(id, NormalizedDescriptionStatus.Active, It.IsAny<CancellationToken>()), Times.Once);
+		result.Should().Be(change);
+		mockService.Verify(
+			s => s.UpdateStatusAsync(id, NormalizedDescriptionStatus.PendingReview, NormalizedDescriptionStatus.Active, It.IsAny<CancellationToken>()),
+			Times.Once);
 	}
 
 	[Fact]
-	public async Task Handle_RowMissingOrAlreadyAtStatus_ReturnsFalse()
+	public async Task Handle_ServiceReportsConflict_ForwardsOutcomeAndCurrentStatus()
 	{
-		// The service returns false for both "row missing" and "row already at target" cases.
-		// The handler forwards without distinguishing — it's the controller's job to do an
-		// existence check first to distinguish 404 from idempotent no-op.
+		// Arrange
 		Mock<INormalizedDescriptionService> mockService = new();
 		Guid id = Guid.NewGuid();
+		NormalizedDescriptionStatusChange conflict = new(NormalizedDescriptionStatusChangeOutcome.StatusConflict, NormalizedDescriptionStatus.Rejected);
 
 		mockService
-			.Setup(s => s.UpdateStatusAsync(id, NormalizedDescriptionStatus.PendingReview, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(false);
+			.Setup(s => s.UpdateStatusAsync(id, NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.PendingReview, It.IsAny<CancellationToken>()))
+			.ReturnsAsync(conflict);
 
 		UpdateNormalizedDescriptionStatusCommandHandler handler = new(mockService.Object);
-		UpdateNormalizedDescriptionStatusCommand command = new(id, NormalizedDescriptionStatus.PendingReview);
+		UpdateNormalizedDescriptionStatusCommand command = new(id, NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.PendingReview);
 
-		bool result = await handler.Handle(command, CancellationToken.None);
+		// Act
+		NormalizedDescriptionStatusChange result = await handler.Handle(command, CancellationToken.None);
 
-		result.Should().BeFalse();
+		// Assert
+		result.Outcome.Should().Be(NormalizedDescriptionStatusChangeOutcome.StatusConflict);
+		result.CurrentStatus.Should().Be(NormalizedDescriptionStatus.Rejected);
 	}
 }
