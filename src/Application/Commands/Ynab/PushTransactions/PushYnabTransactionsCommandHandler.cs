@@ -83,15 +83,14 @@ public class PushYnabTransactionsCommandHandler(
 		// 3. Read durable operations before resolving mutable classifications or mappings.
 		Dictionary<Guid, YnabSyncRecordDto> existingSyncRecords = [];
 		Dictionary<Guid, YnabPushOperation> capturedOperations = [];
-		HashSet<Guid> memoMatched = [];
+		Dictionary<Guid, YnabSyncRecordDto> memoRecords = [];
 		foreach (Domain.Core.Transaction tx in transactions)
 		{
-			// Memo sync records a transaction only after matching it to one already in YNAB,
-			// so a memo record of any status proves the transaction is there.
-			if (await syncRecordService.GetByTransactionTypeAndBudgetAsync(
-				tx.Id, YnabSyncType.MemoUpdate, budgetId, cancellationToken) is not null)
+			YnabSyncRecordDto? memoRecord = await syncRecordService.GetByTransactionTypeAndBudgetAsync(
+				tx.Id, YnabSyncType.MemoUpdate, budgetId, cancellationToken);
+			if (memoRecord is not null)
 			{
-				memoMatched.Add(tx.Id);
+				memoRecords[tx.Id] = memoRecord;
 			}
 
 			YnabSyncRecordDto? existingSync = await syncRecordService.GetByTransactionTypeAndBudgetAsync(
@@ -113,10 +112,13 @@ public class PushYnabTransactionsCommandHandler(
 
 		// A transaction already in YNAB, whether pushed or matched by memo sync, is never
 		// sent again: sending it would duplicate it in YNAB.
-		HashSet<Guid> alreadyInYnab = existingSyncRecords
-				.Where(entry => entry.Value.SyncStatus == YnabSyncStatus.Synced)
-				.Select(entry => entry.Key)
-				.Concat(memoMatched)
+		HashSet<Guid> alreadyInYnab = transactions
+				.Where(tx => YnabTransactionPresence.IsAlreadyInYnab(
+					existingSyncRecords.GetValueOrDefault(tx.Id)?.SyncStatus,
+					capturedOperations.GetValueOrDefault(tx.Id)?.AttemptCount ?? 0,
+					memoRecords.GetValueOrDefault(tx.Id)?.SyncStatus,
+					memoRecords.GetValueOrDefault(tx.Id)?.YnabTransactionId))
+				.Select(tx => tx.Id)
 				.ToHashSet();
 
 		bool allTransactionsDurable = transactions.All(tx =>

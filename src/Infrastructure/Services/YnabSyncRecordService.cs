@@ -4,6 +4,7 @@ using System.Text.Json;
 using Application.Interfaces.Services;
 using Application.Models.CommittedChanges;
 using Application.Models.Ynab;
+using Application.Utilities;
 using Common;
 using Infrastructure.Entities.Core;
 using Infrastructure.Interfaces.Repositories;
@@ -297,20 +298,19 @@ public class YnabSyncRecordService(
 
 	private static ReceiptSyncStatusValue TransactionStatus(ReceiptTransactionSyncRecords transaction)
 	{
-		// Memo sync records a transaction only after matching it to one already in YNAB, so
-		// a memo record of any status means the transaction is there and a push must never
-		// send it again. It reads Synced, which keeps the push button disabled; a failed memo
-		// write is retried from memo sync, which stays available whatever this status says.
-		if (transaction.Records.Any(r => r.SyncType == YnabSyncType.MemoUpdate))
+		YnabSyncRecordEntity? push = transaction.Records.FirstOrDefault(r => r.SyncType == YnabSyncType.TransactionPush);
+		YnabSyncRecordEntity? memo = transaction.Records.FirstOrDefault(r => r.SyncType == YnabSyncType.MemoUpdate);
+
+		// A transaction already in YNAB reads Synced, which keeps the push button disabled;
+		// a failed memo write is retried from memo sync, which stays available whatever this
+		// status says.
+		if (YnabTransactionPresence.IsAlreadyInYnab(
+			push?.SyncStatus, push?.AttemptCount ?? 0, memo?.SyncStatus, memo?.YnabTransactionId))
 		{
 			return ReceiptSyncStatusValue.Synced;
 		}
 
-		return transaction.Records
-			.Where(r => r.SyncType == YnabSyncType.TransactionPush)
-			.Select(record => ToReceiptStatus(record.SyncStatus))
-			.DefaultIfEmpty(ReceiptSyncStatusValue.NotSynced)
-			.MaxBy(Severity);
+		return push is null ? ReceiptSyncStatusValue.NotSynced : ToReceiptStatus(push.SyncStatus);
 	}
 
 	private static ReceiptSyncStatusValue ToReceiptStatus(YnabSyncStatus status) => status switch
