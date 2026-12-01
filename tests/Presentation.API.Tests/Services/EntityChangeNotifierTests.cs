@@ -17,6 +17,7 @@ public class EntityChangeNotifierTests : IDisposable
 	private readonly Mock<IEntityHubClient> _clientMock;
 	private readonly Mock<IHttpContextAccessor> _httpContextAccessorMock;
 	private readonly Mock<IEntityHubAudience> _audienceMock;
+	private readonly EntityHubConnections _connections = new();
 	private readonly EntityChangeNotifier _notifier;
 
 	private static readonly IReadOnlyList<string> AuthorizedIds = ["conn-authorized-1", "conn-authorized-2"];
@@ -35,7 +36,7 @@ public class EntityChangeNotifierTests : IDisposable
 		_audienceMock = CreateAudience(AuthorizedIds);
 
 		// Use a very long flush interval so the timer never fires during tests
-		_notifier = new EntityChangeNotifier(_hubContextMock.Object, _audienceMock.Object, _httpContextAccessorMock.Object, TimeSpan.FromHours(1));
+		_notifier = new EntityChangeNotifier(_hubContextMock.Object, _audienceMock.Object, _connections, _httpContextAccessorMock.Object, TimeSpan.FromHours(1));
 	}
 
 	// The notifier addresses the connections the audience authorized, never Clients.All (RECEIPTS-1181).
@@ -54,6 +55,17 @@ public class EntityChangeNotifierTests : IDisposable
 		Mock<IEntityHubAudience> audienceMock = new();
 		audienceMock.Setup(a => a.AuthorizedConnectionIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(connectionIds);
 		return audienceMock;
+	}
+
+	// Registers an open hub connection the way EntityHub.OnConnectedAsync does.
+	private void OpenConnection(string connectionId, string userId)
+	{
+		Mock<HubCallerContext> context = new();
+		context.Setup(c => c.ConnectionId).Returns(connectionId);
+		context.Setup(c => c.User).Returns(new ClaimsPrincipal(new ClaimsIdentity(
+			[new Claim(ClaimTypes.NameIdentifier, userId)],
+			"Bearer")));
+		_connections.Add(context.Object);
 	}
 
 	public void Dispose()
@@ -266,7 +278,7 @@ public class EntityChangeNotifierTests : IDisposable
 		Mock<IHubContext<EntityHub, IEntityHubClient>> hubContextMock = CreateHubContext(clientMock.Object);
 		Mock<IHttpContextAccessor> httpContextAccessorMock = new();
 		httpContextAccessorMock.Setup(a => a.HttpContext).Returns((HttpContext?)null);
-		var notifier = new EntityChangeNotifier(hubContextMock.Object, CreateAudience(AuthorizedIds).Object, httpContextAccessorMock.Object, TimeSpan.FromHours(1));
+		var notifier = new EntityChangeNotifier(hubContextMock.Object, CreateAudience(AuthorizedIds).Object, new EntityHubConnections(), httpContextAccessorMock.Object, TimeSpan.FromHours(1));
 
 		Guid id = Guid.NewGuid();
 		await notifier.NotifyCreated(CommittedEntityType.Receipt, id);
@@ -297,6 +309,7 @@ public class EntityChangeNotifierTests : IDisposable
 	public async Task NotifyCreated_WithJwtContext_SetsOriginFields()
 	{
 		// Arrange
+		OpenConnection("conn-abc", "user-123");
 		var context = CreateJwtHttpContext("user-123", "conn-abc");
 		_httpContextAccessorMock.Setup(a => a.HttpContext).Returns(context);
 
@@ -311,6 +324,75 @@ public class EntityChangeNotifierTests : IDisposable
 				n.AuthMethod == "jwt" &&
 				n.ConnectionId == "conn-abc")),
 			Times.Once);
+	}
+
+	// RECEIPTS-1192: the connection-id header is client-supplied and is part of the batch key, so only
+	// an id naming one of the caller's own open hub connections is kept.
+
+	[Fact]
+	public async Task NotifyCreated_WithConnectionIdThatIsNotOpen_DropsConnectionId()
+	{
+		// Arrange
+		var context = CreateJwtHttpContext("user-123", "conn-forged");
+		_httpContextAccessorMock.Setup(a => a.HttpContext).Returns(context);
+
+		// Act
+		await _notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
+		await _notifier.FlushAsync();
+
+		// Assert
+		_clientMock.Verify(c => c.EntityChanged(
+			It.Is<EntityChangeNotification>(n =>
+				n.UserId == "user-123" &&
+				n.ConnectionId == null)),
+			Times.Once);
+	}
+
+	[Fact]
+	public async Task NotifyCreated_WithAnotherUsersConnectionId_DropsConnectionId()
+	{
+		// Arrange — the id is open, but it belongs to someone else.
+		OpenConnection("conn-victim", "user-victim");
+		var context = CreateJwtHttpContext("user-123", "conn-victim");
+		_httpContextAccessorMock.Setup(a => a.HttpContext).Returns(context);
+
+		// Act
+		await _notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
+		await _notifier.FlushAsync();
+
+		// Assert
+		_clientMock.Verify(c => c.EntityChanged(
+			It.Is<EntityChangeNotification>(n =>
+				n.UserId == "user-123" &&
+				n.ConnectionId == null)),
+			Times.Once);
+	}
+
+	[Fact]
+	public async Task NotifyCreated_WithManyDistinctUnknownConnectionIds_CoalescesIntoOneBatch()
+	{
+		// Arrange — one open connection, plus a caller cycling through made-up ids.
+		OpenConnection("conn-real", "user-123");
+		for (int i = 0; i < 100; i++)
+		{
+			_httpContextAccessorMock.Setup(a => a.HttpContext).Returns(CreateJwtHttpContext("user-123", $"conn-made-up-{i}"));
+			await _notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
+		}
+
+		_httpContextAccessorMock.Setup(a => a.HttpContext).Returns(CreateJwtHttpContext("user-123", "conn-real"));
+		await _notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
+
+		// Act
+		await _notifier.FlushAsync();
+
+		// Assert — the made-up ids share one bucket; only the real connection gets its own.
+		_clientMock.Verify(c => c.EntityChanged(
+			It.Is<EntityChangeNotification>(n => n.ConnectionId == null && n.Count == 100)),
+			Times.Once);
+		_clientMock.Verify(c => c.EntityChanged(
+			It.Is<EntityChangeNotification>(n => n.ConnectionId == "conn-real" && n.Count == 1)),
+			Times.Once);
+		_clientMock.Verify(c => c.EntityChanged(It.IsAny<EntityChangeNotification>()), Times.Exactly(2));
 	}
 
 	[Fact]
@@ -395,7 +477,7 @@ public class EntityChangeNotifierTests : IDisposable
 	private EntityChangeNotifier CreateNotifier(Mock<IHubContext<EntityHub, IEntityHubClient>> hubContext, Mock<ILogger<EntityChangeNotifier>> logger)
 	{
 		// Very long flush interval so the timer never fires; tests drive FlushAsync directly.
-		return new EntityChangeNotifier(hubContext.Object, _audienceMock.Object, _httpContextAccessorMock.Object, TimeSpan.FromHours(1), logger.Object);
+		return new EntityChangeNotifier(hubContext.Object, _audienceMock.Object, _connections, _httpContextAccessorMock.Object, TimeSpan.FromHours(1), logger.Object);
 	}
 
 	[Fact]
@@ -537,7 +619,7 @@ public class EntityChangeNotifierTests : IDisposable
 			.Returns(_clientMock.Object);
 		Mock<IHubContext<EntityHub, IEntityHubClient>> hubContextMock = new();
 		hubContextMock.Setup(h => h.Clients).Returns(hubClientsMock.Object);
-		using EntityChangeNotifier notifier = new(hubContextMock.Object, _audienceMock.Object, _httpContextAccessorMock.Object, TimeSpan.FromHours(1));
+		using EntityChangeNotifier notifier = new(hubContextMock.Object, _audienceMock.Object, _connections, _httpContextAccessorMock.Object, TimeSpan.FromHours(1));
 		await notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
 		await notifier.NotifyDeleted(CommittedEntityType.Category, Guid.NewGuid());
 
@@ -568,7 +650,7 @@ public class EntityChangeNotifierTests : IDisposable
 		Mock<IHubClients<IEntityHubClient>> hubClientsMock = new();
 		Mock<IHubContext<EntityHub, IEntityHubClient>> hubContextMock = new();
 		hubContextMock.Setup(h => h.Clients).Returns(hubClientsMock.Object);
-		using EntityChangeNotifier notifier = new(hubContextMock.Object, CreateAudience([]).Object, _httpContextAccessorMock.Object, TimeSpan.FromHours(1));
+		using EntityChangeNotifier notifier = new(hubContextMock.Object, CreateAudience([]).Object, _connections, _httpContextAccessorMock.Object, TimeSpan.FromHours(1));
 		await notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
 
 		// Act
@@ -588,7 +670,7 @@ public class EntityChangeNotifierTests : IDisposable
 		audienceMock
 			.Setup(a => a.AuthorizedConnectionIdsAsync(It.IsAny<CancellationToken>()))
 			.ReturnsAsync(() => anyoneListening ? AuthorizedIds : []);
-		using EntityChangeNotifier notifier = new(_hubContextMock.Object, audienceMock.Object, _httpContextAccessorMock.Object, TimeSpan.FromHours(1));
+		using EntityChangeNotifier notifier = new(_hubContextMock.Object, audienceMock.Object, _connections, _httpContextAccessorMock.Object, TimeSpan.FromHours(1));
 		await notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
 
 		// Act
@@ -612,7 +694,7 @@ public class EntityChangeNotifierTests : IDisposable
 				? Task.FromException<IReadOnlyList<string>>(new InvalidOperationException("identity store unavailable"))
 				: Task.FromResult(AuthorizedIds));
 		var loggerMock = new Mock<ILogger<EntityChangeNotifier>>();
-		using EntityChangeNotifier notifier = new(_hubContextMock.Object, audienceMock.Object, _httpContextAccessorMock.Object, TimeSpan.FromHours(1), loggerMock.Object);
+		using EntityChangeNotifier notifier = new(_hubContextMock.Object, audienceMock.Object, _connections, _httpContextAccessorMock.Object, TimeSpan.FromHours(1), loggerMock.Object);
 		await notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
 		await notifier.NotifyBulkChanged(CommittedEntityType.Transaction, CommittedChangeType.Updated, [Guid.NewGuid(), Guid.NewGuid()]);
 
@@ -683,7 +765,7 @@ public class EntityChangeNotifierTests : IDisposable
 		// Arrange
 		var (audienceMock, firstLookup, lookups) = CreateBlockingAudience();
 		var (hubContext, delivered) = CreateOrderRecordingHub();
-		using EntityChangeNotifier notifier = new(hubContext.Object, audienceMock.Object, _httpContextAccessorMock.Object, TimeSpan.FromHours(1));
+		using EntityChangeNotifier notifier = new(hubContext.Object, audienceMock.Object, _connections, _httpContextAccessorMock.Object, TimeSpan.FromHours(1));
 		await notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
 		Task running = notifier.TimerFlushAsync();
 		lookups().Should().Be(1);
@@ -720,7 +802,7 @@ public class EntityChangeNotifierTests : IDisposable
 		// Arrange
 		var (audienceMock, firstLookup, lookups) = CreateBlockingAudience();
 		var (hubContext, delivered) = CreateOrderRecordingHub();
-		using EntityChangeNotifier notifier = new(hubContext.Object, audienceMock.Object, _httpContextAccessorMock.Object, TimeSpan.FromHours(1));
+		using EntityChangeNotifier notifier = new(hubContext.Object, audienceMock.Object, _connections, _httpContextAccessorMock.Object, TimeSpan.FromHours(1));
 		await notifier.NotifyCreated(CommittedEntityType.Receipt, Guid.NewGuid());
 		Task running = notifier.TimerFlushAsync();
 

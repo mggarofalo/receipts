@@ -27,6 +27,35 @@ public class EntityHubConnectionsTests
 	}
 
 	[Fact]
+	public void IsOpenFor_OpenConnectionOfThatUser_ReturnsTrue()
+	{
+		Connect("conn-1", "user-1");
+
+		_connections.IsOpenFor("conn-1", "user-1").Should().BeTrue();
+	}
+
+	[Theory]
+	[InlineData("conn-unknown", "user-1")]
+	[InlineData("conn-1", "user-other")]
+	[InlineData("conn-1", "User-1")]
+	[InlineData("conn-1", null)]
+	public void IsOpenFor_UnknownConnectionOrDifferentUser_ReturnsFalse(string connectionId, string? userId)
+	{
+		Connect("conn-1", "user-1");
+
+		_connections.IsOpenFor(connectionId, userId).Should().BeFalse();
+	}
+
+	[Fact]
+	public void IsOpenFor_ClosedConnection_ReturnsFalse()
+	{
+		Connect("conn-1", "user-1");
+		_connections.Remove("conn-1");
+
+		_connections.IsOpenFor("conn-1", "user-1").Should().BeFalse();
+	}
+
+	[Fact]
 	public void RevokeUser_AbortsAndRemovesEveryConnectionOfThatUserOnly()
 	{
 		// Arrange — two tabs for the revoked user, one for someone else.
