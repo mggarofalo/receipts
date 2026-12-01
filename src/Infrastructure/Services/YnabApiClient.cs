@@ -125,25 +125,58 @@ public class YnabApiClient(
 
 	public async Task<YnabTransaction?> GetTransactionAsync(string budgetId, string transactionId, CancellationToken cancellationToken)
 	{
-		YnabTransactionResponseEnvelope envelope;
+		YnabTransactionDto? t = await FetchTransactionAsync(budgetId, transactionId, cancellationToken);
+		// YNAB keeps serving a deleted transaction by id, flagged deleted. It no longer
+		// exists in the budget, so callers see it as not found.
+		return t is null || t.Deleted ? null : MapTransaction(t);
+	}
+
+	public async Task<YnabTransactionLookup> LookUpTransactionAsync(string budgetId, string transactionId, CancellationToken cancellationToken)
+	{
+		YnabTransactionDto? t = await FetchTransactionAsync(budgetId, transactionId, cancellationToken);
+		if (t is null)
+		{
+			// YNAB answers 404 for a missing budget as well as a missing transaction, and its
+			// error body does not say which. Only a budget that answers proves the transaction gone.
+			return await BudgetExistsAsync(budgetId, cancellationToken)
+				? new YnabTransactionLookup.Gone()
+				: new YnabTransactionLookup.Unconfirmed();
+		}
+
+		return t.Deleted ? new YnabTransactionLookup.Gone() : new YnabTransactionLookup.Found(MapTransaction(t));
+	}
+
+	private async Task<YnabTransactionDto?> FetchTransactionAsync(string budgetId, string transactionId, CancellationToken cancellationToken)
+	{
 		try
 		{
-			envelope = await GetAsync<YnabTransactionResponseEnvelope>(
+			YnabTransactionResponseEnvelope envelope = await GetAsync<YnabTransactionResponseEnvelope>(
 				$"budgets/{Uri.EscapeDataString(budgetId)}/transactions/{Uri.EscapeDataString(transactionId)}", cancellationToken);
+			return envelope.Data.Transaction;
 		}
 		catch (YnabNotFoundException)
 		{
 			return null;
 		}
+	}
 
-		YnabTransactionDto t = envelope.Data.Transaction;
-		// YNAB keeps serving a deleted transaction by id, flagged deleted. It no longer
-		// exists in the budget, so callers see it as not found.
-		if (t.Deleted)
+	// The settings endpoint is the smallest budget-scoped read. Other failures propagate: they
+	// prove nothing either way.
+	private async Task<bool> BudgetExistsAsync(string budgetId, CancellationToken cancellationToken)
+	{
+		try
 		{
-			return null;
+			await GetAsync<JsonElement>($"budgets/{Uri.EscapeDataString(budgetId)}/settings", cancellationToken);
+			return true;
 		}
+		catch (YnabNotFoundException)
+		{
+			return false;
+		}
+	}
 
+	private static YnabTransaction MapTransaction(YnabTransactionDto t)
+	{
 		List<YnabSubTransactionRead>? subTransactions = null;
 		if (t.SubTransactions is { Count: > 0 })
 		{

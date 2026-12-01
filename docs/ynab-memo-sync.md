@@ -40,6 +40,12 @@ memo and uses the receipt-link check to reconcile local state. This is separate
 from the durable claim and immutable payload protocol for transaction creation;
 memo synchronization does not acquire that protocol's guarantees.
 
+Bulk transaction push stops dispatching further receipts when cancellation is
+requested, including when an individual push first records an uncertain outcome
+and returns it. Completed remote writes and their durable state remain intact.
+Similarity search likewise propagates requested embedding cancellation instead
+of starting a trigram fallback; ordinary embedding failures retain that fallback.
+
 ## Recorded outcomes and stale bindings
 
 Each memo attempt holds a claim on the payment's memo record and reads the remote
@@ -52,28 +58,40 @@ transaction while holding it, so the outcome it records is what YNAB holds now:
 - `Unknown` when the PATCH fails in a way YNAB may have applied: a timeout, a server
   error or a dropped connection. The binding stays, and the next attempt reads the
   remote memo and settles it.
-- Not found when YNAB no longer holds the transaction. YNAB keeps serving a deleted
-  transaction by ID with `deleted: true`; the client treats that as not found. The
-  record becomes `Failed` and drops its binding to that transaction, so a push may send
-  the payment again. A binding to some other transaction is left alone.
+- `Failed` when the target is not found. The record keeps whatever binding it had and
+  gains none. The claim path never drops a binding itself (see below).
 
 A recorded outcome replaces any earlier one, `Synced` included. An attempt whose claim
 lapsed and was taken over no longer matches the claim token and records nothing.
 
-A memo record's binding keeps the payment out of every push. A bulk or per-receipt
-sync looks up, by ID, any bound transaction missing from that date's fetch. If YNAB no
-longer holds it, the binding is dropped before matching, so the payment can be matched
-to a new YNAB transaction or pushed again. A transaction that moved to another date is
-still found by ID and keeps its binding. Resolving a payment against a transaction YNAB
-reports missing drops the binding only if the record was bound to that transaction.
+### When YNAB proves a transaction gone
+
+YNAB answers 404 `resource_not_found` both for a missing transaction and for a missing
+budget, and the error body does not say which. A not-found lookup therefore counts as
+proof only in two cases:
+
+- YNAB serves the transaction flagged `deleted: true`.
+- YNAB answers 404 for the transaction and then answers a budget-scoped request
+  (`budgets/{id}/settings`) for the same budget.
+
+Any other not-found is unconfirmed, and the payment keeps its binding.
+
+A memo record's binding keeps the payment out of every push, so a binding to a transaction
+that is gone must be dropped. That only happens in one place: the stale-binding check that
+a sync runs before matching. For each acting payment whose bound transaction is missing from
+that date's fetch, it looks the transaction up by id. If YNAB proves it gone, the record
+becomes `Failed` and drops that binding; a binding to any other transaction is left alone.
+Matching then runs with every reservation in place. A payment YNAB still holds under a new
+id is matched and bound to it. Only a payment with no match is left free to push, and a
+`Synced` push record still keeps it out of a push.
+
+Resolving a payment against a transaction YNAB proves gone, when the payment's record is
+bound to it, re-plans that payment the same way. The re-plan is a receipt sync that reserves
+the receipt's other payments but acts on that payment alone. If a bulk sync finds its
+candidate gone under the claim, it records `Failed`, keeps the binding and does not re-plan
+inline, because that would skip the operation's reservations; the next sync handles it.
 
 Recording an outcome is retried briefly. A PATCH that YNAB accepted is therefore
 recorded through a short database outage without anyone syncing again. If recording
 still fails, the claim is released, and the next attempt finds the link and repairs the
 record.
-
-Bulk transaction push stops dispatching further receipts when cancellation is
-requested, including when an individual push first records an uncertain outcome
-and returns it. Completed remote writes and their durable state remain intact.
-Similarity search likewise propagates requested embedding cancellation instead
-of starting a trigram fallback; ordinary embedding failures retain that fallback.
