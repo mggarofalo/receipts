@@ -1,8 +1,10 @@
 using System.Net;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 
 using FluentAssertions;
 using Infrastructure.Services;
+using Infrastructure.Tests.Helpers;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -226,16 +228,16 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 		// Arrange — air-gapped host: nothing is staged when the service starts.
 		byte[] contents = [7, 8, 9];
 		EmbeddingModelFile file = FileDefinition("model.bin", contents);
-		FakeTimeProvider clock = new();
+		TimerSignallingClock clock = new();
 		EmbeddingModelProvisioningService service = CreateService(new QueueMessageHandler(), clock: clock);
 		using CancellationTokenSource stopping = new(TimeSpan.FromSeconds(30));
 		Task watching = service.WaitForStagedFilesAsync(_directory, [file], stopping.Token);
-		await AdvanceUntilAsync(clock, () => watching.IsCompleted, polls: 3);
+		await AdvanceUntilAsync(clock, watching, polls: 3);
 		watching.IsCompleted.Should().BeFalse("missing files keep the watch running");
 
 		// Act — the operator copies the files in.
 		File.WriteAllBytes(Path.Combine(_directory, file.FileName), contents);
-		await AdvanceUntilAsync(clock, () => watching.IsCompleted);
+		await AdvanceUntilAsync(clock, watching);
 
 		// Assert
 		await watching;
@@ -251,17 +253,17 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 		string path = Path.Combine(_directory, file.FileName);
 		File.WriteAllBytes(path, [3, 2, 1]);
 		CountingLogger logger = new();
-		FakeTimeProvider clock = new();
+		TimerSignallingClock clock = new();
 		EmbeddingModelProvisioningService service = CreateService(new QueueMessageHandler(), logger, clock);
 		using CancellationTokenSource stopping = new(TimeSpan.FromSeconds(30));
 		Task watching = service.WaitForStagedFilesAsync(_directory, [file], stopping.Token);
-		await AdvanceUntilAsync(clock, () => watching.IsCompleted, polls: 3);
+		await AdvanceUntilAsync(clock, watching, polls: 3);
 		logger.WarningCount.Should().Be(1, "an unchanged rejected set is not hashed or reported again");
 
 		// Act — the operator replaces it with the right bytes.
 		File.WriteAllBytes(path, expected);
 		File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(5));
-		await AdvanceUntilAsync(clock, () => watching.IsCompleted);
+		await AdvanceUntilAsync(clock, watching);
 
 		// Assert
 		await watching;
@@ -278,16 +280,16 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 		File.WriteAllBytes(Path.Combine(_directory, file.FileName), contents);
 		string marker = Path.Combine(_directory, EmbeddingModelOptions.MarkerFileName);
 		Directory.CreateDirectory(marker);
-		FakeTimeProvider clock = new();
+		TimerSignallingClock clock = new();
 		EmbeddingModelProvisioningService service = CreateService(new QueueMessageHandler(), clock: clock);
 		using CancellationTokenSource stopping = new(TimeSpan.FromSeconds(30));
 		Task watching = service.WaitForStagedFilesAsync(_directory, [file], stopping.Token);
-		await AdvanceUntilAsync(clock, () => watching.IsCompleted, polls: 2);
+		await AdvanceUntilAsync(clock, watching, polls: 2);
 		watching.IsCompleted.Should().BeFalse();
 
 		// Act
 		Directory.Delete(marker);
-		await AdvanceUntilAsync(clock, () => watching.IsCompleted);
+		await AdvanceUntilAsync(clock, watching);
 
 		// Assert — an error is not remembered as a rejected copy.
 		await watching;
@@ -295,17 +297,93 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 	}
 
 	[Fact]
+	public async Task WaitForStagedFilesAsync_PersistentErrorAfterHashing_BacksOffInsteadOfRetryingEveryPoll()
+	{
+		// Arrange — correct files, but the marker write keeps failing, so every check hashes the
+		// whole set and then errors.
+		byte[] contents = [5, 6, 7];
+		EmbeddingModelFile file = FileDefinition("model.bin", contents);
+		File.WriteAllBytes(Path.Combine(_directory, file.FileName), contents);
+		Directory.CreateDirectory(Path.Combine(_directory, EmbeddingModelOptions.MarkerFileName));
+		CountingLogger logger = new();
+		TimerSignallingClock clock = new();
+		EmbeddingModelProvisioningService service = CreateService(new QueueMessageHandler(), logger, clock);
+		using CancellationTokenSource stopping = new(TimeSpan.FromSeconds(30));
+
+		// Act — an hour of polls.
+		Task watching = service.WaitForStagedFilesAsync(_directory, [file], stopping.Token);
+		await AdvanceUntilAsync(clock, watching, polls: 61);
+
+		// Assert — checked at minutes 0, 1, 3, 7, 15, 31 and 61 rather than 62 times.
+		watching.IsCompleted.Should().BeFalse();
+		logger.ErrorCount.Should().Be(7);
+		await stopping.CancelAsync();
+		await watching;
+	}
+
+	[Fact]
+	public async Task WaitForStagedFilesAsync_SlowCheckAndEarlyTimer_RetriesOnTheScheduledPoll()
+	{
+		// Arrange — the marker write keeps failing; each check takes 5 s of clock time, and poll
+		// timers fire 1 ms before GetUtcNow reaches their due time, as a real timer may.
+		byte[] contents = [5, 6, 7];
+		EmbeddingModelFile file = FileDefinition("model.bin", contents);
+		File.WriteAllBytes(Path.Combine(_directory, file.FileName), contents);
+		Directory.CreateDirectory(Path.Combine(_directory, EmbeddingModelOptions.MarkerFileName));
+		TimerSignallingClock clock = new(earlyBy: TimeSpan.FromMilliseconds(1));
+		CountingLogger logger = new(onError: () => clock.Advance(TimeSpan.FromSeconds(5)));
+		EmbeddingModelProvisioningService service = CreateService(new QueueMessageHandler(), logger, clock);
+		using CancellationTokenSource stopping = new(TimeSpan.FromSeconds(30));
+
+		// Act
+		Task watching = service.WaitForStagedFilesAsync(_directory, [file], stopping.Token);
+		await AdvanceUntilAsync(clock, watching, polls: 61);
+
+		// Assert — the retry is counted from the start of each check, so no retry slips a poll.
+		logger.ErrorCount.Should().Be(7);
+		await stopping.CancelAsync();
+		await watching;
+	}
+
+	[Fact]
+	public async Task WaitForStagedFilesAsync_SameSizeReplacementKeepingWriteTime_IsReverifiedAndAccepted()
+	{
+		// Arrange — a corrupt equal-length copy is rejected.
+		byte[] expected = [1, 2, 3];
+		EmbeddingModelFile file = FileDefinition("model.bin", expected);
+		string path = Path.Combine(_directory, file.FileName);
+		File.WriteAllBytes(path, [3, 2, 1]);
+		DateTime writeTime = File.GetLastWriteTimeUtc(path);
+		CountingLogger logger = new();
+		TimerSignallingClock clock = new();
+		EmbeddingModelProvisioningService service = CreateService(new QueueMessageHandler(), logger, clock);
+		using CancellationTokenSource stopping = new(TimeSpan.FromSeconds(30));
+		Task watching = service.WaitForStagedFilesAsync(_directory, [file], stopping.Token);
+		await AdvanceUntilAsync(clock, watching, polls: 1);
+
+		// Act — the operator overwrites it in place and keeps the write time, as `cp -p` does.
+		File.WriteAllBytes(path, expected);
+		File.SetLastWriteTimeUtc(path, writeTime);
+		await AdvanceUntilAsync(clock, watching, polls: 28);
+		watching.IsCompleted.Should().BeFalse("an unchanged-looking rejected set waits for its slow re-check");
+		logger.WarningCount.Should().Be(1);
+		await AdvanceUntilAsync(clock, watching, polls: 1);
+
+		// Assert
+		await watching;
+		EmbeddingModelProvisioningService.IsProvisioned(_directory, [file]).Should().BeTrue();
+	}
+
+	[UnprivilegedUnixFact]
+	[UnsupportedOSPlatform("windows")]
 	public void IsProvisioned_UnreadableMarker_ReturnsFalseInsteadOfThrowing()
 	{
-		if (OperatingSystem.IsWindows()) { return; }
 		WriteFiles();
 		string marker = Path.Combine(_directory, EmbeddingModelOptions.MarkerFileName);
 		File.WriteAllText(marker, EmbeddingModelOptions.VerifiedMarker);
 		File.SetUnixFileMode(marker, UnixFileMode.None);
 		try
 		{
-			// root reads through any mode, so there is nothing to simulate.
-			try { _ = File.ReadAllText(marker); return; } catch (UnauthorizedAccessException) { }
 			EmbeddingModelProvisioningService.IsProvisioned(_directory, TestFiles).Should().BeFalse();
 		}
 		finally { File.SetUnixFileMode(marker, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
@@ -394,17 +472,58 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 		File.ReadAllBytes(Path.Combine(_directory, second.FileName)).Should().Equal(secondBytes);
 	}
 
-	/// <summary>Advances the fake clock one poll at a time until <paramref name="done"/> or the poll budget runs out.</summary>
-	private static async Task AdvanceUntilAsync(FakeTimeProvider clock, Func<bool> done, int polls = 50)
+	/// <summary>
+	/// Advances the clock one poll at a time until <paramref name="watching"/> completes or the poll
+	/// budget runs out. Each step waits for the watcher to arm its next timer, so the watcher is idle
+	/// whenever the clock moves and when this returns.
+	/// </summary>
+	private static async Task AdvanceUntilAsync(TimerSignallingClock clock, Task watching, int polls = 50)
 	{
-		for (int i = 0; i < polls && !done(); i++)
+		for (int i = 0; i < polls && await clock.WaitForIdleAsync(watching); i++)
 		{
-			// Let the watcher reach its next timer before moving the clock past it.
-			await Task.Delay(50);
-			clock.Advance(EmbeddingModelProvisioningService.StagedFilesPollInterval);
+			clock.AdvanceOnePoll();
 		}
 
-		await Task.Delay(50);
+		await clock.WaitForIdleAsync(watching);
+	}
+
+	/// <summary>A fake clock that reports each timer it creates, so a test knows when the watcher is waiting.</summary>
+	private sealed class TimerSignallingClock(TimeSpan earlyBy = default) : FakeTimeProvider
+	{
+		private readonly SemaphoreSlim _timersCreated = new(0);
+		private bool _armed;
+
+		public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+		{
+			ITimer timer = base.CreateTimer(callback, state, dueTime > earlyBy ? dueTime - earlyBy : dueTime, period);
+			_timersCreated.Release();
+			return timer;
+		}
+
+		/// <summary>Moves the clock to the armed poll timer's due time, waking the watcher.</summary>
+		public void AdvanceOnePoll()
+		{
+			_armed = false;
+			Advance(EmbeddingModelProvisioningService.StagedFilesPollInterval - earlyBy);
+		}
+
+		/// <summary>Waits until the watcher has armed its next timer (true) or finished (false).</summary>
+		public async Task<bool> WaitForIdleAsync(Task watching)
+		{
+			if (watching.IsCompleted)
+			{
+				return false;
+			}
+
+			if (_armed)
+			{
+				return true;
+			}
+
+			Task armed = _timersCreated.WaitAsync();
+			_armed = await Task.WhenAny(armed, watching).WaitAsync(TimeSpan.FromSeconds(30)) == armed;
+			return _armed;
+		}
 	}
 
 	private static EmbeddingModelProvisioningService CreateService(
@@ -482,7 +601,7 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 		}
 	}
 
-	private sealed class CountingLogger : ILogger<EmbeddingModelProvisioningService>
+	private sealed class CountingLogger(Action? onError = null) : ILogger<EmbeddingModelProvisioningService>
 	{
 		public int ErrorCount { get; private set; }
 
@@ -502,6 +621,7 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 			if (logLevel == LogLevel.Error)
 			{
 				ErrorCount++;
+				onError?.Invoke();
 			}
 			else if (logLevel == LogLevel.Warning)
 			{

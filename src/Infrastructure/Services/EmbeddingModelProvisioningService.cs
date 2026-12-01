@@ -26,7 +26,7 @@ public sealed class EmbeddingModelProvisioningService(
 	public const string HttpClientName = "embedding-model-download";
 
 	private static readonly TimeSpan InitialRetryDelay = TimeSpan.FromSeconds(15);
-	private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromMinutes(30);
+	internal static readonly TimeSpan MaxRetryDelay = TimeSpan.FromMinutes(30);
 	internal static readonly TimeSpan StagedFilesPollInterval = TimeSpan.FromMinutes(1);
 	private const int CopyBufferSize = 128 * 1024;
 
@@ -95,20 +95,27 @@ public sealed class EmbeddingModelProvisioningService(
 	/// <summary>
 	/// With automatic download disabled, an operator stages the files by hand, possibly long after
 	/// startup. Keep watching until a staged set verifies, so the marker appears without a restart.
-	/// The 1.34 GB digest check runs only when the files' sizes match and their size/timestamp
-	/// fingerprint differs from the set that last failed, so an unchanged bad copy is never re-hashed.
+	/// The 1.34 GB digest check runs only when the files' sizes match, and a set that was not
+	/// accepted is held back by <see cref="StagedSetHold"/>: an unchanged rejected copy is re-hashed
+	/// only every <see cref="MaxRetryDelay"/>, and a check that keeps erroring backs off up to it.
 	/// </summary>
 	internal async Task WaitForStagedFilesAsync(
 		string directory,
 		IReadOnlyList<EmbeddingModelFile> files,
 		CancellationToken stoppingToken)
 	{
-		string? rejected = null;
+		StagedSetHold? hold = null;
 		string? initial = StagedFingerprint(directory, files);
-		switch (await VerifyLocalFilesWithoutDownloadAsync(directory, files, stoppingToken))
+		DateTimeOffset firstStarted = clock.GetUtcNow();
+		StagedCheck first = await VerifyLocalFilesWithoutDownloadAsync(directory, files, stoppingToken);
+		if (first == StagedCheck.Verified)
 		{
-			case StagedCheck.Verified: return;
-			case StagedCheck.Rejected: rejected = initial; break;
+			return;
+		}
+
+		if (initial is not null)
+		{
+			hold = Hold(null, initial, first, firstStarted);
 		}
 
 		while (await PollingDelay.WaitAsync(clock, StagedFilesPollInterval, stoppingToken))
@@ -119,22 +126,30 @@ public sealed class EmbeddingModelProvisioningService(
 			}
 
 			string? staged = StagedFingerprint(directory, files);
-			if (staged is null || staged == rejected)
+			if (staged is null || hold?.Holds(staged, clock.GetUtcNow()) == true)
 			{
 				continue;
 			}
 
-			switch (await VerifyLocalFilesWithoutDownloadAsync(directory, files, stoppingToken))
+			DateTimeOffset started = clock.GetUtcNow();
+			StagedCheck outcome = await VerifyLocalFilesWithoutDownloadAsync(directory, files, stoppingToken);
+			if (outcome == StagedCheck.Verified)
 			{
-				case StagedCheck.Verified: return;
-				// Only a set whose digests were checked and failed is remembered. A read, permission
-				// or marker-write error is retried next poll, since fixing it changes no fingerprint.
-				case StagedCheck.Rejected: rejected = staged; break;
+				return;
 			}
+
+			hold = Hold(hold, staged, outcome, started);
 		}
 	}
 
-	internal enum StagedCheck { Verified, Rejected, Failed }
+	/// <remarks>
+	/// The retry time counts from when the check started, not when the multi-second hash finished.
+	/// The next poll is timed from the end of the check on a timer that need not agree exactly with
+	/// <see cref="TimeProvider.GetUtcNow"/>; counting from the end would let a poll that fires a
+	/// moment early miss the retry time and slip a whole poll interval.
+	/// </remarks>
+	private static StagedSetHold Hold(StagedSetHold? previous, string fingerprint, StagedCheck outcome, DateTimeOffset started) =>
+		StagedSetHold.After(previous, fingerprint, outcome, started, StagedFilesPollInterval, MaxRetryDelay);
 
 	/// <summary>Size and write time of every file, or null while any is missing or the wrong size.</summary>
 	private static string? StagedFingerprint(string directory, IReadOnlyList<EmbeddingModelFile> files)
@@ -188,9 +203,11 @@ public sealed class EmbeddingModelProvisioningService(
 
 		logger.LogWarning(
 			"Embedding model is missing or failed verification in {Directory}, and automatic download is disabled. " +
-			"Semantic features stay disabled until the files are staged in manually; staged files are re-checked every {Interval}.",
+			"Semantic features stay disabled until the files are staged in manually. Newly staged files are checked " +
+			"every {Interval}; an unchanged rejected set is re-verified every {RecheckInterval}.",
 			directory,
-			StagedFilesPollInterval);
+			StagedFilesPollInterval,
+			MaxRetryDelay);
 		return StagedCheck.Rejected;
 	}
 
