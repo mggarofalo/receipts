@@ -5,6 +5,7 @@ import type { components } from "@/generated/api";
 import { createQueryClient } from "@/test/test-utils";
 import { mockClient, resetMockClient } from "@/test/mock-api-client";
 import { queryKeys } from "@/lib/query-invalidation";
+import { FIRST_LOAD_RECOVERY_POLL_MS } from "@/lib/first-load-recovery";
 import {
   useCategoryAssistanceStatus,
   useCategoryAssistanceSuggestions,
@@ -235,6 +236,32 @@ describe("useHistoricalAssistanceRequest", () => {
     renderHook(() => useHistoricalAssistanceRequest("actor", "op", true), {
       wrapper,
     });
+    expect(pollInterval()).toBe(false);
+  });
+
+  it("rereads after a temporary failure of the first read", async () => {
+    mockClient.GET.mockResolvedValue({
+      data: undefined,
+      error: { status: 503, detail: "Service unavailable" },
+    });
+    const { result } = renderHook(
+      () => useHistoricalAssistanceRequest("actor", "op", true),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(pollInterval()).toBe(FIRST_LOAD_RECOVERY_POLL_MS);
+  });
+
+  it("does not reread a request that is not found", async () => {
+    mockClient.GET.mockResolvedValue({
+      data: undefined,
+      error: { status: 404, detail: "Request op not found" },
+    });
+    const { result } = renderHook(
+      () => useHistoricalAssistanceRequest("actor", "op", true),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.isError).toBe(true));
     expect(pollInterval()).toBe(false);
   });
 

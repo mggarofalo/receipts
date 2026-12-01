@@ -4,6 +4,10 @@ import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "@/test/test-utils";
 import { mockClient, resetMockClient } from "@/test/mock-api-client";
 import { queryKeys } from "@/lib/query-invalidation";
+import {
+  FIRST_LOAD_RECOVERY_ATTEMPTS,
+  FIRST_LOAD_RECOVERY_POLL_MS,
+} from "@/lib/first-load-recovery";
 import type { components } from "@/generated/api";
 import {
   useApplyHistoricalOperation,
@@ -229,5 +233,83 @@ describe("useHistoricalOperation", () => {
     });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(pollInterval("op-1")).toBe(interval);
+  });
+
+  const unavailable = { status: 503, detail: "Service unavailable" };
+
+  it("rereads after a temporary failure of the first read", async () => {
+    mockClient.GET.mockResolvedValue({ data: undefined, error: unavailable });
+    const { result } = renderHook(() => useHistoricalOperation("op-1"), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(pollInterval("op-1")).toBe(FIRST_LOAD_RECOVERY_POLL_MS);
+  });
+
+  it("does not reread an operation that is not found", async () => {
+    mockClient.GET.mockResolvedValue({
+      data: undefined,
+      error: { status: 404, detail: "Operation op-1 not found" },
+    });
+    const { result } = renderHook(() => useHistoricalOperation("op-1"), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(pollInterval("op-1")).toBe(false);
+  });
+
+  describe("first-load recovery over time", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    /** Advances past one recovery interval and flushes the observer notification queued at it. */
+    async function nextRecoveryTick() {
+      await act(async () =>
+        vi.advanceTimersByTimeAsync(FIRST_LOAD_RECOVERY_POLL_MS),
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+    }
+
+    it("recovers when a reread succeeds after a temporary failure", async () => {
+      const loaded = progress("applying");
+      mockClient.GET.mockResolvedValueOnce({
+        data: undefined,
+        error: unavailable,
+      }).mockResolvedValue({ data: loaded, error: undefined });
+      const { result } = renderHook(() => useHistoricalOperation("op-1"), {
+        wrapper,
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      expect(result.current.isError).toBe(true);
+      expect(mockClient.GET).toHaveBeenCalledTimes(1);
+
+      await nextRecoveryTick();
+
+      expect(mockClient.GET).toHaveBeenCalledTimes(2);
+      expect(result.current.isSuccess).toBe(true);
+      expect(result.current.data).toEqual(loaded);
+    });
+
+    it("stops rereading after the recovery attempts are spent", async () => {
+      mockClient.GET.mockResolvedValue({ data: undefined, error: unavailable });
+      const { result } = renderHook(() => useHistoricalOperation("op-1"), {
+        wrapper,
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+
+      for (let read = 2; read <= FIRST_LOAD_RECOVERY_ATTEMPTS; read++) {
+        await nextRecoveryTick();
+        expect(mockClient.GET).toHaveBeenCalledTimes(read);
+      }
+      expect(pollInterval("op-1")).toBe(false);
+
+      await act(async () =>
+        vi.advanceTimersByTimeAsync(FIRST_LOAD_RECOVERY_POLL_MS * 3),
+      );
+      expect(mockClient.GET).toHaveBeenCalledTimes(
+        FIRST_LOAD_RECOVERY_ATTEMPTS,
+      );
+      expect(result.current.isError).toBe(true);
+    });
   });
 });

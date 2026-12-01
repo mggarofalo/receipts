@@ -3,6 +3,7 @@ import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { localErrorPolicy, failFastOffline } from "@/lib/request-error-policy";
 import { queryKeys } from "@/lib/query-invalidation";
+import { firstLoadRecoveryInterval } from "@/lib/first-load-recovery";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 
 type S = components["schemas"];
@@ -369,7 +370,9 @@ export function useHistoricalAssistanceRequest(
     queryKey: queryKeys.historicalAssistanceRequest(actor, operationId),
     enabled,
     refetchInterval: (query) =>
-      query.state.data ? requestPollInterval(query.state.data) : false,
+      query.state.data
+        ? requestPollInterval(query.state.data)
+        : firstLoadRecoveryInterval(query.state),
     queryFn: ({ signal }) =>
       fetchHistoricalAssistanceRequest(operationId!, signal),
   });
