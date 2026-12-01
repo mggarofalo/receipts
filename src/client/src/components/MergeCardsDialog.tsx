@@ -148,7 +148,8 @@ export function MergeCardsDialog({
     if (isMerging(latest.current)) return;
     if (mountedRef.current && ownershipRef.current.open) return;
     releaseCreatedAccount();
-    dispatch({ type: "dialogReset" });
+    // An unmounted dialog has no state left to show, but its account still goes.
+    if (mountedRef.current) dispatch({ type: "dialogReset" });
   }, [dispatch, releaseCreatedAccount]);
 
   function handleOpenChange(next: boolean) {

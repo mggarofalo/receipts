@@ -87,14 +87,31 @@ export const initialMergeCardsDialogState: MergeCardsDialogState = {
   createdAccount: null,
 };
 
-/** Nothing chosen, nothing attempted, nothing owned: exactly the initial state. */
-function isPristine(state: MergeCardsDialogState) {
-  return state.targetMode === initialMergeCardsDialogState.targetMode &&
-    state.targetAccountId === initialMergeCardsDialogState.targetAccountId &&
-    state.newAccountName === initialMergeCardsDialogState.newAccountName &&
+/**
+ * The dialog back at its initial inputs, keeping what an in-progress attempt still owns.
+ *
+ * A reset that would change nothing returns the same state, so a closed dialog
+ * re-checking itself does not re-render.
+ */
+function resetInputs(state: MergeCardsDialogState): MergeCardsDialogState {
+  const initial = initialMergeCardsDialogState;
+  // A target still being prepared keeps the dialog busy until that attempt ends, so a
+  // quick reopen cannot start a second one beside it.
+  const keepsSubmission = state.submission.phase === "preparingTarget" || state.submission.phase === "idle";
+  const alreadyReset =
+    state.targetMode === initial.targetMode &&
+    state.targetAccountId === initial.targetAccountId &&
+    state.newAccountName === initial.newAccountName &&
     state.includedCardIds.length === 0 &&
-    state.submission.phase === "idle" &&
-    state.createdAccount === null;
+    keepsSubmission;
+  if (alreadyReset) return state;
+  return {
+    ...initial,
+    submission: keepsSubmission ? state.submission : { phase: "idle" },
+    // Releasing the account is the component's job, because it has to delete it.
+    // Dropping it here would lose track of it.
+    createdAccount: state.createdAccount,
+  };
 }
 
 /** A submit attempt is in flight, so another must not start. */
@@ -161,19 +178,7 @@ export function mergeCardsDialogReducer(
     case "dialogReset":
       // Closing is refused while a merge is in flight, so there is nothing to reset.
       if (isMerging(state)) return state;
-      // A dialog that is already pristine keeps its identity, so a closed dialog
-      // re-checking itself does not re-render.
-      if (isPristine(state)) return state;
-      return {
-        ...initialMergeCardsDialogState,
-        // A target still being prepared keeps the dialog busy until that attempt
-        // ends, so a quick reopen cannot start a second one beside it.
-        submission:
-          state.submission.phase === "preparingTarget" ? state.submission : { phase: "idle" },
-        // Releasing the account is the component's job, because it has to delete it.
-        // Dropping it here would lose track of it.
-        createdAccount: state.createdAccount,
-      };
+      return resetInputs(state);
 
     case "submitStarted": {
       const { submission } = state;
