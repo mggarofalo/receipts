@@ -19,19 +19,22 @@ import { useAuth } from "@/hooks/useAuth";
 import { queryKeys } from "@/lib/query-invalidation";
 import { extractErrorMessage } from "@/lib/problem-details";
 import { suggestionsAvailable } from "@/lib/category-assistance-status";
-import { categoryPaths } from "@/lib/category-paths";
+import { categoryPaths, type CategoryChoice } from "@/lib/category-paths";
 import { CategoryPathPicker } from "@/components/categories/CategoryPathPicker";
 import { assistanceSuggestions } from "@/lib/assistance-candidates";
 import {
   canChangeReview,
+  canDecide,
   canRefresh,
   canRetryReview,
-  canStartDecision,
+  canSaveReview,
   decisionInputsLocked,
+  effectiveChoice,
   isDecided,
-  retryableDecision,
-  retryableReview,
+  MAX_SELECTED_ITEMS,
+  type AcceptContext,
   type Notice,
+  type ReviewIntent,
 } from "@/lib/suggestion-card-state";
 import { useSuggestionCardMachine } from "@/hooks/useSuggestionCardMachine";
 import { formatCurrency, formatDateTime } from "@/lib/format";
@@ -365,7 +368,7 @@ function SuggestionCard({
   const [open, setOpen] = useState(initiallyOpen);
   const [offset, setOffset] = useState(0);
   const [state, send] = useSuggestionCardMachine();
-  const { selected, excludedSelected, choice, decision, review } = state;
+  const { selected, excludedSelected, decision, review } = state;
   const inputsLocked = decisionInputsLocked(state);
   const reviewLocked = !canChangeReview(state);
   const preference = useSuggestionReviewPreference(
@@ -393,30 +396,30 @@ function SuggestionCard({
         )
       : undefined;
   const suggestions = useMemo(() => assistanceSuggestions(item), [item]);
-  const selectedChoice =
-    choice ??
-    (proposed && taxonomy.data
+  const proposedChoice: CategoryChoice | undefined =
+    proposed && taxonomy.data
       ? {
           categoryId: proposed.node.id,
           taxonomyRevisionId: taxonomy.data.id,
           path: proposed.path,
         }
-      : undefined);
-  const retryDecision = retryableDecision(state);
+      : undefined;
+  // External facts only; the reducer reads the selection and category from
+  // its latest state, so a request never mixes in an older render's inputs.
+  const acceptContext: AcceptContext = {
+    taxonomyRevisionId: taxonomy.data?.id,
+    proposedChoice,
+    eligibleItemIds:
+      eligible.data?.items.map((receiptItem) => receiptItem.id) ?? [],
+  };
   const canAccept =
     item.isCurrent &&
-    canStartDecision(state, "accept") &&
-    review.phase === "idle" &&
     preference.isSuccess &&
-    (retryDecision?.kind === "accept" ||
-      (selected.length > 0 &&
-        selected.length <= 100 &&
-        selected.every((id) =>
-          eligible.data?.items.some((receiptItem) => receiptItem.id === id),
-        ) &&
-        !!selectedChoice?.categoryId &&
-        selectedChoice.taxonomyRevisionId === taxonomy.data?.id));
-  const canDismiss = canStartDecision(state, "dismiss");
+    canDecide(state, "accept", acceptContext);
+  const canDismiss = canDecide(state, "dismiss", acceptContext);
+  const canReview = (intent: ReviewIntent) =>
+    !!preference.data &&
+    canSaveReview(state, { preference: preference.data, intent });
 
   async function refreshReview() {
     // The reducer, not the rendered state, decides: two clicks can land
@@ -443,28 +446,21 @@ function SuggestionCard({
     }
   }
 
-  async function saveReview(next?: {
-    state: ReviewState;
-    excludedItemIds: string[];
-  }) {
-    const retry = retryableReview(state);
+  /** With an intent, saves a new preference; without one, retries the unconfirmed save. */
+  async function saveReview(intent?: ReviewIntent) {
     if (!preference.data) return;
-    // A new choice starts a new operation; no choice means resend the
-    // unconfirmed one unchanged.
-    const request = next
-      ? canChangeReview(state)
-        ? {
-            operationId: crypto.randomUUID(),
-            expectedRevision: preference.data.revision,
-            state: next.state,
-            excludedItemIds: next.excludedItemIds,
-          }
-        : undefined
-      : canRetryReview(state)
-        ? retry
-        : undefined;
-    if (!request) return;
-    if (!send({ type: "reviewStarted", request })) return;
+    // The reducer builds the request from its latest state; send what it
+    // accepted, not what this render saw.
+    const next = intent
+      ? send({
+          type: "reviewStarted",
+          operationId: crypto.randomUUID(),
+          preference: preference.data,
+          intent,
+        })
+      : send({ type: "reviewRetried" });
+    if (!next || next.review.phase !== "saving") return;
+    const { request } = next.review;
     try {
       const result = await saveReviewPreference.mutateAsync(request);
       if (result.error || !result.data) {
@@ -501,21 +497,17 @@ function SuggestionCard({
   }
 
   async function decide(kind: SuggestionDecision["kind"]) {
-    if (kind === "accept" ? !canAccept : !canDismiss) return;
-    const request: SuggestionDecision =
-      retryDecision ??
-      (kind === "dismiss"
-        ? { kind, body: { operationId: crypto.randomUUID() } }
-        : {
-            kind,
-            body: {
-              operationId: crypto.randomUUID(),
-              expectedTaxonomyRevision: taxonomy.data!.id,
-              itemIds: selected,
-              categoryId: selectedChoice!.categoryId,
-            },
-          });
-    if (!send({ type: "decisionStarted", request })) return;
+    if (kind === "accept" && !(item.isCurrent && preference.isSuccess)) return;
+    const operationId = crypto.randomUUID();
+    // The reducer builds the request from its latest selection and category
+    // (or resends the unconfirmed one); send what it accepted.
+    const next = send(
+      kind === "accept"
+        ? { type: "decisionStarted", kind, operationId, context: acceptContext }
+        : { type: "decisionStarted", kind, operationId },
+    );
+    if (!next || next.decision.phase !== "submitting") return;
+    const { request } = next.decision;
     let saved: { affectedItemIds: string[]; categoryId?: string | null };
     try {
       const result = await decideSuggestion.mutateAsync(request);
@@ -662,12 +654,9 @@ function SuggestionCard({
                 <div className="flex flex-wrap gap-2">
                   <Button
                     variant="outline"
-                    disabled={reviewLocked || preference.data.state === "later"}
+                    disabled={!canReview({ kind: "setState", state: "later" })}
                     onClick={() =>
-                      void saveReview({
-                        state: "later",
-                        excludedItemIds: preference.data.excludedItemIds,
-                      })
+                      void saveReview({ kind: "setState", state: "later" })
                     }
                   >
                     Later
@@ -675,27 +664,19 @@ function SuggestionCard({
                   <Button
                     variant="outline"
                     disabled={
-                      reviewLocked || preference.data.state === "left_as_is"
+                      !canReview({ kind: "setState", state: "left_as_is" })
                     }
                     onClick={() =>
-                      void saveReview({
-                        state: "left_as_is",
-                        excludedItemIds: preference.data.excludedItemIds,
-                      })
+                      void saveReview({ kind: "setState", state: "left_as_is" })
                     }
                   >
                     Leave as is
                   </Button>
                   <Button
                     variant="outline"
-                    disabled={
-                      reviewLocked || preference.data.state === "active"
-                    }
+                    disabled={!canReview({ kind: "setState", state: "active" })}
                     onClick={() =>
-                      void saveReview({
-                        state: "active",
-                        excludedItemIds: preference.data.excludedItemIds,
-                      })
+                      void saveReview({ kind: "setState", state: "active" })
                     }
                   >
                     Reopen
@@ -704,25 +685,8 @@ function SuggestionCard({
                 {selected.length > 0 && (
                   <Button
                     variant="outline"
-                    disabled={
-                      reviewLocked ||
-                      preference.data.excludedItemIds.length +
-                        selected.filter(
-                          (id) => !preference.data.excludedItemIds.includes(id),
-                        ).length >
-                        1000
-                    }
-                    onClick={() =>
-                      void saveReview({
-                        state: preference.data.state,
-                        excludedItemIds: [
-                          ...new Set([
-                            ...preference.data.excludedItemIds,
-                            ...selected,
-                          ]),
-                        ],
-                      })
-                    }
+                    disabled={!canReview({ kind: "excludeSelected" })}
+                    onClick={() => void saveReview({ kind: "excludeSelected" })}
                   >
                     Exclude selected from assistance
                   </Button>
@@ -730,14 +694,9 @@ function SuggestionCard({
                 {preference.data.excludedItemIds.length > 0 && (
                   <Button
                     variant="outline"
-                    disabled={reviewLocked || excludedSelected.length === 0}
+                    disabled={!canReview({ kind: "includeExcludedSelected" })}
                     onClick={() =>
-                      void saveReview({
-                        state: preference.data.state,
-                        excludedItemIds: preference.data.excludedItemIds.filter(
-                          (id) => !excludedSelected.includes(id),
-                        ),
-                      })
+                      void saveReview({ kind: "includeExcludedSelected" })
                     }
                   >
                     Include selected excluded items
@@ -754,12 +713,9 @@ function SuggestionCard({
                             disabled={reviewLocked}
                             onChange={(event) =>
                               send({
-                                type: "excludedSelectionChanged",
-                                excludedSelected: event.target.checked
-                                  ? [...excludedSelected, id]
-                                  : excludedSelected.filter(
-                                      (value) => value !== id,
-                                    ),
+                                type: "excludedItemToggled",
+                                itemId: id,
+                                checked: event.target.checked,
                               })
                             }
                           />{" "}
@@ -842,16 +798,13 @@ function SuggestionCard({
                         inputsLocked ||
                         isDecided(state) ||
                         (!selected.includes(receiptItem.id) &&
-                          selected.length >= 100)
+                          selected.length >= MAX_SELECTED_ITEMS)
                       }
                       onChange={(event) =>
                         send({
-                          type: "selectionChanged",
-                          selected: event.target.checked
-                            ? [...selected, receiptItem.id]
-                            : selected.filter(
-                                (value) => value !== receiptItem.id,
-                              ),
+                          type: "itemToggled",
+                          itemId: receiptItem.id,
+                          checked: event.target.checked,
                         })
                       }
                     />
@@ -888,7 +841,7 @@ function SuggestionCard({
                       variant="outline"
                       disabled={offset === 0 || inputsLocked}
                       onClick={() => {
-                        send({ type: "selectionChanged", selected: [] });
+                        send({ type: "selectionCleared" });
                         setOffset(Math.max(0, offset - 100));
                       }}
                     >
@@ -900,7 +853,7 @@ function SuggestionCard({
                         offset + 100 >= eligible.data.total || inputsLocked
                       }
                       onClick={() => {
-                        send({ type: "selectionChanged", selected: [] });
+                        send({ type: "selectionCleared" });
                         setOffset(offset + 100);
                       }}
                     >
@@ -916,7 +869,7 @@ function SuggestionCard({
                 <CategoryPathPicker
                   revision={taxonomy.data}
                   suggestions={suggestions}
-                  value={selectedChoice}
+                  value={effectiveChoice(state, proposedChoice)}
                   onValueChange={(next) =>
                     send({ type: "choiceChanged", choice: next })
                   }

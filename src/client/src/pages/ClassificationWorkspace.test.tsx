@@ -1,4 +1,5 @@
 import { act, screen, within, waitFor } from "@testing-library/react";
+import { createRoot } from "react-dom/client";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { onTestFinished } from "vitest";
@@ -1312,5 +1313,97 @@ describe("one network call per accepted transition", () => {
       ).not.toBeInTheDocument(),
     );
     expect(suggestionReads()).toBe(before + 1);
+  });
+});
+
+/**
+ * Clicks the targets from inside one outer React event, so the card does not
+ * re-render until all of them have run. Separate clicks are not enough, even
+ * in one `act`: React ends a controlled checkbox's own click with a
+ * synchronous render to restore its checked state, which would refresh every
+ * handler's closure before the next click.
+ */
+function clickInOneReactEvent(...targets: HTMLElement[]) {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  act(() =>
+    root.render(
+      <button
+        type="button"
+        onClick={() => targets.forEach((target) => target.click())}
+      >
+        deliver
+      </button>,
+    ),
+  );
+  act(() => container.querySelector("button")!.click());
+  act(() => root.unmount());
+  container.remove();
+}
+
+describe("an accept carries the inputs of the state that started it", () => {
+  const acceptBody = () =>
+    mockClient.POST.mock.calls.find(([path]) =>
+      String(path).endsWith("/accept"),
+    )?.[1].body;
+  const checkbox = (name: RegExp) => screen.getByRole("checkbox", { name });
+
+  it("sends a selection changed in the same batch as the click", async () => {
+    await openCard();
+    await userEvent.click(checkbox(/Select Whole Milk/i));
+    const post = deferred<ReturnType<typeof ok>>();
+    mockClient.POST.mockReturnValueOnce(post.promise);
+
+    // Swap the selection and apply before the card re-renders, so the
+    // button's rendered closure still holds the old selection.
+    clickInOneReactEvent(
+      checkbox(/Select Whole Milk/i),
+      checkbox(/Select Low Fat Milk/i),
+      screen.getByRole("button", { name: "Apply to selected" }),
+    );
+
+    await waitFor(() => expect(mockClient.POST).toHaveBeenCalledTimes(1));
+    expect(acceptBody()).toMatchObject({
+      itemIds: [itemB],
+      categoryId: revision.nodes[1].id,
+    });
+    expect(checkbox(/Select Whole Milk/i)).not.toBeChecked();
+    expect(checkbox(/Select Low Fat Milk/i)).toBeChecked();
+    post.resolve(
+      ok({
+        attemptId,
+        decision: "accepted",
+        affectedItemIds: [itemB],
+        categoryId: revision.nodes[1].id,
+      }),
+    );
+    await screen.findByText("1 item(s) classified.");
+  });
+
+  it("sends a category and selection changed in the same batch as the click", async () => {
+    await openCard();
+    await userEvent.click(checkbox(/Select Whole Milk/i));
+    await userEvent.click(screen.getByRole("combobox"));
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("option", {
+        name: "Food, 2 subcategories",
+      }),
+    );
+
+    clickInOneReactEvent(
+      checkbox(/Select Low Fat Milk/i),
+      within(screen.getByRole("dialog")).getByRole("option", {
+        name: "Food / Bakery",
+      }),
+      screen.getByRole("button", { name: "Apply to selected" }),
+    );
+
+    await waitFor(() => expect(mockClient.POST).toHaveBeenCalledTimes(1));
+    expect(acceptBody()).toMatchObject({
+      itemIds: [itemA, itemB],
+      categoryId: revision.nodes[2].id,
+    });
+    expect(checkbox(/Select Whole Milk/i)).toBeChecked();
+    expect(checkbox(/Select Low Fat Milk/i)).toBeChecked();
   });
 });
