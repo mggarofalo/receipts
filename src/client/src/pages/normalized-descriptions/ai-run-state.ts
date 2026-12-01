@@ -1,9 +1,13 @@
 import type { AiRun } from "@/hooks/useNormalizationAi";
+import {
+  hasAiRunProducedSuggestions,
+  isAiProposalSettled,
+} from "@/lib/normalization-ai-run-state";
 
 export function visibleAiProposals(run: AiRun) {
-  if (!["ready", "applied"].includes(run.state)) {
+  if (!hasAiRunProducedSuggestions(run.state)) {
     return run.proposals.filter((proposal) =>
-      ["applied", "overridden", "no_change"].includes(proposal.state),
+      isAiProposalSettled(proposal.state),
     );
   }
   return run.proposals.filter(
@@ -12,6 +16,6 @@ export function visibleAiProposals(run: AiRun) {
       (proposal.action === "reuse" && !!proposal.targetId) ||
       (proposal.action === "create" && !!proposal.canonicalName) ||
       (proposal.labelOnly && !!proposal.suggestedDisplayLabel) ||
-      ["applied", "overridden", "no_change"].includes(proposal.state),
+      isAiProposalSettled(proposal.state),
   );
 }

@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import type { AiRun } from "@/hooks/useNormalizationAi";
+import { aiRunStateLabel } from "@/lib/normalization-ai-run-state";
 
 const beforeRequestCodes = [
   "runner_busy_timeout",
@@ -11,16 +12,6 @@ function isBeforeRequestFailure(run: AiRun) {
     run.state === "failed" && beforeRequestCodes.includes(run.errorCode ?? "")
   );
 }
-const runStateLabels: Record<AiRun["state"], string> = {
-  queued: "Queued",
-  running: "Preparing suggestions",
-  ready: "Ready",
-  unknown: "Outcome uncertain",
-  failed: "Failed",
-  applied: "Applied",
-  cancelled: "Cancelled",
-  expired: "Expired",
-};
 
 export function AiRunStatus({ run }: { run: AiRun }) {
   const reconnect = [
@@ -34,7 +25,7 @@ export function AiRunStatus({ run }: { run: AiRun }) {
     ? "Reconnect"
     : isBeforeRequestFailure(run)
       ? "Failed before request"
-      : runStateLabels[run.state];
+      : aiRunStateLabel(run.state);
   return (
     <>
       <p role="status">

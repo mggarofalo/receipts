@@ -3,6 +3,7 @@ import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { client } from "@/lib/api-client";
 import type { components } from "@/generated/api";
 import { queryKeys } from "@/lib/query-invalidation";
+import { isAiRunInProgress } from "@/lib/normalization-ai-run-state";
 
 export type AiRun = components["schemas"]["NormalizationAiRunResponse"];
 export function useAiConnection() {
@@ -25,15 +26,14 @@ export function useAiRuns(enabled: boolean) {
     queryKey: queryKeys.normalizationAiRuns,
     enabled,
     queryFn: async ({ signal }) => {
-      const { data, error } = await client.GET(
-        "/api/normalization-ai/runs",
-        { signal },
-      );
+      const { data, error } = await client.GET("/api/normalization-ai/runs", {
+        signal,
+      });
       if (error) throw error;
       return data!;
     },
     refetchInterval: (query) =>
-      query.state.data?.some((run) => ["queued", "running"].includes(run.state))
+      query.state.data?.some((run) => isAiRunInProgress(run.state))
         ? 2000
         : false,
   });
@@ -51,9 +51,7 @@ export function useAiRun(id: string | null, enabled: boolean) {
       return data!;
     },
     refetchInterval: (query) =>
-      ["queued", "running"].includes(query.state.data?.state ?? "")
-        ? 1500
-        : false,
+      isAiRunInProgress(query.state.data?.state) ? 1500 : false,
   });
 }
 export function useAiActions(onRunCreated?: (run: AiRun) => void) {

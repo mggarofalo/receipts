@@ -7,6 +7,7 @@ import { getSessionVersion } from "@/lib/auth";
 import { type AiRun } from "./useNormalizationAi";
 import type { components } from "@/generated/api";
 import { useEffect } from "react";
+import { isCatalogOperationInProgress } from "@/lib/normalization-catalog-operation-state";
 
 export type CatalogSource = components["schemas"]["NormalizationSourceKey"];
 export type CatalogOperation =
@@ -106,7 +107,7 @@ export function useCatalogOperations() {
     },
     refetchInterval: (query) =>
       query.state.data?.some((operation) =>
-        ["applying", "undoing"].includes(operation.state),
+        isCatalogOperationInProgress(operation.state),
       )
         ? 1500
         : false,
@@ -133,9 +134,7 @@ export function useCatalogOperation(id: string | null) {
     queryKey: queryKeys.normalizationCatalogOperation(id),
     enabled: !!id,
     refetchInterval: (query) =>
-      ["applying", "undoing"].includes(query.state.data?.state ?? "")
-        ? 1500
-        : false,
+      isCatalogOperationInProgress(query.state.data?.state) ? 1500 : false,
     queryFn: async ({ signal }) => {
       const { data, error } = await client.GET(
         "/api/normalization-catalog/operations/{id}",
