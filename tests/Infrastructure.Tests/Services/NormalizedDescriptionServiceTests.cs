@@ -750,6 +750,80 @@ public class NormalizedDescriptionServiceTests
 	}
 
 	[Fact]
+	public async Task GetOrCreateForTemplateAsync_AuditsTheReinstatementAsATemplateDecision()
+	{
+		Guid rejectedId = Guid.NewGuid();
+		using (ApplicationDbContext seed = _contextFactory.CreateDbContext())
+		{
+			seed.NormalizedDescriptions.Add(new NormalizedDescriptionEntity
+			{
+				Id = rejectedId,
+				CanonicalName = "Gallon of Milk",
+				Status = NormalizedDescriptionStatus.Rejected,
+				CreatedAt = DateTimeOffset.UtcNow,
+			});
+			await SaveSeedAsync(seed);
+		}
+
+		NormalizedDescriptionService service = new(
+			_contextFactory, _embeddingServiceMock.Object, _mapper, _committedChangePublisherMock.Object, TimeProvider.System);
+
+		await service.GetOrCreateForTemplateAsync("Gallon of Milk", CancellationToken.None);
+
+		// The status writer applies the move; the reversal of a reviewer's rejection still needs its
+		// own entry naming why it happened, or the audit shows a tombstone coming back for no reason.
+		using ApplicationDbContext verify = _contextFactory.CreateDbContext();
+		List<AuditLogEntity> entries = await verify.AuditLogs
+			.Where(a => a.EntityType == "NormalizedDescription" && a.EntityId == rejectedId.ToString())
+			.ToListAsync();
+		AuditLogEntity reinstatement = entries.Should().ContainSingle(a => a.GetChanges()
+			.Any(c => c.FieldName == "operation" && c.NewValue == "ReinstateForTemplate")).Subject;
+		reinstatement.Action.Should().Be(AuditAction.Update);
+		reinstatement.GetChanges().Should().ContainEquivalentOf(new FieldChange
+		{
+			FieldName = "status",
+			OldValue = nameof(NormalizedDescriptionStatus.Rejected),
+			NewValue = nameof(NormalizedDescriptionStatus.Active),
+		});
+		reinstatement.GetChanges().Should().ContainEquivalentOf(new FieldChange
+		{
+			FieldName = "canonicalName",
+			OldValue = null,
+			NewValue = "Gallon of Milk",
+		});
+	}
+
+	[Fact]
+	public async Task GetOrCreateForTemplateAsync_WritesNoReinstatementAuditForALiveEntry()
+	{
+		Guid activeId = Guid.NewGuid();
+		using (ApplicationDbContext seed = _contextFactory.CreateDbContext())
+		{
+			seed.NormalizedDescriptions.Add(new NormalizedDescriptionEntity
+			{
+				Id = activeId,
+				CanonicalName = "Gallon of Milk",
+				Status = NormalizedDescriptionStatus.Active,
+				CreatedAt = DateTimeOffset.UtcNow,
+			});
+			await SaveSeedAsync(seed);
+		}
+
+		NormalizedDescriptionService service = new(
+			_contextFactory, _embeddingServiceMock.Object, _mapper, _committedChangePublisherMock.Object, TimeProvider.System);
+
+		NormalizedDescription result = await service.GetOrCreateForTemplateAsync("Gallon of Milk", CancellationToken.None);
+
+		result.Status.Should().Be(NormalizedDescriptionStatus.Active);
+		using ApplicationDbContext verify = _contextFactory.CreateDbContext();
+		(await verify.AuditLogs.Where(a => a.EntityType == "NormalizedDescription").ToListAsync())
+			.Should().NotContain(a => a.GetChanges().Any(c => c.FieldName == "operation" && c.NewValue == "ReinstateForTemplate"));
+		_committedChangePublisherMock.Verify(
+			publisher => publisher.PublishAsync(It.IsAny<CommittedEntityChange>()),
+			Times.Never);
+	}
+
+	[Fact]
 	public async Task GetOrCreateForTemplateAsync_LeavesAPendingEntryPending()
 	{
 		Guid pendingId = Guid.NewGuid();
