@@ -125,19 +125,38 @@ public class SubcategoryRepository(IDbContextFactory<ApplicationDbContext> conte
 		return entities;
 	}
 
-	public async Task UpdateAsync(List<SubcategoryEntity> entities, CancellationToken cancellationToken)
+	public async Task<bool> UpdateAsync(List<SubcategoryEntity> entities, CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
 		await using IDbContextTransaction? transaction = context.Database.IsRelational()
 			? await context.Database.BeginTransactionAsync(cancellationToken) : null;
-		// Lock the requested parents, then the subcategories (the order a category delete takes
-		// them), so the parent state checked below holds until commit.
-		IEnumerable<Guid> ids = entities.Select(e => e.Id);
-		Dictionary<Guid, CategoryEntity> parents = await LockCategoriesAsync(context, entities.Select(e => e.CategoryId), cancellationToken);
+		// Lock the current parents and the requested ones together, then the subcategories (the
+		// order a category delete takes them). Locking the current parent makes a concurrent
+		// delete of it wait for the move, or the move wait for the delete, so neither overwrites
+		// the other; locking the requested parent keeps the state checked below until commit.
+		List<Guid> ids = [.. entities.Select(e => e.Id)];
+		List<Guid> currentParentIds = await context.Subcategories
+			.Where(e => ids.Contains(e.Id))
+			.Select(e => e.CategoryId)
+			.ToListAsync(cancellationToken);
+		Dictionary<Guid, CategoryEntity> parents = await LockCategoriesAsync(
+			context, currentParentIds.Concat(entities.Select(e => e.CategoryId)), cancellationToken);
 		await RowLock.ForUpdateAsync<SubcategoryEntity>(context, ids, cancellationToken);
 		List<SubcategoryEntity> existingEntities = await context.Subcategories
 			.Where(e => ids.Contains(e.Id))
 			.ToListAsync(cancellationToken);
+
+		// A delete that committed while this waited leaves the row out of the filtered read.
+		if (ids.Any(id => !existingEntities.Exists(e => e.Id == id)))
+		{
+			return false;
+		}
+		// Another move between the unlocked parent read and the locks: the current parent is
+		// not one this holds, so a delete of it could still race. Refuse rather than guess.
+		if (existingEntities.Any(e => !parents.ContainsKey(e.CategoryId)))
+		{
+			throw new ConcurrencyConflictException("A subcategory changed while it was being updated. Reload it and try again.");
+		}
 
 		foreach (SubcategoryEntity entity in entities)
 		{
@@ -152,6 +171,7 @@ public class SubcategoryRepository(IDbContextFactory<ApplicationDbContext> conte
 
 		await context.SaveChangesAsync(cancellationToken);
 		if (transaction != null) { await transaction.CommitAsync(cancellationToken); }
+		return true;
 	}
 
 	/// <summary>

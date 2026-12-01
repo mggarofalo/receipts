@@ -74,7 +74,7 @@ public class SubcategoryParentGuardPostgresTests(PostgresFixture server) : Isola
 		SubcategoryEntity move = new() { Id = existing.Id, Name = "Fruit", CategoryId = trashed.Id, IsActive = true };
 
 		// Act
-		Func<Task> update = () => new SubcategoryRepository(Factory()).UpdateAsync([move], CancellationToken.None);
+		Func<Task<bool>> update = () => new SubcategoryRepository(Factory()).UpdateAsync([move], CancellationToken.None);
 
 		// Assert
 		ParentCategoryUnavailableException exception = (await update.Should().ThrowAsync<ParentCategoryUnavailableException>()).Which;
@@ -127,6 +127,109 @@ public class SubcategoryParentGuardPostgresTests(PostgresFixture server) : Isola
 			.Should().BeFalse("the create must not slip a live row under a category trashed while it waited");
 	}
 
+	[Fact]
+	public async Task Update_WaitsForAHeldLockOnTheCurrentCategory_ThenReturnsFalseWhenItsDeleteTookTheRow()
+	{
+		// Arrange — another session holds the subcategory's current category row lock, as a
+		// category delete does, then deletes the category and cascades to the subcategory before
+		// committing. The move must wait for that delete rather than run alongside it.
+		CategoryEntity origin = NewCategory("Household");
+		CategoryEntity target = NewCategory("Groceries");
+		SubcategoryEntity existing = NewSubcategory(origin.Id, "Produce");
+		await SeedAsync(context =>
+		{
+			context.Categories.AddRange(origin, target);
+			context.Subcategories.Add(existing);
+		});
+		SubcategoryEntity move = new() { Id = existing.Id, Name = "Fruit", CategoryId = target.Id, IsActive = true };
+		using CancellationTokenSource deadline = new(Deadline);
+
+		await using ApplicationDbContext holder = fixture.CreateDbContext();
+		IDbContextTransaction held = await holder.Database.BeginTransactionAsync(deadline.Token);
+		Task<bool>? update = null;
+		try
+		{
+			await LockCategoryAsync(holder, origin.Id, deadline.Token);
+
+			// Act
+			update = new SubcategoryRepository(Factory()).UpdateAsync([move], deadline.Token);
+			await AssertBlockedByAsync(holder, update, deadline.Token);
+
+			await holder.Subcategories.IgnoreAutoIncludes().Where(row => row.CategoryId == origin.Id).LoadAsync(deadline.Token);
+			holder.Categories.Remove(await holder.Categories.SingleAsync(row => row.Id == origin.Id, deadline.Token));
+			await holder.SaveChangesAsync(deadline.Token);
+			await held.CommitAsync(deadline.Token);
+
+			// Assert
+			(await update.WaitAsync(deadline.Token)).Should().BeFalse("the subcategory was deleted while the move waited");
+		}
+		finally
+		{
+			await held.DisposeAsync();
+			await DrainAsync(update);
+		}
+
+		await using ApplicationDbContext verify = fixture.CreateDbContext();
+		SubcategoryEntity stored = await verify.Subcategories.IgnoreQueryFilters().SingleAsync(row => row.Id == existing.Id);
+		stored.DeletedAt.Should().NotBeNull("the move must not revive a row the delete took");
+		stored.CategoryId.Should().Be(origin.Id, "the deleted row stays under the category it was deleted with");
+		stored.Name.Should().Be("Produce");
+	}
+
+	[Fact]
+	public async Task Update_HoldsTheCurrentCategory_SoADeleteOfItWaitsAndLeavesTheMovedRowLive()
+	{
+		// Arrange — a helper session holds a SHARE lock on the audit table, so the move parks
+		// inside its save: after it has locked its rows and written the move, before it commits.
+		// A delete of the category the row is leaving then starts. Locking only the new category,
+		// the move let that delete load the row as a child before the move committed and
+		// soft-delete it afterwards, under the new category: the move was silently lost.
+		CategoryEntity origin = NewCategory("Household");
+		CategoryEntity target = NewCategory("Groceries");
+		SubcategoryEntity existing = NewSubcategory(origin.Id, "Produce");
+		await SeedAsync(context =>
+		{
+			context.Categories.AddRange(origin, target);
+			context.Subcategories.Add(existing);
+		});
+		SubcategoryEntity move = new() { Id = existing.Id, Name = "Fruit", CategoryId = target.Id, IsActive = true };
+		using CancellationTokenSource deadline = new(Deadline);
+
+		await using ApplicationDbContext holder = fixture.CreateDbContext();
+		IDbContextTransaction held = await holder.Database.BeginTransactionAsync(deadline.Token);
+		Task<bool>? update = null;
+		Task? delete = null;
+		try
+		{
+			await LockAuditTableAsync(holder, deadline.Token);
+			update = new SubcategoryRepository(Factory()).UpdateAsync([move], deadline.Token);
+			await AssertBlockedByAsync(holder, update, deadline.Token);
+
+			// Act
+			delete = new CategoryRepository(Factory()).DeleteAsync([origin.Id], deadline.Token);
+			await AssertSessionsBlockedAsync(2, delete, deadline.Token);
+			await held.RollbackAsync(deadline.Token);
+
+			// Assert
+			(await update.WaitAsync(deadline.Token)).Should().BeTrue();
+			await delete.WaitAsync(deadline.Token);
+		}
+		finally
+		{
+			await held.DisposeAsync();
+			await DrainAsync(update);
+			await DrainAsync(delete);
+		}
+
+		await using ApplicationDbContext verify = fixture.CreateDbContext();
+		SubcategoryEntity stored = await verify.Subcategories.IgnoreQueryFilters().SingleAsync(row => row.Id == existing.Id);
+		stored.DeletedAt.Should().BeNull("a delete of the category the row left must not take the moved row");
+		stored.CategoryId.Should().Be(target.Id);
+		stored.Name.Should().Be("Fruit");
+		(await verify.Categories.IgnoreQueryFilters().SingleAsync(row => row.Id == origin.Id)).DeletedAt
+			.Should().NotBeNull("the delete still trashes the category once the move has left it");
+	}
+
 	// ── Helpers ──────────────────────────────────────────────────────────
 
 	private FixtureDbContextFactory Factory() => new(fixture);
@@ -154,6 +257,19 @@ public class SubcategoryParentGuardPostgresTests(PostgresFixture server) : Isola
 	}
 
 	/// <summary>
+	/// Holds a SHARE lock on the audit table, which conflicts with the insert every audited save
+	/// makes. A repository write then parks inside its save, after taking its row locks and before
+	/// it commits.
+	/// </summary>
+	private static async Task LockAuditTableAsync(ApplicationDbContext holder, CancellationToken cancellationToken)
+	{
+		NpgsqlConnection connection = (NpgsqlConnection)holder.Database.GetDbConnection();
+		await using NpgsqlCommand tableLock = new("LOCK TABLE audit.\"AuditLogs\" IN SHARE MODE", connection,
+			(NpgsqlTransaction)holder.Database.CurrentTransaction!.GetDbTransaction());
+		await tableLock.ExecuteNonQueryAsync(cancellationToken);
+	}
+
+	/// <summary>
 	/// Polls until a session is blocked by the holder, failing fast if the operation finishes first,
 	/// then checks the operation is still waiting a while later.
 	/// </summary>
@@ -174,16 +290,46 @@ public class SubcategoryParentGuardPostgresTests(PostgresFixture server) : Isola
 			if (operation.IsCompleted)
 			{
 				await operation;
-				throw new InvalidOperationException("The create completed without waiting for the held category lock.");
+				throw new InvalidOperationException("The operation completed without waiting for the held lock.");
 			}
 			await Task.Delay(20, cancellationToken);
 		}
 
 		await Task.Delay(StillBlocked, cancellationToken);
-		operation.IsCompleted.Should().BeFalse("the create waits for the held category lock");
+		operation.IsCompleted.Should().BeFalse("the operation waits for the held lock");
 	}
 
-	/// <summary>Observes a create left running when an assertion failed, so it cannot outlive the test.</summary>
+	/// <summary>
+	/// Polls until <paramref name="count"/> sessions in this test's database are waiting on a lock,
+	/// failing fast if the operation finishes first, then checks it is still waiting a while later.
+	/// Use when the operation waits on a session the test does not own.
+	/// </summary>
+	private async Task AssertSessionsBlockedAsync(int count, Task operation, CancellationToken cancellationToken)
+	{
+		await using NpgsqlConnection monitor = new(fixture.ConnectionString);
+		await monitor.OpenAsync(cancellationToken);
+		while (true)
+		{
+			await using NpgsqlCommand blocked = new(
+				"SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0",
+				monitor);
+			if ((long)(await blocked.ExecuteScalarAsync(cancellationToken))! >= count)
+			{
+				break;
+			}
+			if (operation.IsCompleted)
+			{
+				await operation;
+				throw new InvalidOperationException("The operation completed without waiting for a held lock.");
+			}
+			await Task.Delay(20, cancellationToken);
+		}
+
+		await Task.Delay(StillBlocked, cancellationToken);
+		operation.IsCompleted.Should().BeFalse("the operation waits for a held lock");
+	}
+
+	/// <summary>Observes an operation left running when an assertion failed, so it cannot outlive the test.</summary>
 	private static async Task DrainAsync(Task? operation)
 	{
 		if (operation is null)

@@ -12,7 +12,8 @@ public interface ISubcategoryRepository
 	Task<List<SubcategoryEntity>> GetByCategoryIdAsync(Guid categoryId, int offset, int limit, SortParams sort, CancellationToken cancellationToken, bool? isActive = null, string? q = null);
 	Task<int> GetByCategoryIdCountAsync(Guid categoryId, CancellationToken cancellationToken, bool? isActive = null, string? q = null);
 	Task<List<SubcategoryEntity>> CreateAsync(List<SubcategoryEntity> entities, CancellationToken cancellationToken);
-	Task UpdateAsync(List<SubcategoryEntity> entities, CancellationToken cancellationToken);
+	/// <returns>False when a subcategory is no longer active (deleted concurrently).</returns>
+	Task<bool> UpdateAsync(List<SubcategoryEntity> entities, CancellationToken cancellationToken);
 	Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken);
 	Task<int> GetCountAsync(CancellationToken cancellationToken, bool? isActive = null, string? q = null);
 	Task DeleteAsync(List<Guid> ids, CancellationToken cancellationToken);

@@ -69,10 +69,10 @@ public class SubcategoryService(ISubcategoryRepository repository, SubcategoryMa
 		return new PagedResult<Subcategory>(data, total, offset, limit);
 	}
 
-	public async Task UpdateAsync(List<Subcategory> models, CancellationToken cancellationToken)
+	public async Task<bool> UpdateAsync(List<Subcategory> models, CancellationToken cancellationToken)
 	{
 		List<SubcategoryEntity> subcategoryEntities = [.. models.Select(mapper.ToEntity)];
-		await repository.UpdateAsync(subcategoryEntities, cancellationToken);
+		return await repository.UpdateAsync(subcategoryEntities, cancellationToken);
 	}
 
 	public async Task DeleteAsync(List<Guid> ids, CancellationToken cancellationToken)

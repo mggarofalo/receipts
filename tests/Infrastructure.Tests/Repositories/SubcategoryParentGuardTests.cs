@@ -204,13 +204,44 @@ public class SubcategoryParentGuardTests
 		SubcategoryRepository repository = new(contextFactory);
 
 		// Act
-		await repository.UpdateAsync([Moved(existing, target.Id, "Fruit")], CancellationToken.None);
+		bool updated = await repository.UpdateAsync([Moved(existing, target.Id, "Fruit")], CancellationToken.None);
 
 		// Assert
+		updated.Should().BeTrue();
 		using ApplicationDbContext verify = contextFactory.CreateDbContext();
 		SubcategoryEntity stored = await verify.Subcategories.SingleAsync(s => s.Id == existing.Id);
 		stored.CategoryId.Should().Be(target.Id);
 		stored.Name.Should().Be("Fruit");
+
+		contextFactory.ResetDatabase();
+	}
+
+	[Fact]
+	public async Task UpdateAsync_SoftDeletedSubcategory_ReturnsFalse_AndChangesNothing()
+	{
+		// Arrange — the row was deleted (as a category delete's cascade leaves it) before the
+		// update read it, so the update must report it gone rather than throw.
+		IDbContextFactory<ApplicationDbContext> contextFactory = DbContextHelpers.CreateInMemoryContextFactory();
+		CategoryEntity origin = new() { Id = Guid.NewGuid(), Name = "Household", IsActive = true };
+		CategoryEntity target = new() { Id = Guid.NewGuid(), Name = "Groceries", IsActive = true };
+		SubcategoryEntity deleted = NewSubcategory(origin.Id, "Produce");
+		deleted.DeletedAt = DateTimeOffset.UtcNow;
+		await SeedAsync(contextFactory, context =>
+		{
+			context.Categories.AddRange(origin, target);
+			context.Subcategories.Add(deleted);
+		});
+		SubcategoryRepository repository = new(contextFactory);
+
+		// Act
+		bool updated = await repository.UpdateAsync([Moved(deleted, target.Id, "Fruit")], CancellationToken.None);
+
+		// Assert
+		updated.Should().BeFalse("a subcategory that is no longer active cannot be updated");
+		await ShouldBeUnchangedAsync(contextFactory, deleted);
+		using ApplicationDbContext verify = contextFactory.CreateDbContext();
+		(await verify.Subcategories.IgnoreQueryFilters().SingleAsync(s => s.Id == deleted.Id)).DeletedAt
+			.Should().NotBeNull("the update must not revive the deleted row");
 
 		contextFactory.ResetDatabase();
 	}
