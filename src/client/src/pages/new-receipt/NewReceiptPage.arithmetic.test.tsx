@@ -1,6 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { renderWithProviders } from "@/test/test-utils";
+import { renderWithQueryClient } from "@/test/test-utils";
 import { mockMutationResult, mockQueryResult } from "@/test/mock-hooks";
 import "@/test/setup-combobox-polyfills";
 import { NewReceiptPage } from "./NewReceiptPage";
@@ -105,7 +105,7 @@ vi.mock("./AdjustmentsSection", () => ({ AdjustmentsSection: () => null }));
 
 async function enterReceipt() {
   const user = userEvent.setup();
-  renderWithProviders(<NewReceiptPage />);
+  renderWithQueryClient(<NewReceiptPage />);
   await user.click(screen.getByRole("combobox"));
   await user.click(await screen.findByText("Market"));
   const date = screen.getByPlaceholderText("MM/DD/YYYY");
@@ -189,7 +189,7 @@ describe("receipt calculation composition", () => {
   );
 
   it("still shows a one-cent discrepancy in the persisted receipt summary", () => {
-    renderWithProviders(
+    renderWithQueryClient(
       <BalanceSummaryCard
         subtotal={1}
         taxAmount={0}

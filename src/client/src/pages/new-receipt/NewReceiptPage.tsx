@@ -1,4 +1,8 @@
-import { classificationChange } from "@/lib/category-paths";
+import {
+  classificationChange,
+  rebaseCategoryChoice,
+} from "@/lib/category-paths";
+import { useRefetchCurrentTaxonomy } from "@/hooks/useCategoryTaxonomy";
 import { RequestFailure } from "@/components/RequestFailure";
 import { ReceiptNormalizationError } from "@/components/ReceiptNormalizationError";
 import {
@@ -117,6 +121,7 @@ export function NewReceiptPage() {
 
   const { mutateAsync: createCompleteReceiptAsync } =
     useCreateCompleteReceipt();
+  const refetchTaxonomy = useRefetchCurrentTaxonomy();
 
   const form = useForm<HeaderFormValues>({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -270,6 +275,32 @@ export function NewReceiptPage() {
     }
 
     try {
+      // Item types are pinned to the tree they were picked from, and a category
+      // created partway through entry publishes a new one. Re-pin each choice
+      // to the current tree so the earlier items are not rejected as stale.
+      const revision = items.some((item) => item.categoryChoice)
+        ? await refetchTaxonomy()
+        : undefined;
+      const choices = new Map(
+        items.map((item) => [
+          item.id,
+          item.categoryChoice && revision
+            ? rebaseCategoryChoice(item.categoryChoice, revision)
+            : item.categoryChoice,
+        ]),
+      );
+      const changed = items.filter(
+        (item) => item.categoryChoice && !choices.get(item.id),
+      );
+      if (changed.length > 0) {
+        const message = `Categories changed while you were entering this receipt. Choose the item type again for: ${changed
+          .map((item) => item.description)
+          .join(", ")}.`;
+        setSubmitErrorSummary(message);
+        toast.error(message);
+        return null;
+      }
+
       addLocation(headerValues.location);
 
       const sessionVersion = getSessionVersion();
@@ -294,7 +325,7 @@ export function NewReceiptPage() {
           envelopeId: item.envelopeId ?? null,
           classification: item.categoryOperationId
             ? classificationChange(
-                item.categoryChoice,
+                choices.get(item.id),
                 undefined,
                 item.categoryOperationId,
               )
@@ -338,6 +369,7 @@ export function NewReceiptPage() {
     occasionId,
     createCompleteReceiptAsync,
     addLocation,
+    refetchTaxonomy,
   ]);
 
   const handleSubmit = useCallback(async () => {
