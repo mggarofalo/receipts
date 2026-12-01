@@ -106,6 +106,7 @@ public sealed class EmbeddingModelProvisioningService(
 	{
 		StagedSetHold? hold = null;
 		string? initial = StagedFingerprint(directory, files);
+		DateTimeOffset firstStarted = clock.GetUtcNow();
 		StagedCheck first = await VerifyLocalFilesWithoutDownloadAsync(directory, files, stoppingToken);
 		if (first == StagedCheck.Verified)
 		{
@@ -114,7 +115,7 @@ public sealed class EmbeddingModelProvisioningService(
 
 		if (initial is not null)
 		{
-			hold = Hold(null, initial, first);
+			hold = Hold(null, initial, first, firstStarted);
 		}
 
 		while (await PollingDelay.WaitAsync(clock, StagedFilesPollInterval, stoppingToken))
@@ -130,18 +131,25 @@ public sealed class EmbeddingModelProvisioningService(
 				continue;
 			}
 
+			DateTimeOffset started = clock.GetUtcNow();
 			StagedCheck outcome = await VerifyLocalFilesWithoutDownloadAsync(directory, files, stoppingToken);
 			if (outcome == StagedCheck.Verified)
 			{
 				return;
 			}
 
-			hold = Hold(hold, staged, outcome);
+			hold = Hold(hold, staged, outcome, started);
 		}
 	}
 
-	private StagedSetHold Hold(StagedSetHold? previous, string fingerprint, StagedCheck outcome) =>
-		StagedSetHold.After(previous, fingerprint, outcome, clock.GetUtcNow(), StagedFilesPollInterval, MaxRetryDelay);
+	/// <remarks>
+	/// The retry time counts from when the check started, not when the multi-second hash finished.
+	/// The next poll is timed from the end of the check on a timer that need not agree exactly with
+	/// <see cref="TimeProvider.GetUtcNow"/>; counting from the end would let a poll that fires a
+	/// moment early miss the retry time and slip a whole poll interval.
+	/// </remarks>
+	private static StagedSetHold Hold(StagedSetHold? previous, string fingerprint, StagedCheck outcome, DateTimeOffset started) =>
+		StagedSetHold.After(previous, fingerprint, outcome, started, StagedFilesPollInterval, MaxRetryDelay);
 
 	/// <summary>Size and write time of every file, or null while any is missing or the wrong size.</summary>
 	private static string? StagedFingerprint(string directory, IReadOnlyList<EmbeddingModelFile> files)

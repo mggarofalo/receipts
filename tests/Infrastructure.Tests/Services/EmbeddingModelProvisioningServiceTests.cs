@@ -322,6 +322,30 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 	}
 
 	[Fact]
+	public async Task WaitForStagedFilesAsync_SlowCheckAndEarlyTimer_RetriesOnTheScheduledPoll()
+	{
+		// Arrange — the marker write keeps failing; each check takes 5 s of clock time, and poll
+		// timers fire 1 ms before GetUtcNow reaches their due time, as a real timer may.
+		byte[] contents = [5, 6, 7];
+		EmbeddingModelFile file = FileDefinition("model.bin", contents);
+		File.WriteAllBytes(Path.Combine(_directory, file.FileName), contents);
+		Directory.CreateDirectory(Path.Combine(_directory, EmbeddingModelOptions.MarkerFileName));
+		TimerSignallingClock clock = new(earlyBy: TimeSpan.FromMilliseconds(1));
+		CountingLogger logger = new(onError: () => clock.Advance(TimeSpan.FromSeconds(5)));
+		EmbeddingModelProvisioningService service = CreateService(new QueueMessageHandler(), logger, clock);
+		using CancellationTokenSource stopping = new(TimeSpan.FromSeconds(30));
+
+		// Act
+		Task watching = service.WaitForStagedFilesAsync(_directory, [file], stopping.Token);
+		await AdvanceUntilAsync(clock, watching, polls: 61);
+
+		// Assert — the retry is counted from the start of each check, so no retry slips a poll.
+		logger.ErrorCount.Should().Be(7);
+		await stopping.CancelAsync();
+		await watching;
+	}
+
+	[Fact]
 	public async Task WaitForStagedFilesAsync_SameSizeReplacementKeepingWriteTime_IsReverifiedAndAccepted()
 	{
 		// Arrange — a corrupt equal-length copy is rejected.
@@ -464,23 +488,23 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 	}
 
 	/// <summary>A fake clock that reports each timer it creates, so a test knows when the watcher is waiting.</summary>
-	private sealed class TimerSignallingClock : FakeTimeProvider
+	private sealed class TimerSignallingClock(TimeSpan earlyBy = default) : FakeTimeProvider
 	{
 		private readonly SemaphoreSlim _timersCreated = new(0);
 		private bool _armed;
 
 		public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
 		{
-			ITimer timer = base.CreateTimer(callback, state, dueTime, period);
+			ITimer timer = base.CreateTimer(callback, state, dueTime > earlyBy ? dueTime - earlyBy : dueTime, period);
 			_timersCreated.Release();
 			return timer;
 		}
 
-		/// <summary>Moves the clock past the armed poll timer, waking the watcher.</summary>
+		/// <summary>Moves the clock to the armed poll timer's due time, waking the watcher.</summary>
 		public void AdvanceOnePoll()
 		{
 			_armed = false;
-			Advance(EmbeddingModelProvisioningService.StagedFilesPollInterval);
+			Advance(EmbeddingModelProvisioningService.StagedFilesPollInterval - earlyBy);
 		}
 
 		/// <summary>Waits until the watcher has armed its next timer (true) or finished (false).</summary>
@@ -577,7 +601,7 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 		}
 	}
 
-	private sealed class CountingLogger : ILogger<EmbeddingModelProvisioningService>
+	private sealed class CountingLogger(Action? onError = null) : ILogger<EmbeddingModelProvisioningService>
 	{
 		public int ErrorCount { get; private set; }
 
@@ -597,6 +621,7 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 			if (logLevel == LogLevel.Error)
 			{
 				ErrorCount++;
+				onError?.Invoke();
 			}
 			else if (logLevel == LogLevel.Warning)
 			{
