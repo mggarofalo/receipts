@@ -102,9 +102,14 @@ public class PushYnabTransactionsCommandHandler(
 			}
 		}
 
+		// A transaction already in YNAB is never sent again.
+		HashSet<Guid> alreadyInYnab = existingSyncRecords
+				.Where(entry => entry.Value.SyncStatus == YnabSyncStatus.Synced)
+				.Select(entry => entry.Key)
+				.ToHashSet();
+
 		bool allTransactionsDurable = transactions.All(tx =>
-				existingSyncRecords.TryGetValue(tx.Id, out YnabSyncRecordDto? record) &&
-				(record.SyncStatus == YnabSyncStatus.Synced || capturedOperations.ContainsKey(tx.Id)));
+				alreadyInYnab.Contains(tx.Id) || capturedOperations.ContainsKey(tx.Id));
 
 		Dictionary<Guid, string> accountToYnabId = [];
 		Dictionary<string, string> categoryToYnabId = [];
@@ -125,8 +130,8 @@ public class PushYnabTransactionsCommandHandler(
 			List<YnabAccountMappingDto> accountMappingsList = await accountMappingService.GetByBudgetIdAsync(budgetId, cancellationToken);
 			accountToYnabId = accountMappingsList.ToDictionary(m => m.ReceiptsAccountId, m => m.YnabAccountId);
 			if (transactions.Any(tx =>
-					(!existingSyncRecords.TryGetValue(tx.Id, out YnabSyncRecordDto? record) ||
-							record.SyncStatus != YnabSyncStatus.Synced && !capturedOperations.ContainsKey(tx.Id)) &&
+					!alreadyInYnab.Contains(tx.Id) &&
+					!capturedOperations.ContainsKey(tx.Id) &&
 					!accountToYnabId.ContainsKey(tx.AccountId)))
 			{
 				return new PushYnabTransactionsResult(false, [], Error: "Some transaction accounts are not mapped to YNAB accounts.");
@@ -237,10 +242,8 @@ public class PushYnabTransactionsCommandHandler(
 		{
 			Domain.Core.Transaction localTx = transactions.First(t => t.Id == txSplit.LocalTransactionId);
 
-			existingSyncRecords.TryGetValue(localTx.Id, out YnabSyncRecordDto? existingRecord);
-
-			// Skip already-synced transactions (allows retry after partial push)
-			if (existingRecord?.SyncStatus == YnabSyncStatus.Synced)
+			// Skip transactions already in YNAB (allows retry after partial push)
+			if (alreadyInYnab.Contains(localTx.Id))
 			{
 				continue;
 			}
