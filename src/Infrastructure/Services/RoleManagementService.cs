@@ -14,6 +14,8 @@ public sealed class RoleManagementService(
 	UserManager<ApplicationUser> userManager,
 	ILiveConnectionRevoker liveConnections) : IRoleManagementService
 {
+	private const string NotAnEnabledAdmin = "You are no longer an enabled Admin.";
+
 	public Task<RoleChangeResult> ChangeAsync(
 		string userId,
 		string actorId,
@@ -68,6 +70,14 @@ public sealed class RoleManagementService(
 				throw new InvalidOperationException("The Admin role must be provisioned before managing user roles.");
 			}
 
+			// The actor was authorized as an Admin before this lock. Another change may have disabled
+			// or demoted it since, and it must not finish acting as one. Every change under this lock
+			// therefore comes from an enabled Admin.
+			if (!await EnabledAdmins(adminRole.Id).AnyAsync(admin => admin.Id == actorId, cancellationToken))
+			{
+				return RoleChangeResult.Conflict(NotAnEnabledAdmin);
+			}
+
 			// Authentication may already have tracked this user. Refresh it after
 			// acquiring the lock so every decision observes the preceding commit.
 			ApplicationUser? user = await userManager.FindByIdAsync(userId);
@@ -93,8 +103,8 @@ public sealed class RoleManagementService(
 			bool wasDisabled = user.IsDisabled;
 			bool disablesAccount = disable == true && !wasDisabled;
 			bool enablesAccount = disable == false && wasDisabled;
-			// Only a current, enabled Admin can lower the count of enabled Admins.
-			bool disablesAdmin = disablesAccount && currentRoles.Contains(AppRoles.Admin) && desiredRoles.Contains(AppRoles.Admin);
+			// The actor is an enabled Admin and cannot demote or disable itself, so any change it
+			// makes leaves at least one enabled Admin: the actor. No separate last-Admin count is needed.
 			if (userId == actorId)
 			{
 				if (disable == true)
@@ -106,14 +116,6 @@ public sealed class RoleManagementService(
 				{
 					return RoleChangeResult.Invalid("Cannot remove your own Admin role.");
 				}
-			}
-
-			// A disabled Admin cannot act, so only enabled Admins keep the system administrable.
-			if ((removesAdmin && !wasDisabled || disablesAdmin) && await CountEnabledAdminsAsync(adminRole.Id, cancellationToken) <= 1)
-			{
-				return RoleChangeResult.Invalid(removesAdmin
-					? "Cannot remove the last Admin role."
-					: "Cannot disable the last enabled Admin.");
 			}
 
 			if (profile is not null)
@@ -232,9 +234,6 @@ public sealed class RoleManagementService(
 			}
 		}
 	}
-
-	private Task<int> CountEnabledAdminsAsync(string adminRoleId, CancellationToken cancellationToken) =>
-		EnabledAdmins(adminRoleId).CountAsync(cancellationToken);
 
 	/// <summary>Members of the Admin role whose account an administrator has not disabled.</summary>
 	private IQueryable<ApplicationUser> EnabledAdmins(string adminRoleId) =>

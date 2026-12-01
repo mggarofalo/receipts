@@ -4,9 +4,10 @@ namespace Application.Interfaces.Services;
 
 /// <summary>
 /// The single owner of role membership and account lifecycle (enabled/disabled). Every transition
-/// runs in one transaction under one coordinator lock, so the last-enabled-Admin rule holds and
-/// every disable path has identical side effects: lockout, cleared refresh session, rotated
-/// security stamp, and revoked API keys.
+/// runs in one transaction under one coordinator lock. Under that lock the actor must still be an
+/// enabled Admin (otherwise the change is a conflict) and may not demote or disable itself, so at
+/// least one enabled Admin always remains. Every disable path has identical side effects: lockout,
+/// cleared refresh session, rotated security stamp, and revoked API keys.
 /// </summary>
 public interface IRoleManagementService
 {

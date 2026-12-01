@@ -37,6 +37,8 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 	private WebApplication _app = null!;
 	private readonly StoreFailure _failure = new();
 	private RecordingLiveConnectionRevoker _liveConnections = null!;
+	// An enabled Admin, distinct from every target, for service calls that do not test the actor.
+	private string _actorId = null!;
 	private static readonly IConfiguration Configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
 	{
 		["Jwt:Key"] = "role-tests-signing-key-at-least-32-characters!!",
@@ -84,6 +86,7 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 				(await roles.CreateAsync(new IdentityRole(role))).Succeeded.Should().BeTrue();
 			}
 		}
+		_actorId = (await CreateUserAsync(AppRoles.Admin)).Id;
 	}
 
 	public async Task DisposeAsync() => await _app.DisposeAsync();
@@ -201,7 +204,7 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 		string token = await MintAsync(target.Id);
 		UserProfileUpdate? profile = mode == RoleChangeMode.Replace ? new(target.Email!, "Edited", "Profile", false) : null;
 
-		RoleChangeResult result = await ChangeAsync(target.Id, "other", mode, [role], profile);
+		RoleChangeResult result = await ChangeAsync(target.Id, _actorId, mode, [role], profile);
 
 		result.Status.Should().Be(RoleChangeStatus.Success);
 		await using ApplicationDbContext context = fixture.CreateDbContext();
@@ -218,17 +221,29 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 	[Theory]
 	[InlineData(RoleChangeMode.Remove)]
 	[InlineData(RoleChangeMode.Replace)]
-	public async Task LastAdminMembership_CannotBeRemoved_AndRejectedProfileDoesNotPersist(RoleChangeMode mode)
+	public async Task NonAdminActor_IsRefusedUnderTheLock_AndRejectedProfileDoesNotPersist(RoleChangeMode mode)
 	{
 		ApplicationUser target = await CreateUserAsync(AppRoles.Admin);
+		ApplicationUser actor = await CreateUserAsync(AppRoles.User);
 		UserProfileUpdate? profile = mode == RoleChangeMode.Replace ? new("changed@example.com", "Changed", "Name", false) : null;
 
-		RoleChangeResult result = await ChangeAsync(target.Id, "another-actor", mode,
+		RoleChangeResult result = await ChangeAsync(target.Id, actor.Id, mode,
 			mode == RoleChangeMode.Remove ? [AppRoles.Admin] : [AppRoles.User], profile);
 
-		result.Status.Should().Be(RoleChangeStatus.Invalid);
-		result.Errors.Should().Contain("Cannot remove the last Admin role.");
+		result.Status.Should().Be(RoleChangeStatus.Conflict);
+		result.Errors.Should().Contain(NotAnEnabledAdmin);
 		await AssertUnchangedAsync(target, [AppRoles.Admin]);
+	}
+
+	[Fact]
+	public async Task MissingActor_IsRefusedUnderTheLock()
+	{
+		ApplicationUser target = await CreateUserAsync(AppRoles.User);
+
+		RoleChangeResult result = await DeactivateAsync(target.Id, "deleted-actor");
+
+		result.Status.Should().Be(RoleChangeStatus.Conflict);
+		await AssertUnchangedAsync(target, [AppRoles.User]);
 	}
 
 	[Fact]
@@ -441,15 +456,15 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 		ApplicationUser deactivated = await CreateUserAsync(AppRoles.User);
 		UserProfileUpdate Profile(bool disabled) => new(target.Email!, "Original", "Name", disabled);
 		Task<RoleChangeResult> Replace(string role, bool disabled) =>
-			ChangeAsync(target.Id, "another-actor", RoleChangeMode.Replace, [role], Profile(disabled));
+			ChangeAsync(target.Id, _actorId, RoleChangeMode.Replace, [role], Profile(disabled));
 
 		RoleChangeResult plainEdit = await Replace(AppRoles.User, false);
 		RoleChangeResult firstDisable = await Replace(AppRoles.User, true);
 		RoleChangeResult repeatDisable = await Replace(AppRoles.User, true);
-		RoleChangeResult repeatDeactivate = await DeactivateAsync(target.Id, "another-actor");
+		RoleChangeResult repeatDeactivate = await DeactivateAsync(target.Id, _actorId);
 		RoleChangeResult reEnable = await Replace(AppRoles.User, false);
-		RoleChangeResult roleChange = await ChangeAsync(target.Id, "another-actor", RoleChangeMode.Add, [AppRoles.Admin]);
-		RoleChangeResult firstDeactivate = await DeactivateAsync(deactivated.Id, "another-actor");
+		RoleChangeResult roleChange = await ChangeAsync(target.Id, _actorId, RoleChangeMode.Add, [AppRoles.Admin]);
+		RoleChangeResult firstDeactivate = await DeactivateAsync(deactivated.Id, _actorId);
 
 		RoleChangeResult[] all = [plainEdit, firstDisable, repeatDisable, repeatDeactivate, reEnable, roleChange, firstDeactivate];
 		all.Should().OnlyContain(r => r.Status == RoleChangeStatus.Success);
@@ -463,7 +478,7 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 	public async Task RepeatDisable_OfADisabledUser_LeavesStampSessionAndKeysAlone(bool throughUpdate)
 	{
 		ApplicationUser target = await CreateUserAsync(AppRoles.User);
-		(await ChangeAsync(target.Id, "another-actor", RoleChangeMode.Replace, [AppRoles.User],
+		(await ChangeAsync(target.Id, _actorId, RoleChangeMode.Replace, [AppRoles.User],
 			new UserProfileUpdate(target.Email!, "Original", "Name", true))).DisabledAccount.Should().BeTrue();
 		// Credentials a disable left behind, as an older lockout-only disable did. A repeat disable
 		// is no edge, so it must not end them; the lockout still refuses them until re-enable does.
@@ -476,9 +491,9 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 		}
 
 		RoleChangeResult result = throughUpdate
-			? await ChangeAsync(target.Id, "another-actor", RoleChangeMode.Replace, [AppRoles.User],
+			? await ChangeAsync(target.Id, _actorId, RoleChangeMode.Replace, [AppRoles.User],
 				new UserProfileUpdate(target.Email!, "Original", "Name", true))
-			: await DeactivateAsync(target.Id, "another-actor");
+			: await DeactivateAsync(target.Id, _actorId);
 
 		result.Status.Should().Be(RoleChangeStatus.Success);
 		result.DisabledAccount.Should().BeFalse();
@@ -519,51 +534,36 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public async Task DisablingTheLastEnabledAdmin_IsRejected_BothRoutes(bool deactivate)
+	[InlineData("remove")]
+	[InlineData("demote")]
+	[InlineData("demote-and-disable")]
+	[InlineData("disable")]
+	[InlineData("deactivate")]
+	[InlineData("promote")]
+	public async Task DisabledAdmin_CannotAct_OnAnyRoute(string operation)
 	{
 		ApplicationUser target = await CreateUserAsync(AppRoles.Admin);
-		CreateApiKeyResult key = await CreateApiKeyAsync(target.Id);
-
-		RoleChangeResult result = deactivate
-			? await DeactivateAsync(target.Id, "another-actor")
-			: await ChangeAsync(target.Id, "another-actor", RoleChangeMode.Replace, [AppRoles.Admin],
-				new UserProfileUpdate(target.Email!, "Changed", "Name", true));
-
-		result.Status.Should().Be(RoleChangeStatus.Invalid);
-		result.Errors.Should().Contain("Cannot disable the last enabled Admin.");
-		await AssertUnchangedAsync(target, [AppRoles.Admin]);
-		await AssertKeyRevokedAsync(key.Id, false);
-	}
-
-	[Theory]
-	[InlineData("remove", "Cannot remove the last Admin role.")]
-	[InlineData("demote", "Cannot remove the last Admin role.")]
-	[InlineData("demote-and-disable", "Cannot remove the last Admin role.")]
-	[InlineData("disable", "Cannot disable the last enabled Admin.")]
-	[InlineData("deactivate", "Cannot disable the last enabled Admin.")]
-	public async Task DisabledAdminsDoNotCount_TowardKeepingTheLastEnabledAdmin(string operation, string expectedError)
-	{
-		ApplicationUser remaining = await CreateUserAsync(AppRoles.Admin);
 		ApplicationUser disabled = await CreateUserAsync(AppRoles.Admin);
-		(await DeactivateAsync(disabled.Id, remaining.Id)).Status.Should().Be(RoleChangeStatus.Success);
+		CreateApiKeyResult key = await CreateApiKeyAsync(target.Id);
+		(await DeactivateAsync(disabled.Id, _actorId)).Status.Should().Be(RoleChangeStatus.Success);
 
 		RoleChangeResult result = operation switch
 		{
-			"remove" => await ChangeAsync(remaining.Id, disabled.Id, RoleChangeMode.Remove, [AppRoles.Admin]),
-			"demote" => await ChangeAsync(remaining.Id, disabled.Id, RoleChangeMode.Replace, [AppRoles.User],
-				new UserProfileUpdate(remaining.Email!, "Changed", "Name", false)),
-			"demote-and-disable" => await ChangeAsync(remaining.Id, disabled.Id, RoleChangeMode.Replace, [AppRoles.User],
-				new UserProfileUpdate(remaining.Email!, "Changed", "Name", true)),
-			"disable" => await ChangeAsync(remaining.Id, disabled.Id, RoleChangeMode.Replace, [AppRoles.Admin],
-				new UserProfileUpdate(remaining.Email!, "Changed", "Name", true)),
-			_ => await DeactivateAsync(remaining.Id, disabled.Id),
+			"remove" => await ChangeAsync(target.Id, disabled.Id, RoleChangeMode.Remove, [AppRoles.Admin]),
+			"demote" => await ChangeAsync(target.Id, disabled.Id, RoleChangeMode.Replace, [AppRoles.User],
+				new UserProfileUpdate(target.Email!, "Changed", "Name", false)),
+			"demote-and-disable" => await ChangeAsync(target.Id, disabled.Id, RoleChangeMode.Replace, [AppRoles.User],
+				new UserProfileUpdate(target.Email!, "Changed", "Name", true)),
+			"disable" => await ChangeAsync(target.Id, disabled.Id, RoleChangeMode.Replace, [AppRoles.Admin],
+				new UserProfileUpdate(target.Email!, "Changed", "Name", true)),
+			"promote" => await ChangeAsync(target.Id, disabled.Id, RoleChangeMode.Add, [AppRoles.User]),
+			_ => await DeactivateAsync(target.Id, disabled.Id),
 		};
 
-		result.Status.Should().Be(RoleChangeStatus.Invalid);
-		result.Errors.Should().Contain(expectedError);
-		await AssertUnchangedAsync(remaining, [AppRoles.Admin]);
+		result.Status.Should().Be(RoleChangeStatus.Conflict);
+		result.Errors.Should().Contain(NotAnEnabledAdmin);
+		await AssertUnchangedAsync(target, [AppRoles.Admin]);
+		await AssertKeyRevokedAsync(key.Id, false);
 	}
 
 	[Fact]
@@ -585,7 +585,7 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 	}
 
 	[Fact]
-	public async Task RemovingAdminFromTheOnlyAdmin_Succeeds_WhenThatAdminIsDisabled()
+	public async Task RemovingAdminFromALegacyDisabledAdmin_Succeeds()
 	{
 		ApplicationUser disabled = await CreateUserAsync(AppRoles.Admin);
 		await using (ApplicationDbContext context = fixture.CreateDbContext())
@@ -595,7 +595,7 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 				.SetProperty(u => u.LockoutEnd, ApplicationUser.DisabledLockoutEnd));
 		}
 
-		RoleChangeResult result = await ChangeAsync(disabled.Id, "another-actor", RoleChangeMode.Remove, [AppRoles.Admin]);
+		RoleChangeResult result = await ChangeAsync(disabled.Id, _actorId, RoleChangeMode.Remove, [AppRoles.Admin]);
 
 		result.Status.Should().Be(RoleChangeStatus.Success);
 	}
@@ -737,7 +737,7 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 				.SetProperty(u => u.ConcurrencyStamp, Guid.NewGuid().ToString()));
 		};
 
-		RoleChangeResult result = await ChangeAsync(target.Id, "other", RoleChangeMode.Add, [AppRoles.Admin]);
+		RoleChangeResult result = await ChangeAsync(target.Id, _actorId, RoleChangeMode.Add, [AppRoles.Admin]);
 
 		result.Status.Should().Be(RoleChangeStatus.Conflict);
 		await using AsyncServiceScope scope = _app.Services.CreateAsyncScope();
@@ -762,41 +762,58 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 		await AssertUnchangedAsync(target, [AppRoles.User]);
 	}
 
-	[Fact]
-	public async Task ConcurrentCrossDemotions_PreserveOneAdmin_AndOnlyCommittedChangeRotatesStamp()
+	[Theory]
+	[InlineData("deactivate")]
+	[InlineData("demote")]
+	[InlineData("demote-and-disable")]
+	public async Task ConcurrentOpposingChanges_ByTwoOfThreeAdmins_CommitOnlyOne_AndRefuseTheOther(string operation)
 	{
+		// _actorId is the third, uninvolved Admin, so the last-Admin rule cannot decide this race.
 		ApplicationUser first = await CreateUserAsync(AppRoles.Admin);
 		ApplicationUser second = await CreateUserAsync(AppRoles.Admin);
 		await using AsyncServiceScope firstScope = _app.Services.CreateAsyncScope();
 		await using AsyncServiceScope secondScope = _app.Services.CreateAsyncScope();
-		// Authentication can have loaded either target before the serialized operation begins.
-		await firstScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByIdAsync(second.Id);
-		await secondScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByIdAsync(first.Id);
+		// Authentication has loaded each actor, and possibly the target, before the serialized operation begins.
+		foreach (AsyncServiceScope scope in new[] { firstScope, secondScope })
+		{
+			UserManager<ApplicationUser> manager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+			await manager.FindByIdAsync(first.Id);
+			await manager.FindByIdAsync(second.Id);
+		}
 
-		Task<RoleChangeResult> firstChange = firstScope.ServiceProvider.GetRequiredService<IRoleManagementService>()
-			.ChangeAsync(second.Id, first.Id, RoleChangeMode.Remove, [AppRoles.Admin]);
-		Task<RoleChangeResult> secondChange = secondScope.ServiceProvider.GetRequiredService<IRoleManagementService>()
-			.ChangeAsync(first.Id, second.Id, RoleChangeMode.Remove, [AppRoles.Admin]);
-		RoleChangeResult[] results = await Task.WhenAll(firstChange, secondChange).WaitAsync(TimeSpan.FromSeconds(15));
+		Task<RoleChangeResult> Act(AsyncServiceScope scope, ApplicationUser actor, ApplicationUser target)
+		{
+			IRoleManagementService service = scope.ServiceProvider.GetRequiredService<IRoleManagementService>();
+			return operation switch
+			{
+				"deactivate" => service.DeactivateAsync(target.Id, actor.Id),
+				"demote" => service.ChangeAsync(target.Id, actor.Id, RoleChangeMode.Remove, [AppRoles.Admin]),
+				_ => service.ChangeAsync(target.Id, actor.Id, RoleChangeMode.Replace, [AppRoles.User],
+					new UserProfileUpdate(target.Email!, target.FirstName, target.LastName, true)),
+			};
+		}
+
+		RoleChangeResult[] results = await Task.WhenAll(Act(firstScope, first, second), Act(secondScope, second, first))
+			.WaitAsync(TimeSpan.FromSeconds(15));
 
 		results.Count(r => r.Status == RoleChangeStatus.Success).Should().Be(1);
-		results.Count(r => r.Status == RoleChangeStatus.Invalid).Should().Be(1);
-		await using ApplicationDbContext context = fixture.CreateDbContext();
-		string adminRoleId = await context.Roles.Where(r => r.Name == AppRoles.Admin).Select(r => r.Id).SingleAsync();
-		List<string> remaining = await context.UserRoles.Where(r => r.RoleId == adminRoleId).Select(r => r.UserId).ToListAsync();
-		remaining.Should().ContainSingle();
-		foreach (ApplicationUser original in new[] { first, second })
-		{
-			ApplicationUser stored = await context.Users.SingleAsync(u => u.Id == original.Id);
-			if (remaining.Contains(original.Id))
-			{
-				stored.SecurityStamp.Should().Be(original.SecurityStamp);
-			}
-			else
-			{
-				stored.SecurityStamp.Should().NotBe(original.SecurityStamp);
-			}
-		}
+		RoleChangeResult refused = results.Single(r => r.Status != RoleChangeStatus.Success);
+		refused.Status.Should().Be(RoleChangeStatus.Conflict);
+		refused.Errors.Should().Contain(NotAnEnabledAdmin);
+		ApplicationUser winner = results[0].Status == RoleChangeStatus.Success ? first : second;
+		ApplicationUser loser = winner == first ? second : first;
+		await using AsyncServiceScope verify = _app.Services.CreateAsyncScope();
+		UserManager<ApplicationUser> users = verify.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+		ApplicationUser storedWinner = (await users.FindByIdAsync(winner.Id))!;
+		ApplicationUser storedLoser = (await users.FindByIdAsync(loser.Id))!;
+		// The refused change wrote nothing: the actor that committed is untouched.
+		storedWinner.IsDisabled.Should().BeFalse();
+		storedWinner.SecurityStamp.Should().Be(winner.SecurityStamp);
+		(await users.GetRolesAsync(storedWinner)).Should().BeEquivalentTo([AppRoles.Admin]);
+		storedLoser.SecurityStamp.Should().NotBe(loser.SecurityStamp);
+		bool loserIsEnabledAdmin = !storedLoser.IsDisabled && (await users.GetRolesAsync(storedLoser)).Contains(AppRoles.Admin);
+		loserIsEnabledAdmin.Should().BeFalse();
+		_liveConnections.Revoked.Select(r => r.UserId).Should().Equal(loser.Id);
 	}
 
 	[Fact]
@@ -830,7 +847,7 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 	{
 		ApplicationUser target = await CreateUserAsync(AppRoles.User);
 
-		RoleChangeResult result = await DeactivateAsync(target.Id, "other");
+		RoleChangeResult result = await DeactivateAsync(target.Id, _actorId);
 
 		result.Should().Be(RoleChangeResult.SuccessDisabledAccount);
 		RevokedUser revoked = _liveConnections.Revoked.Should().ContainSingle().Subject;
@@ -843,7 +860,7 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 	{
 		ApplicationUser target = await CreateUserAsync(AppRoles.User);
 
-		RoleChangeResult result = await ChangeAsync(target.Id, "other", RoleChangeMode.Replace, [AppRoles.User],
+		RoleChangeResult result = await ChangeAsync(target.Id, _actorId, RoleChangeMode.Replace, [AppRoles.User],
 			new UserProfileUpdate(target.Email!, target.FirstName, target.LastName, true));
 
 		result.Should().Be(RoleChangeResult.SuccessDisabledAccount);
@@ -854,10 +871,10 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 	public async Task Enable_ClosesTheUsersLiveConnectionsOnce()
 	{
 		ApplicationUser target = await CreateUserAsync(AppRoles.User);
-		(await DeactivateAsync(target.Id, "other")).Should().Be(RoleChangeResult.SuccessDisabledAccount);
+		(await DeactivateAsync(target.Id, _actorId)).Should().Be(RoleChangeResult.SuccessDisabledAccount);
 		_liveConnections.Clear();
 
-		RoleChangeResult result = await ChangeAsync(target.Id, "other", RoleChangeMode.Replace, [AppRoles.User],
+		RoleChangeResult result = await ChangeAsync(target.Id, _actorId, RoleChangeMode.Replace, [AppRoles.User],
 			new UserProfileUpdate(target.Email!, target.FirstName, target.LastName, false));
 
 		result.Should().Be(RoleChangeResult.SuccessEnabledAccount);
@@ -873,7 +890,7 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 		ApplicationUser target = await CreateUserAsync(AppRoles.User);
 		UserProfileUpdate? profile = mode == RoleChangeMode.Replace ? new(target.Email!, target.FirstName, target.LastName, false) : null;
 
-		RoleChangeResult result = await ChangeAsync(target.Id, "other", mode, [role], profile);
+		RoleChangeResult result = await ChangeAsync(target.Id, _actorId, mode, [role], profile);
 
 		result.Should().Be(RoleChangeResult.Success);
 		RevokedUser revoked = _liveConnections.Revoked.Should().ContainSingle().Subject;
@@ -886,7 +903,7 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 	{
 		ApplicationUser target = await CreateUserAsync(AppRoles.User);
 
-		RoleChangeResult result = await ChangeAsync(target.Id, "other", RoleChangeMode.Replace, [AppRoles.User],
+		RoleChangeResult result = await ChangeAsync(target.Id, _actorId, RoleChangeMode.Replace, [AppRoles.User],
 			new UserProfileUpdate(target.Email!, "Edited", "Profile", false));
 
 		result.Should().Be(RoleChangeResult.Success);
@@ -897,10 +914,10 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 	public async Task RepeatDisable_LeavesLiveConnectionsAlone()
 	{
 		ApplicationUser target = await CreateUserAsync(AppRoles.User);
-		(await DeactivateAsync(target.Id, "other")).Should().Be(RoleChangeResult.SuccessDisabledAccount);
+		(await DeactivateAsync(target.Id, _actorId)).Should().Be(RoleChangeResult.SuccessDisabledAccount);
 		_liveConnections.Clear();
 
-		RoleChangeResult result = await DeactivateAsync(target.Id, "other");
+		RoleChangeResult result = await DeactivateAsync(target.Id, _actorId);
 
 		result.Should().Be(RoleChangeResult.Success);
 		_liveConnections.Revoked.Should().BeEmpty();
@@ -913,7 +930,7 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 		await CreateUserAsync(AppRoles.Admin);
 		_failure.Arm(target.Id, 4); // The stamp write fails after both role writes.
 
-		RoleChangeResult result = await ChangeAsync(target.Id, "other", RoleChangeMode.Replace, [AppRoles.User],
+		RoleChangeResult result = await ChangeAsync(target.Id, _actorId, RoleChangeMode.Replace, [AppRoles.User],
 			new UserProfileUpdate(target.Email!, target.FirstName, target.LastName, true));
 
 		result.Status.Should().Be(RoleChangeStatus.Invalid);
@@ -943,11 +960,13 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 				.SetProperty(u => u.ConcurrencyStamp, Guid.NewGuid().ToString()));
 		};
 
-		RoleChangeResult result = await ChangeAsync(target.Id, "other", RoleChangeMode.Add, [AppRoles.Admin]);
+		RoleChangeResult result = await ChangeAsync(target.Id, _actorId, RoleChangeMode.Add, [AppRoles.Admin]);
 
 		result.Status.Should().Be(RoleChangeStatus.Conflict);
 		_liveConnections.Revoked.Should().BeEmpty();
 	}
+
+	private const string NotAnEnabledAdmin = "You are no longer an enabled Admin.";
 
 	private async Task<ApplicationUser> CreateUserAsync(params string[] roles)
 	{
