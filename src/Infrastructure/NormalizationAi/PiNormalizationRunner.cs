@@ -125,6 +125,10 @@ public sealed class PiNormalizationRunner(IOptions<PiNormalizationRunnerOptions>
 			foreach (string stalePermit in Directory.EnumerateFiles(home, ".permit-*")) { File.Delete(stalePermit); }
 		}
 		// Held until the child has exited; the child holds an inherited share of it for its own life.
+		// Ordering matters: this is declared before the try whose finally kills the child and waits
+		// for it to exit, so it is disposed only after that. Disposing a .NET FileStream releases its
+		// lock (LOCK_UN) on the open file description, which the child's inherited descriptor shares,
+		// so disposing it earlier would drop the child's lock while the child is still running.
 		using FileStream alive = ChatGptRunnerIdleLease.AcquireAlive(home);
 		string permit = Guid.NewGuid().ToString("N");
 		string permitPath = Path.Combine(home, ".permit-" + permit);

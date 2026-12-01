@@ -26,7 +26,7 @@ public sealed class EmbeddingModelProvisioningService(
 	public const string HttpClientName = "embedding-model-download";
 
 	private static readonly TimeSpan InitialRetryDelay = TimeSpan.FromSeconds(15);
-	private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromMinutes(30);
+	internal static readonly TimeSpan MaxRetryDelay = TimeSpan.FromMinutes(30);
 	internal static readonly TimeSpan StagedFilesPollInterval = TimeSpan.FromMinutes(1);
 	private const int CopyBufferSize = 128 * 1024;
 
@@ -95,8 +95,9 @@ public sealed class EmbeddingModelProvisioningService(
 	/// <summary>
 	/// With automatic download disabled, an operator stages the files by hand, possibly long after
 	/// startup. Keep watching until a staged set verifies, so the marker appears without a restart.
-	/// The 1.34 GB digest check runs only when the files' sizes match and their size/timestamp
-	/// fingerprint differs from the set that last failed, so an unchanged bad copy is never re-hashed.
+	/// The 1.34 GB digest check runs only when the files' sizes match, and a set that was not
+	/// accepted is held back by <see cref="StagedSetHold"/>: an unchanged rejected copy is re-hashed
+	/// only every <see cref="MaxRetryDelay"/>, and a check that keeps erroring backs off up to it.
 	/// </summary>
 	internal async Task WaitForStagedFilesAsync(
 		string directory,
@@ -113,7 +114,7 @@ public sealed class EmbeddingModelProvisioningService(
 
 		if (initial is not null)
 		{
-			hold = StagedSetHold.After(initial, first);
+			hold = Hold(null, initial, first);
 		}
 
 		while (await PollingDelay.WaitAsync(clock, StagedFilesPollInterval, stoppingToken))
@@ -135,9 +136,12 @@ public sealed class EmbeddingModelProvisioningService(
 				return;
 			}
 
-			hold = StagedSetHold.After(staged, outcome);
+			hold = Hold(hold, staged, outcome);
 		}
 	}
+
+	private StagedSetHold Hold(StagedSetHold? previous, string fingerprint, StagedCheck outcome) =>
+		StagedSetHold.After(previous, fingerprint, outcome, clock.GetUtcNow(), StagedFilesPollInterval, MaxRetryDelay);
 
 	/// <summary>Size and write time of every file, or null while any is missing or the wrong size.</summary>
 	private static string? StagedFingerprint(string directory, IReadOnlyList<EmbeddingModelFile> files)
@@ -191,9 +195,11 @@ public sealed class EmbeddingModelProvisioningService(
 
 		logger.LogWarning(
 			"Embedding model is missing or failed verification in {Directory}, and automatic download is disabled. " +
-			"Semantic features stay disabled until the files are staged in manually; staged files are re-checked every {Interval}.",
+			"Semantic features stay disabled until the files are staged in manually. Newly staged files are checked " +
+			"every {Interval}; an unchanged rejected set is re-verified every {RecheckInterval}.",
 			directory,
-			StagedFilesPollInterval);
+			StagedFilesPollInterval,
+			MaxRetryDelay);
 		return StagedCheck.Rejected;
 	}
 

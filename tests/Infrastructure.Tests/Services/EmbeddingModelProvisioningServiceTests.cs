@@ -296,6 +296,60 @@ public class EmbeddingModelProvisioningServiceTests : IDisposable
 		EmbeddingModelProvisioningService.IsProvisioned(_directory, [file]).Should().BeTrue();
 	}
 
+	[Fact]
+	public async Task WaitForStagedFilesAsync_PersistentErrorAfterHashing_BacksOffInsteadOfRetryingEveryPoll()
+	{
+		// Arrange — correct files, but the marker write keeps failing, so every check hashes the
+		// whole set and then errors.
+		byte[] contents = [5, 6, 7];
+		EmbeddingModelFile file = FileDefinition("model.bin", contents);
+		File.WriteAllBytes(Path.Combine(_directory, file.FileName), contents);
+		Directory.CreateDirectory(Path.Combine(_directory, EmbeddingModelOptions.MarkerFileName));
+		CountingLogger logger = new();
+		TimerSignallingClock clock = new();
+		EmbeddingModelProvisioningService service = CreateService(new QueueMessageHandler(), logger, clock);
+		using CancellationTokenSource stopping = new(TimeSpan.FromSeconds(30));
+
+		// Act — an hour of polls.
+		Task watching = service.WaitForStagedFilesAsync(_directory, [file], stopping.Token);
+		await AdvanceUntilAsync(clock, watching, polls: 61);
+
+		// Assert — checked at minutes 0, 1, 3, 7, 15, 31 and 61 rather than 62 times.
+		watching.IsCompleted.Should().BeFalse();
+		logger.ErrorCount.Should().Be(7);
+		await stopping.CancelAsync();
+		await watching;
+	}
+
+	[Fact]
+	public async Task WaitForStagedFilesAsync_SameSizeReplacementKeepingWriteTime_IsReverifiedAndAccepted()
+	{
+		// Arrange — a corrupt equal-length copy is rejected.
+		byte[] expected = [1, 2, 3];
+		EmbeddingModelFile file = FileDefinition("model.bin", expected);
+		string path = Path.Combine(_directory, file.FileName);
+		File.WriteAllBytes(path, [3, 2, 1]);
+		DateTime writeTime = File.GetLastWriteTimeUtc(path);
+		CountingLogger logger = new();
+		TimerSignallingClock clock = new();
+		EmbeddingModelProvisioningService service = CreateService(new QueueMessageHandler(), logger, clock);
+		using CancellationTokenSource stopping = new(TimeSpan.FromSeconds(30));
+		Task watching = service.WaitForStagedFilesAsync(_directory, [file], stopping.Token);
+		await AdvanceUntilAsync(clock, watching, polls: 1);
+
+		// Act — the operator overwrites it in place and keeps the write time, as `cp -p` does.
+		File.WriteAllBytes(path, expected);
+		File.SetLastWriteTimeUtc(path, writeTime);
+		await AdvanceUntilAsync(clock, watching, polls: 28);
+		watching.IsCompleted.Should().BeFalse("an unchanged-looking rejected set waits for its slow re-check");
+		logger.WarningCount.Should().Be(1);
+		await AdvanceUntilAsync(clock, watching, polls: 1);
+
+		// Assert
+		await watching;
+		EmbeddingModelProvisioningService.IsProvisioned(_directory, [file]).Should().BeTrue();
+	}
+
 	[UnprivilegedUnixFact]
 	[UnsupportedOSPlatform("windows")]
 	public void IsProvisioned_UnreadableMarker_ReturnsFalseInsteadOfThrowing()
