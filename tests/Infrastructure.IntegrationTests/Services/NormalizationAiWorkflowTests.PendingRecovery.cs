@@ -18,7 +18,7 @@ public sealed partial class NormalizationAiWorkflowTests
 		var target = await SeedAssignedLabelTargetAsync(ids[0]);
 		await using (var db = fixture.CreateDbContext())
 		{
-			(await db.NormalizedDescriptions.SingleAsync(x => x.Id == target.Id)).Status = status;
+			(await db.NormalizedDescriptions.SingleAsync(x => x.Id == target.Id)).RestoreStatus(status);
 			await db.SaveChangesAsync();
 		}
 		int audits = await AuditCountAsync(ids);

@@ -120,7 +120,7 @@ public sealed partial class NormalizationCatalogTests
 		await SeedSuggestionNamesAsync(Enumerable.Range(0, 30).Select(i => $"Franks {i:D2}"));
 		await using (var db = fixture.CreateDbContext())
 		{
-			(await db.NormalizedDescriptions.SingleAsync(row => row.CanonicalName == "Franks 00")).Status = Domain.NormalizedDescriptions.NormalizedDescriptionStatus.Rejected;
+			(await db.NormalizedDescriptions.SingleAsync(row => row.CanonicalName == "Franks 00")).RestoreStatus(Domain.NormalizedDescriptions.NormalizedDescriptionStatus.Rejected);
 			await db.SaveChangesAsync();
 		}
 		var service = new ReceiptNormalizationCandidatesService(new Factory(fixture), TimeProvider.System);

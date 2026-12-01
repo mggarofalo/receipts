@@ -158,7 +158,7 @@ public class NormalizedDescriptionRequeueTests(PostgresFixture fixture) : IClass
 			// Count goes 1 -> 0 -> 1, landing exactly where it started.
 			await using ApplicationDbContext shift = fixture.CreateDbContext();
 			NormalizedDescriptionEntity previewed = await shift.NormalizedDescriptions.SingleAsync(e => e.Id == previewedId);
-			previewed.Status = DomainStatus.Active;
+			previewed.RestoreStatus(DomainStatus.Active);
 			shift.NormalizedDescriptions.Add(BuildNormalized(newcomerId, $"Newcomer Row {token}", DomainStatus.PendingReview));
 			await shift.SaveChangesAsync();
 		}

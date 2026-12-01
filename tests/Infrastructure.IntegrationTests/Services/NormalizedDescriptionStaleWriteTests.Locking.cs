@@ -31,7 +31,7 @@ public partial class NormalizedDescriptionStaleWriteTests
 			item.NormalizedDescriptionId = seed.Milk;
 			if (requeue)
 			{
-				(await setup.NormalizedDescriptions.SingleAsync(row => row.Id == seed.Milk)).Status = NormalizedDescriptionStatus.PendingReview;
+				(await setup.NormalizedDescriptions.SingleAsync(row => row.Id == seed.Milk)).RestoreStatus(NormalizedDescriptionStatus.PendingReview);
 			}
 
 			await setup.SaveChangesAsync();

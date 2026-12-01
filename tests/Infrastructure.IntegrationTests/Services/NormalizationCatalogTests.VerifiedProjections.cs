@@ -118,7 +118,7 @@ public sealed partial class NormalizationCatalogTests
 		var ids = await ItemsAsync(Source, 1, NormalizationOrigin.LegacyUnknown, target.Id);
 		await using (var db = fixture.CreateDbContext())
 		{
-			(await db.NormalizedDescriptions.SingleAsync(x => x.Id == target.Id)).Status = status;
+			(await db.NormalizedDescriptions.SingleAsync(x => x.Id == target.Id)).RestoreStatus(status);
 			await db.SaveChangesAsync();
 		}
 		var reader = new PurchaseSearchReader(new Factory(fixture));

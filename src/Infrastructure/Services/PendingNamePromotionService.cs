@@ -49,7 +49,7 @@ public sealed class PendingNamePromotionService(
 		List<NormalizedDescriptionEntity> targets = await context.NormalizedDescriptions
 			.Where(target => eligible.Contains(target.Id) && target.Status == NormalizedDescriptionStatus.PendingReview)
 			.ToListAsync(cancellationToken);
-		foreach (NormalizedDescriptionEntity target in targets) { target.Status = NormalizedDescriptionStatus.Active; }
+		await NormalizedDescriptionStatusWriter.ChangeStatusAsync(context, targets, NormalizedDescriptionStatus.Active, timeProvider.GetUtcNow(), cancellationToken);
 		await context.SaveChangesAsync(cancellationToken);
 		// Record only the names this transaction changed, so undo can never "restore" one it did not promote.
 		Guid[] ids = targets.Select(target => target.Id).ToArray();
@@ -129,8 +129,11 @@ public sealed class PendingNamePromotionService(
 				&& name.NormalizationRevision == entry.RevisionAfter
 				&& !mapped.Contains(name.Id)
 				&& !verified.Contains(name.Id);
-			if (entry.Restored == true) { name!.Status = NormalizedDescriptionStatus.PendingReview; }
 		}
+		// Restored names are unmapped by the check above, so the move back to review has no mappings to revoke.
+		List<NormalizedDescriptionEntity> restored = promotion.Entries.Where(entry => entry.Restored == true)
+			.Select(entry => names[entry.NormalizedDescriptionId]).ToList();
+		await NormalizedDescriptionStatusWriter.ChangeStatusAsync(context, restored, NormalizedDescriptionStatus.PendingReview, timeProvider.GetUtcNow(), cancellationToken);
 		promotion.UndoneAt = timeProvider.GetUtcNow();
 		promotion.UndoneBy = actor;
 		promotion.RestoredCount = promotion.Entries.Count(entry => entry.Restored == true);
