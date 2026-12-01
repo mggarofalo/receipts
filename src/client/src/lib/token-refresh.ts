@@ -3,6 +3,7 @@ import {
   assertSessionCurrent, setRefreshedTokens, notifyTokenRefresh,
 } from "@/lib/auth";
 import { apiUrl, API_TIMEOUT_MS } from "@/lib/api-config";
+import { decodeJwtPayload } from "@/lib/jwt";
 
 /**
  * "refused": the server rejected the refresh token (401), so retrying cannot help until the
@@ -18,7 +19,25 @@ interface PendingRefresh {
 
 let pendingRefresh: PendingRefresh | null = null;
 
+/**
+ * Another tab of this session may rotate the token while this tab's refresh is in flight.
+ * The server then refuses the token this tab sent, but the session already holds new ones.
+ */
+function rotatedByAnotherTab(sessionVersion: number, refreshToken: string): boolean {
+  const current = getRefreshToken();
+  return getSessionVersion() === sessionVersion && current !== null && current !== refreshToken;
+}
+
 async function refreshTokens(sessionVersion: number, refreshToken: string): Promise<RefreshOutcome> {
+  const outcome = await requestRefresh(sessionVersion, refreshToken);
+  if (outcome !== "refreshed" && rotatedByAnotherTab(sessionVersion, refreshToken)) {
+    notifyTokenRefresh();
+    return "refreshed";
+  }
+  return outcome;
+}
+
+async function requestRefresh(sessionVersion: number, refreshToken: string): Promise<RefreshOutcome> {
   try {
     const res = await fetch(apiUrl("/api/auth/refresh"), {
       method: "POST",
@@ -100,18 +119,10 @@ export function waitForRefresh<T>(promise: Promise<T>, signal: AbortSignal): Pro
 // Expiry is only a refresh hint. The server remains the authority for JWT validity.
 function hasUsableExpiry(token: string | null): token is string {
   if (!token) return false;
-  try {
-    const parts = token.split(".");
-    if (parts.length !== 3) return false;
-    const encoded = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
-    const payload: unknown = JSON.parse(new TextDecoder().decode(bytes));
-    if (!payload || typeof payload !== "object" || !("exp" in payload)) return false;
-    return typeof payload.exp === "number" && Number.isFinite(payload.exp) &&
-      payload.exp > Date.now() / 1000 + 30;
-  } catch {
-    return false;
-  }
+  const payload = decodeJwtPayload(token);
+  if (!payload || typeof payload !== "object" || !("exp" in payload)) return false;
+  return typeof payload.exp === "number" && Number.isFinite(payload.exp) &&
+    payload.exp > Date.now() / 1000 + 30;
 }
 
 /**

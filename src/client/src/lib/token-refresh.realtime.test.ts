@@ -17,6 +17,7 @@ let paths: string[];
 let refreshStatus: number;
 let refreshedToken: string;
 let responseGate: ReturnType<typeof deferred> | undefined;
+let beforeRefreshResponse: (() => void) | undefined;
 let auth: typeof import("./auth");
 let refresh: typeof import("./token-refresh");
 let api: typeof import("./api-client");
@@ -26,6 +27,7 @@ beforeEach(async () => {
   localStorage.clear();
   paths = [];
   responseGate = undefined;
+  beforeRefreshResponse = undefined;
   refreshStatus = 200;
   refreshedToken = jwt({ exp: Math.floor(Date.now() / 1000) + 3600, userId: "alice" });
   vi.stubGlobal("window", Object.assign(new EventTarget(), { location: { href: "/receipts" }, sessionStorage: localStorage }));
@@ -33,6 +35,7 @@ beforeEach(async () => {
     for await (const chunk of request) void chunk;
     paths.push(request.url!);
     if (request.url === "/proxy/api/auth/refresh") {
+      beforeRefreshResponse?.();
       response.writeHead(refreshStatus, { "Content-Type": "application/json" });
       response.end(JSON.stringify({ accessToken: refreshedToken, refreshToken: "rotated" }));
     } else if (request.url === "/proxy/api/auth/login") {
@@ -204,6 +207,34 @@ describe("attemptTokenRefresh outcome", () => {
     expect(auth.getSessionVersion()).toBe(sessionVersion);
     expect(auth.getAccessToken()).toBe("stale-access");
     expect(auth.getRefreshToken()).toBe("refresh");
+  });
+
+  it("adopts tokens another tab of the session rotated while this refresh was refused", async () => {
+    refreshStatus = 401;
+    const rotatedAccess = jwt({ sub: "alice", exp: Math.floor(Date.now() / 1000) + 3600 });
+    auth.setTokens(jwt({ sub: "alice" }), "refresh");
+    const sessionVersion = auth.getSessionVersion();
+    beforeRefreshResponse = () => {
+      // Another tab's rotation: new tokens under the same session id.
+      localStorage.setItem("receipts_access_token", rotatedAccess);
+      localStorage.setItem("receipts_refresh_token", "rotated-elsewhere");
+    };
+
+    await expect(refresh.attemptTokenRefresh()).resolves.toBe(true);
+    expect(auth.getSessionVersion()).toBe(sessionVersion);
+    expect(auth.getAccessToken()).toBe(rotatedAccess);
+    expect(auth.getRefreshToken()).toBe("rotated-elsewhere");
+  });
+
+  it("keeps a refusal when another tab signed in as a new session meanwhile", async () => {
+    refreshStatus = 401;
+    auth.setTokens("stale-access", "refresh");
+    beforeRefreshResponse = () => {
+      localStorage.setItem("receipts_session_id", "other-session");
+      localStorage.setItem("receipts_refresh_token", "other-refresh");
+    };
+
+    await expect(refresh.attemptTokenRefresh()).resolves.toBe(false);
   });
 
   it("reports a successful refresh as true", async () => {
