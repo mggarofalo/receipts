@@ -813,9 +813,10 @@ public class YnabMemoSyncServiceTests
 	}
 
 	[Fact]
-	public async Task ResolveMemoSync_PatchFails_CompletesFailedWithClaimToken()
+	public async Task ResolveMemoSync_PatchFails_CompletesFailedBoundToMatchWithClaimToken()
 	{
-		// Arrange
+		// Arrange: the transaction exists in YNAB; only the memo write fails, so the record
+		// keeps its binding to the matched transaction and a push never sends it again.
 		TransactionEntity transaction = ArrangeResolve(memoHasReceiptLink: false);
 		SetupSyncRecordCreation();
 		SetupSyncRecordUpdate();
@@ -831,7 +832,7 @@ public class YnabMemoSyncServiceTests
 		result.Outcome.Should().Be(YnabMemoSyncOutcome.Failed);
 		result.Error.Should().Be("patch rejected");
 		_syncRecordServiceMock.Verify(s => s.CompleteMemoUpdateAsync(
-			It.IsAny<Guid>(), ClaimToken, YnabSyncStatus.Failed, null, "patch rejected", CancellationToken.None), Times.Once);
+			It.IsAny<Guid>(), ClaimToken, YnabSyncStatus.Failed, "yt-1", "patch rejected", CancellationToken.None), Times.Once);
 		_syncRecordServiceMock.Verify(s => s.CompleteMemoUpdateAsync(
 			It.IsAny<Guid>(), It.IsAny<Guid>(), YnabSyncStatus.Synced, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
@@ -904,9 +905,9 @@ public class YnabMemoSyncServiceTests
 	}
 
 	[Fact]
-	public async Task ResolveMemoSync_FreshReadThrowsUnderClaim_CompletesFailedWithoutPatching()
+	public async Task ResolveMemoSync_FreshReadThrowsUnderClaim_CompletesFailedBoundToMatchWithoutPatching()
 	{
-		// Arrange
+		// Arrange: a read failure does not undo the match, so the record keeps its binding.
 		ClaimedResolve arranged = ArrangeClaimedResolve(
 			snapshotMemo: null, freshMemo: null, freshReadFailure: new HttpRequestException("read rejected"));
 
@@ -918,14 +919,14 @@ public class YnabMemoSyncServiceTests
 		result.Error.Should().Be("read rejected");
 		VerifyNoPatch();
 		_syncRecordServiceMock.Verify(s => s.CompleteMemoUpdateAsync(
-			arranged.RecordId, ClaimToken, YnabSyncStatus.Failed, null, "read rejected", CancellationToken.None), Times.Once);
+			arranged.RecordId, ClaimToken, YnabSyncStatus.Failed, "yt-1", "read rejected", CancellationToken.None), Times.Once);
 		VerifyNoRelease();
 	}
 
 	[Fact]
-	public async Task ResolveMemoSync_FreshReadMissingUnderClaim_CompletesFailedWithoutPatching()
+	public async Task ResolveMemoSync_FreshReadMissingUnderClaim_CompletesFailedUnboundWithoutPatching()
 	{
-		// Arrange
+		// Arrange: the match is gone from YNAB, so the record must not stay bound to it.
 		ClaimedResolve arranged = ArrangeClaimedResolve(snapshotMemo: null, freshMemo: null, freshMissing: true);
 
 		// Act
@@ -965,7 +966,7 @@ public class YnabMemoSyncServiceTests
 			.Setup(c => c.UpdateTransactionMemoAsync(BudgetId, "yt-1", It.IsAny<string>(), It.IsAny<CancellationToken>()))
 			.ThrowsAsync(new HttpRequestException("patch rejected"));
 		_syncRecordServiceMock
-			.Setup(s => s.CompleteMemoUpdateAsync(arranged.RecordId, ClaimToken, YnabSyncStatus.Failed, null, "patch rejected", It.IsAny<CancellationToken>()))
+			.Setup(s => s.CompleteMemoUpdateAsync(arranged.RecordId, ClaimToken, YnabSyncStatus.Failed, "yt-1", "patch rejected", It.IsAny<CancellationToken>()))
 			.ThrowsAsync(new InvalidOperationException("database unavailable"));
 
 		// Act

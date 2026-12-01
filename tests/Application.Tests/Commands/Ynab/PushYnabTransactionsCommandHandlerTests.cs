@@ -924,7 +924,7 @@ public class PushYnabTransactionsCommandHandlerTests
 	{
 		SetupHappyPath();
 		Guid transactionId2 = SetupSecondTransaction();
-		SetupMemoRecord(_transactionId, YnabSyncStatus.Synced);
+		SetupMemoRecord(_transactionId, YnabSyncStatus.Synced, "ynab-matched");
 		List<YnabCreateTransactionRequest> sent = [];
 		_ynabApiClientMock.Setup(s => s.CreateTransactionAsync(_budgetId, It.IsAny<YnabCreateTransactionRequest>(), It.IsAny<CancellationToken>()))
 			.Callback<string, YnabCreateTransactionRequest, CancellationToken>((_, request, _) => sent.Add(request))
@@ -951,18 +951,19 @@ public class PushYnabTransactionsCommandHandlerTests
 	}
 
 	[Fact]
-	public async Task Handle_MemoUpdateFailedTransaction_IsNeverPushed()
+	public async Task Handle_MemoFailedAfterMatch_IsNotPushed()
 	{
 		SetupHappyPath();
 		Guid transactionId2 = SetupSecondTransaction();
-		SetupMemoRecord(_transactionId, YnabSyncStatus.Failed);
+		SetupMemoRecord(_transactionId, YnabSyncStatus.Failed, "ynab-matched");
 		_syncRecordServiceMock.Setup(s => s.GetByTransactionTypeAndBudgetAsync(transactionId2, YnabSyncType.TransactionPush, _budgetId, It.IsAny<CancellationToken>()))
 			.ReturnsAsync(new YnabSyncRecordDto(Guid.NewGuid(), transactionId2, "ynab-tx-2", _budgetId, _ynabAccountId, YnabSyncType.TransactionPush, YnabSyncStatus.Synced, DateTimeOffset.UtcNow, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
 
 		PushYnabTransactionsResult result = await _handler.Handle(
 			new PushYnabTransactionsCommand(_receiptId), CancellationToken.None);
 
-		// A failed memo write still means memo sync matched TX1 to a transaction already in YNAB.
+		// The memo record is bound to the YNAB transaction memo sync matched; only the memo write
+		// failed, so TX1 is already in YNAB.
 		result.Success.Should().BeTrue();
 		result.OperationStatus.Should().Be(YnabSyncStatus.Synced);
 		result.PushedTransactions.Should().BeEmpty();
@@ -978,8 +979,8 @@ public class PushYnabTransactionsCommandHandlerTests
 	{
 		SetupHappyPath();
 		Guid transactionId2 = SetupSecondTransaction();
-		SetupMemoRecord(_transactionId, YnabSyncStatus.Synced);
-		SetupMemoRecord(transactionId2, YnabSyncStatus.Failed);
+		SetupMemoRecord(_transactionId, YnabSyncStatus.Synced, "ynab-matched-1");
+		SetupMemoRecord(transactionId2, YnabSyncStatus.Failed, "ynab-matched-2");
 
 		PushYnabTransactionsResult result = await _handler.Handle(
 			new PushYnabTransactionsCommand(_receiptId), CancellationToken.None);
@@ -1019,9 +1020,95 @@ public class PushYnabTransactionsCommandHandlerTests
 		return transactionId2;
 	}
 
-	private void SetupMemoRecord(Guid transactionId, YnabSyncStatus status) =>
-		_syncRecordServiceMock.Setup(s => s.GetByTransactionTypeAndBudgetAsync(transactionId, YnabSyncType.MemoUpdate, _budgetId, It.IsAny<CancellationToken>()))
-			.ReturnsAsync(new YnabSyncRecordDto(Guid.NewGuid(), transactionId, "ynab-matched", _budgetId, _ynabAccountId, YnabSyncType.MemoUpdate, status, null, status == YnabSyncStatus.Failed ? "memo write failed" : null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+	[Fact]
+	public async Task Handle_MemoRecordAndUnknownPushWithSavedRequest_RunsRepair()
+	{
+		SetupHappyPath();
+		SetupMemoRecord(_transactionId, YnabSyncStatus.Synced, "ynab-matched");
+		Guid operationId = Guid.NewGuid();
+		YnabCreateTransactionRequest savedRequest = new(
+			_ynabAccountId, DateOnly.FromDateTime(DateTime.Today.AddDays(-1)), -11000,
+			"Original memo", "Store", "ynab-cat-1", false, ImportId: YnabImportId.Generate(_transactionId));
+		YnabPushOperation saved = new(operationId, YnabSyncStatus.Unknown, savedRequest,
+			"original-source", "original-hash", 1, null, "ambiguous response");
+		_syncRecordServiceMock.Setup(s => s.GetByTransactionTypeAndBudgetAsync(
+				_transactionId, YnabSyncType.TransactionPush, _budgetId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabSyncRecordDto(operationId, _transactionId, null, _budgetId,
+				_ynabAccountId, YnabSyncType.TransactionPush, YnabSyncStatus.Unknown, null,
+				"ambiguous response", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+		_syncRecordServiceMock.Setup(s => s.GetCapturedPushOperationAsync(
+				_transactionId, _budgetId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync(saved);
+		_syncRecordServiceMock.Setup(s => s.PreparePushOperationAsync(
+				_transactionId, _budgetId, It.IsAny<YnabCreateTransactionRequest>(),
+				It.IsAny<string>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(saved);
+		_syncRecordServiceMock.Setup(s => s.TryClaimPushOperationAsync(operationId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabPushOperationClaim(saved with { AttemptCount = 2 }, Guid.NewGuid()));
+		_ynabApiClientMock.Setup(s => s.FindTransactionByImportIdAsync(
+				_budgetId, _ynabAccountId, savedRequest.ImportId!, It.IsAny<DateOnly>(),
+				It.IsAny<CancellationToken>()))
+			.ReturnsAsync("ynab-recovered");
+
+		PushYnabTransactionsResult result = await _handler.Handle(
+			new PushYnabTransactionsCommand(_receiptId), CancellationToken.None);
+
+		// A send YNAB may have accepted keeps its own repair path even when memo sync matched
+		// the transaction: the repair looks the send up by its import ID and never creates.
+		result.Success.Should().BeTrue();
+		_syncRecordServiceMock.Verify(s => s.TryClaimPushOperationAsync(operationId, It.IsAny<CancellationToken>()), Times.Once);
+		_ynabApiClientMock.Verify(s => s.FindTransactionByImportIdAsync(
+			_budgetId, _ynabAccountId, savedRequest.ImportId!, It.IsAny<DateOnly>(),
+			It.IsAny<CancellationToken>()), Times.Once);
+		_ynabApiClientMock.Verify(s => s.CreateTransactionAsync(
+			It.IsAny<string>(), It.IsAny<YnabCreateTransactionRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task Handle_MemoFailedTransactionNotFound_IsPushed()
+	{
+		SetupHappyPath();
+		SetupMemoRecord(_transactionId, YnabSyncStatus.Failed, null);
+
+		PushYnabTransactionsResult result = await _handler.Handle(
+			new PushYnabTransactionsCommand(_receiptId), CancellationToken.None);
+
+		// Memo sync's match was gone from YNAB, so its record proves nothing: the transaction is sent.
+		result.Success.Should().BeTrue();
+		result.PushedTransactions.Should().ContainSingle().Which.LocalTransactionId.Should().Be(_transactionId);
+		_ynabApiClientMock.Verify(s => s.CreateTransactionAsync(
+			_budgetId, It.Is<YnabCreateTransactionRequest>(r => r.ImportId == YnabImportId.Generate(_transactionId)),
+			It.IsAny<CancellationToken>()), Times.Once);
+	}
+
+	[Fact]
+	public async Task Handle_MemoRecordFromAnotherBudget_DoesNotBlockPush()
+	{
+		const string otherBudgetId = "other";
+		SetupHappyPath();
+		SetupMemoRecord(_transactionId, YnabSyncStatus.Synced, "ynab-other", otherBudgetId);
+		_syncRecordServiceMock.Setup(s => s.GetByTransactionTypeAndBudgetAsync(
+				_transactionId, YnabSyncType.MemoUpdate, _budgetId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync((YnabSyncRecordDto?)null);
+
+		PushYnabTransactionsResult result = await _handler.Handle(
+			new PushYnabTransactionsCommand(_receiptId), CancellationToken.None);
+
+		// A match in another budget says nothing about the selected budget.
+		result.Success.Should().BeTrue();
+		result.PushedTransactions.Should().ContainSingle().Which.LocalTransactionId.Should().Be(_transactionId);
+		_ynabApiClientMock.Verify(s => s.CreateTransactionAsync(
+			_budgetId, It.IsAny<YnabCreateTransactionRequest>(), It.IsAny<CancellationToken>()), Times.Once);
+		_syncRecordServiceMock.Verify(s => s.GetByTransactionTypeAndBudgetAsync(
+			It.IsAny<Guid>(), YnabSyncType.MemoUpdate, otherBudgetId, It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	private void SetupMemoRecord(Guid transactionId, YnabSyncStatus status, string? ynabTransactionId, string? budgetId = null)
+	{
+		string recordBudgetId = budgetId ?? _budgetId;
+		_syncRecordServiceMock.Setup(s => s.GetByTransactionTypeAndBudgetAsync(transactionId, YnabSyncType.MemoUpdate, recordBudgetId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabSyncRecordDto(Guid.NewGuid(), transactionId, ynabTransactionId, recordBudgetId, _ynabAccountId, YnabSyncType.MemoUpdate, status, null, status == YnabSyncStatus.Failed ? "memo write failed" : null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+	}
 
 	[Fact]
 	public async Task Handle_NoBudgetSelected_ReturnsError()

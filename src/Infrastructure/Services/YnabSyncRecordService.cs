@@ -301,16 +301,21 @@ public class YnabSyncRecordService(
 		YnabSyncRecordEntity? push = transaction.Records.FirstOrDefault(r => r.SyncType == YnabSyncType.TransactionPush);
 		YnabSyncRecordEntity? memo = transaction.Records.FirstOrDefault(r => r.SyncType == YnabSyncType.MemoUpdate);
 
-		// A transaction already in YNAB reads Synced, which keeps the push button disabled;
-		// a failed memo write is retried from memo sync, which stays available whatever this
-		// status says.
+		// For a transaction already in YNAB the push outcome is settled or moot, but a memo
+		// write that is still open or has failed stays visible. A push it invites is safe:
+		// the push never sends a transaction already in YNAB.
 		if (YnabTransactionPresence.IsAlreadyInYnab(
 			push?.SyncStatus, push?.AttemptCount ?? 0, memo?.SyncStatus, memo?.YnabTransactionId))
 		{
-			return ReceiptSyncStatusValue.Synced;
+			return memo is null ? ReceiptSyncStatusValue.Synced : ToReceiptStatus(memo.SyncStatus);
 		}
 
-		return push is null ? ReceiptSyncStatusValue.NotSynced : ToReceiptStatus(push.SyncStatus);
+		// Otherwise neither record may mask the other: the least-settled one wins.
+		return new[] { push, memo }
+			.OfType<YnabSyncRecordEntity>()
+			.Select(record => ToReceiptStatus(record.SyncStatus))
+			.DefaultIfEmpty(ReceiptSyncStatusValue.NotSynced)
+			.MaxBy(Severity);
 	}
 
 	private static ReceiptSyncStatusValue ToReceiptStatus(YnabSyncStatus status) => status switch

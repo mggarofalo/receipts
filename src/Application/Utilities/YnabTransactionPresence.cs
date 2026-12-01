@@ -18,5 +18,18 @@ public static class YnabTransactionPresence
 		int pushAttemptCount,
 		YnabSyncStatus? memoStatus,
 		string? memoYnabTransactionId) =>
-		pushStatus == YnabSyncStatus.Synced || memoStatus is not null;
+		pushStatus == YnabSyncStatus.Synced ||
+		MemoRecordsAMatch(memoStatus, memoYnabTransactionId) && !PushNeedsReconciliation(pushStatus, pushAttemptCount);
+
+	// Memo sync binds its record to the YNAB transaction it matched. A record with no binding
+	// proves nothing: it may have been created before its claim was won, or its match may
+	// have been deleted from YNAB before the memo was written.
+	private static bool MemoRecordsAMatch(YnabSyncStatus? memoStatus, string? memoYnabTransactionId) =>
+		memoStatus == YnabSyncStatus.Synced || !string.IsNullOrEmpty(memoYnabTransactionId);
+
+	// A send that YNAB may have accepted keeps its own repair path, which looks the send up
+	// by its import ID and never creates a second transaction. A memo match must not skip it.
+	private static bool PushNeedsReconciliation(YnabSyncStatus? pushStatus, int pushAttemptCount) =>
+		pushStatus == YnabSyncStatus.Unknown ||
+		pushStatus == YnabSyncStatus.Pending && pushAttemptCount > 0;
 }
