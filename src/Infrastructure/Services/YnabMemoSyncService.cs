@@ -167,12 +167,16 @@ public class YnabMemoSyncService(
 			return item;
 		}
 
+		// The repair is best effort: a failed lookup or local write keeps the binding and
+		// never stops the rest of the operation.
 		try
 		{
 			if (await ynabClient.GetTransactionAsync(budgetId, boundId, cancellationToken) is not null)
 			{
 				return item;
 			}
+
+			return item with { MemoRecord = await UnbindMissingAsync(item.Transaction.Id, budgetId, boundId, cancellationToken) };
 		}
 		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 		{
@@ -180,11 +184,9 @@ public class YnabMemoSyncService(
 		}
 		catch (Exception ex)
 		{
-			logger.LogWarning(ex, "Failed to look up bound YNAB transaction {YnabTransactionId}; keeping its binding", boundId);
+			logger.LogWarning(ex, "Failed to check or clear the binding to YNAB transaction {YnabTransactionId}; keeping it", boundId);
 			return item;
 		}
-
-		return item with { MemoRecord = await UnbindMissingAsync(item.Transaction.Id, budgetId, boundId, cancellationToken) };
 	}
 
 	/// <summary>

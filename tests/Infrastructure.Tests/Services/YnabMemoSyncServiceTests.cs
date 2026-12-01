@@ -1460,6 +1460,34 @@ public class YnabMemoSyncServiceTests
 		VerifyNoNotFoundCompletion();
 	}
 
+	[Fact]
+	public async Task SyncMemosByReceipt_UnbindingFailsLocally_KeepsBindingAndFinishesSync()
+	{
+		// Arrange: the bound transaction is gone from YNAB, but claiming the record fails.
+		SetupBudgetSelection(BudgetId);
+		ReceiptEntity receipt = CreateReceipt("Walmart");
+		TransactionEntity transaction = CreateTransaction(receipt.Id, 25.50m);
+		SetupReceiptRepo(receipt);
+		SetupTransactionRepo(receipt.Id, [transaction]);
+		SetupMemoRecord(transaction.Id, YnabSyncStatus.Synced, "yt-gone");
+		_ynabClientMock
+			.Setup(c => c.GetTransactionsByDateAsync(BudgetId, transaction.Date, It.IsAny<long?>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabTransactionsResult([], 42));
+		_ynabClientMock
+			.Setup(c => c.GetTransactionAsync(BudgetId, "yt-gone", It.IsAny<CancellationToken>()))
+			.ReturnsAsync((YnabTransaction?)null);
+		_syncRecordServiceMock
+			.Setup(s => s.TryClaimMemoUpdateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+			.ThrowsAsync(new InvalidOperationException("database unavailable"));
+
+		// Act
+		List<YnabMemoSyncResult> results = await _service.SyncMemosByReceiptAsync(receipt.Id, CancellationToken.None);
+
+		// Assert
+		results.Should().ContainSingle().Which.Outcome.Should().Be(YnabMemoSyncOutcome.AlreadySynced);
+		VerifyNoNotFoundCompletion();
+	}
+
 	private YnabMemoSyncService ServiceWithImmediateRetries() => new(
 		_ynabClientMock.Object,
 		_budgetSelectionMock.Object,
