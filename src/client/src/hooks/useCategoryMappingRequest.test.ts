@@ -220,6 +220,23 @@ describe("useCategoryMappingRequest", () => {
     );
   });
 
+  it("does not clear a request in flight through a clear captured before sending", async () => {
+    const pending = deferred<Outcome>();
+    routePost(() => pending.promise);
+    const { result, onSaved } = setup();
+    const staleClear = result.current.clear;
+
+    act(() => result.current.send(change));
+    act(() => staleClear());
+    expect(result.current.state).toEqual({ kind: "saving", request: change });
+
+    await act(async () => pending.resolve(ok(savedRevision)));
+    await waitFor(() =>
+      expect(result.current.state).toEqual({ kind: "saved" }),
+    );
+    expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ["failed", async () => problem(409)],
     ["saved", async () => ok(savedRevision)],

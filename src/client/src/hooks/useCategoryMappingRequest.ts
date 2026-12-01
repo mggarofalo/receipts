@@ -52,7 +52,7 @@ export function useCategoryMappingRequest(
           : current,
       ),
   });
-  const { mutate, reset } = change;
+  const { mutate } = change;
 
   /** Sends a new change, or resends a failed one unchanged. */
   const send = useCallback(
@@ -76,11 +76,13 @@ export function useCategoryMappingRequest(
    * The values on screen were reloaded, so a settled request no longer
    * applies. A request in flight is never abandoned.
    */
-  const clear = useCallback(() => {
-    if (state.kind === "saving") return;
-    reset();
-    setState({ kind: "idle" });
-  }, [state.kind, reset]);
+  const clear = useCallback(
+    () =>
+      setState((current) =>
+        current.kind === "saving" ? current : { kind: "idle" },
+      ),
+    [],
+  );
 
   return { inspection, approvedTaxonomy, state, send, acknowledgeSaved, clear };
 }
