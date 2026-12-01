@@ -276,50 +276,34 @@ public class YnabSyncRecordService(
 		string ynabBudgetId,
 		CancellationToken cancellationToken)
 	{
-		List<YnabSyncRecordEntity> syncRecords = await repository.GetByReceiptIdsAndBudgetAsync(
+		List<ReceiptTransactionSyncRecords> transactions = await repository.GetTransactionSyncRecordsByReceiptIdsAsync(
 			receiptIds,
 			ynabBudgetId,
 			cancellationToken);
+		ILookup<Guid, ReceiptTransactionSyncRecords> transactionsByReceipt = transactions.ToLookup(t => t.ReceiptId);
 
-		Dictionary<Guid, List<YnabSyncRecordEntity>> recordsByReceipt = [];
-		foreach (YnabSyncRecordEntity record in syncRecords)
-		{
-			Guid receiptId = record.Transaction?.ReceiptId ?? Guid.Empty;
-			if (receiptId == Guid.Empty)
-			{
-				continue;
-			}
-
-			if (!recordsByReceipt.TryGetValue(receiptId, out List<YnabSyncRecordEntity>? records))
-			{
-				records = [];
-				recordsByReceipt[receiptId] = records;
-			}
-			records.Add(record);
-		}
-
-		List<ReceiptYnabSyncStatusDto> result = [];
-		foreach (Guid receiptId in receiptIds)
-		{
-			if (!recordsByReceipt.TryGetValue(receiptId, out List<YnabSyncRecordEntity>? records) || records.Count == 0)
-			{
-				result.Add(new ReceiptYnabSyncStatusDto(receiptId, ReceiptSyncStatusValue.NotSynced));
-				continue;
-			}
-
-			ReceiptSyncStatusValue aggregateStatus = AggregateStatus(records);
-			result.Add(new ReceiptYnabSyncStatusDto(receiptId, aggregateStatus));
-		}
-
-		return result;
+		return receiptIds
+			.Select(receiptId => new ReceiptYnabSyncStatusDto(receiptId, AggregateStatus(transactionsByReceipt[receiptId])))
+			.ToList();
 	}
 
-	private static ReceiptSyncStatusValue AggregateStatus(List<YnabSyncRecordEntity> records)
+	// A receipt is synced only when every one of its transactions is. A transaction with
+	// no record yet (for example, one a partial push never reached) keeps it from reading synced.
+	private static ReceiptSyncStatusValue AggregateStatus(IEnumerable<ReceiptTransactionSyncRecords> transactions) =>
+		transactions
+			.Select(TransactionStatus)
+			.DefaultIfEmpty(ReceiptSyncStatusValue.NotSynced)
+			.MaxBy(Severity);
+
+	private static ReceiptSyncStatusValue TransactionStatus(ReceiptTransactionSyncRecords transaction)
 	{
-		// Prioritize TransactionPush records — they represent the primary sync operation.
-		// MemoUpdate is secondary; a failed memo update should not mask a successful push.
-		List<YnabSyncRecordEntity> pushRecords = records.Where(r => r.SyncType == Common.YnabSyncType.TransactionPush).ToList();
-		List<YnabSyncRecordEntity> primaryRecords = pushRecords.Count > 0 ? pushRecords : records;
+		// The push record is the primary operation; a failed memo update must not mask a
+		// successful push. A memo update speaks for a transaction only when it was never
+		// pushed, i.e. it was matched to a transaction already in YNAB.
+		List<YnabSyncRecordEntity> pushRecords = transaction.Records
+			.Where(r => r.SyncType == YnabSyncType.TransactionPush)
+			.ToList();
+		IEnumerable<YnabSyncRecordEntity> primaryRecords = pushRecords.Count > 0 ? pushRecords : transaction.Records;
 
 		return primaryRecords
 			.Select(record => ToReceiptStatus(record.SyncStatus))
@@ -337,14 +321,15 @@ public class YnabSyncRecordService(
 	};
 
 	// The receipt reads as its least-settled part: an unresolved outcome outranks a
-	// failure, which outranks in-flight work, which outranks a completed sync.
+	// failure, which outranks in-flight work, which outranks work not yet started,
+	// which outranks a completed sync.
 	private static int Severity(ReceiptSyncStatusValue status) => status switch
 	{
 		ReceiptSyncStatusValue.Unknown => 4,
 		ReceiptSyncStatusValue.Failed => 3,
 		ReceiptSyncStatusValue.Pending => 2,
-		ReceiptSyncStatusValue.Synced => 1,
-		ReceiptSyncStatusValue.NotSynced => 0,
+		ReceiptSyncStatusValue.NotSynced => 1,
+		ReceiptSyncStatusValue.Synced => 0,
 		_ => throw new ArgumentOutOfRangeException(nameof(status), status, "Unrecognized receipt sync status."),
 	};
 	public Task<DateTimeOffset?> GetLatestSuccessfulSyncTimestampAsync(string ynabBudgetId, CancellationToken cancellationToken)

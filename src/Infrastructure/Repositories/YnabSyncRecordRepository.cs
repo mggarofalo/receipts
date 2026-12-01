@@ -232,20 +232,26 @@ public class YnabSyncRecordRepository(IDbContextFactory<ApplicationDbContext> co
 		}
 	}
 
-	public async Task<List<YnabSyncRecordEntity>> GetByReceiptIdsAndBudgetAsync(
+	public async Task<List<ReceiptTransactionSyncRecords>> GetTransactionSyncRecordsByReceiptIdsAsync(
 		List<Guid> receiptIds,
 		string ynabBudgetId,
 		CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
-		return await context.YnabSyncRecords
-			.Where(sr => sr.YnabBudgetId == ynabBudgetId && context.Set<TransactionEntity>()
-				.Where(t => receiptIds.Contains(t.ReceiptId))
-				.Select(t => t.Id)
-				.Contains(sr.LocalTransactionId))
-			.Include(sr => sr.Transaction)
+		List<TransactionEntity> transactions = await context.Set<TransactionEntity>()
+			.Where(t => receiptIds.Contains(t.ReceiptId))
 			.AsNoTracking()
 			.ToListAsync(cancellationToken);
+		List<Guid> transactionIds = transactions.Select(t => t.Id).ToList();
+		ILookup<Guid, YnabSyncRecordEntity> recordsByTransaction = (await context.YnabSyncRecords
+			.Where(sr => sr.YnabBudgetId == ynabBudgetId && transactionIds.Contains(sr.LocalTransactionId))
+			.AsNoTracking()
+			.ToListAsync(cancellationToken))
+			.ToLookup(sr => sr.LocalTransactionId);
+
+		return transactions
+			.Select(t => new ReceiptTransactionSyncRecords(t.ReceiptId, t.Id, recordsByTransaction[t.Id].ToList()))
+			.ToList();
 	}
 
 	public async Task<List<YnabSyncRecordEntity>> GetPushOperationIdentitiesByReceiptAsync(
