@@ -321,52 +321,32 @@ public class YnabSyncRecordService(
 		List<YnabSyncRecordEntity> pushRecords = records.Where(r => r.SyncType == Common.YnabSyncType.TransactionPush).ToList();
 		List<YnabSyncRecordEntity> primaryRecords = pushRecords.Count > 0 ? pushRecords : records;
 
-		bool hasUnknown = false;
-		bool hasFailed = false;
-		bool hasPending = false;
-		bool hasSynced = false;
-
-		foreach (YnabSyncRecordEntity record in primaryRecords)
-		{
-			switch (record.SyncStatus)
-			{
-				case YnabSyncStatus.Unknown:
-					hasUnknown = true;
-					break;
-				case YnabSyncStatus.Failed:
-					hasFailed = true;
-					break;
-				case YnabSyncStatus.Pending:
-					hasPending = true;
-					break;
-				case YnabSyncStatus.Synced:
-					hasSynced = true;
-					break;
-			}
-		}
-
-		if (hasUnknown)
-		{
-			return ReceiptSyncStatusValue.Unknown;
-		}
-
-		if (hasFailed)
-		{
-			return ReceiptSyncStatusValue.Failed;
-		}
-
-		if (hasPending)
-		{
-			return ReceiptSyncStatusValue.Pending;
-		}
-
-		if (hasSynced)
-		{
-			return ReceiptSyncStatusValue.Synced;
-		}
-
-		return ReceiptSyncStatusValue.NotSynced;
+		return primaryRecords
+			.Select(record => ToReceiptStatus(record.SyncStatus))
+			.DefaultIfEmpty(ReceiptSyncStatusValue.NotSynced)
+			.MaxBy(Severity);
 	}
+
+	private static ReceiptSyncStatusValue ToReceiptStatus(YnabSyncStatus status) => status switch
+	{
+		YnabSyncStatus.Unknown => ReceiptSyncStatusValue.Unknown,
+		YnabSyncStatus.Failed => ReceiptSyncStatusValue.Failed,
+		YnabSyncStatus.Pending => ReceiptSyncStatusValue.Pending,
+		YnabSyncStatus.Synced => ReceiptSyncStatusValue.Synced,
+		_ => throw new ArgumentOutOfRangeException(nameof(status), status, "Unrecognized YNAB sync status."),
+	};
+
+	// The receipt reads as its least-settled part: an unresolved outcome outranks a
+	// failure, which outranks in-flight work, which outranks a completed sync.
+	private static int Severity(ReceiptSyncStatusValue status) => status switch
+	{
+		ReceiptSyncStatusValue.Unknown => 4,
+		ReceiptSyncStatusValue.Failed => 3,
+		ReceiptSyncStatusValue.Pending => 2,
+		ReceiptSyncStatusValue.Synced => 1,
+		ReceiptSyncStatusValue.NotSynced => 0,
+		_ => throw new ArgumentOutOfRangeException(nameof(status), status, "Unrecognized receipt sync status."),
+	};
 	public Task<DateTimeOffset?> GetLatestSuccessfulSyncTimestampAsync(string ynabBudgetId, CancellationToken cancellationToken)
 		=> repository.GetLatestSuccessfulSyncTimestampAsync(ynabBudgetId, cancellationToken);
 
