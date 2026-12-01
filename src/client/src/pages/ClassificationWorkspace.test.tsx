@@ -1,4 +1,4 @@
-import { screen, within, waitFor } from "@testing-library/react";
+import { act, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { onTestFinished } from "vitest";
@@ -1244,4 +1244,73 @@ it("blocks further decisions after a successful dismissal", async () => {
     screen.getByRole("checkbox", { name: /Select Low Fat Milk/i }),
   ).toBeDisabled();
   expect(mockClient.POST).toHaveBeenCalledTimes(1);
+});
+
+/** Clicks twice in one batch, so the card does not re-render in between. */
+function clickTwiceBeforeRender(button: HTMLElement) {
+  act(() => {
+    button.click();
+    button.click();
+  });
+}
+
+describe("one network call per accepted transition", () => {
+  it("dismisses once when two clicks land before a re-render", async () => {
+    await openCard();
+    const post = deferred<ReturnType<typeof ok>>();
+    mockClient.POST.mockReturnValueOnce(post.promise);
+
+    clickTwiceBeforeRender(
+      screen.getByRole("button", { name: "Dismiss suggestion" }),
+    );
+
+    await waitFor(() => expect(mockClient.POST).toHaveBeenCalledTimes(1));
+    post.resolve(ok({ attemptId, decision: "dismissed", affectedItemIds: [] }));
+    await screen.findByText("Suggestion dismissed.");
+    expect(mockClient.POST).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves a review choice once when two clicks land before a re-render", async () => {
+    await openCard();
+    const put = deferred<ReturnType<typeof ok>>();
+    mockClient.PUT.mockReturnValueOnce(put.promise);
+
+    clickTwiceBeforeRender(screen.getByRole("button", { name: "Leave as is" }));
+
+    await waitFor(() => expect(mockClient.PUT).toHaveBeenCalledTimes(1));
+    put.resolve(
+      ok({
+        attemptId,
+        state: "left_as_is",
+        revision: revision.id,
+        excludedItemIds: [],
+      }),
+    );
+    await screen.findByText("Review preference saved.");
+    expect(mockClient.PUT).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes once when two clicks land before a re-render", async () => {
+    await openCard();
+    await makeReviewStale();
+    const suggestionReads = () =>
+      mockClient.GET.mock.calls.filter(([path]) =>
+        String(path).endsWith("/suggestions"),
+      ).length;
+    const before = suggestionReads();
+    const release = holdNextSuggestionsRead();
+
+    clickTwiceBeforeRender(
+      screen.getByRole("button", { name: "Refresh suggestions" }),
+    );
+
+    await waitFor(() => expect(suggestionReads()).toBe(before + 1));
+    release();
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/Review preference changed/),
+      ).not.toBeInTheDocument(),
+    );
+    expect(suggestionReads()).toBe(before + 1);
+  });
 });

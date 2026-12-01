@@ -419,8 +419,9 @@ function SuggestionCard({
   const canDismiss = canStartDecision(state, "dismiss");
 
   async function refreshReview() {
-    if (!canRefresh(state)) return;
-    send({ type: "refreshStarted" });
+    // The reducer, not the rendered state, decides: two clicks can land
+    // before a re-render, and only the accepted one may touch the network.
+    if (!send({ type: "refreshStarted" })) return;
     try {
       await cache.refetchQueries(
         {
@@ -463,7 +464,7 @@ function SuggestionCard({
         ? retry
         : undefined;
     if (!request) return;
-    send({ type: "reviewStarted", request });
+    if (!send({ type: "reviewStarted", request })) return;
     try {
       const result = await saveReviewPreference.mutateAsync(request);
       if (result.error || !result.data) {
@@ -514,7 +515,7 @@ function SuggestionCard({
               categoryId: selectedChoice!.categoryId,
             },
           });
-    send({ type: "decisionStarted", request });
+    if (!send({ type: "decisionStarted", request })) return;
     let saved: { affectedItemIds: string[]; categoryId?: string | null };
     try {
       const result = await decideSuggestion.mutateAsync(request);
