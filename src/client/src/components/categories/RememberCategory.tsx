@@ -1,9 +1,6 @@
 import { useState } from "react";
-import {
-  useCategoryMapping,
-  type MappingSource,
-  type MappingChange,
-} from "@/hooks/useCategoryMapping";
+import { type MappingSource } from "@/hooks/useCategoryMapping";
+import { useCategoryMappingRequest } from "@/hooks/useCategoryMappingRequest";
 import { useCategoryTaxonomy } from "@/hooks/useCategoryTaxonomy";
 import { usePermission } from "@/hooks/usePermission";
 import {
@@ -12,10 +9,6 @@ import {
   type CurrentClassification,
 } from "@/lib/category-paths";
 import { extractErrorMessage } from "@/lib/problem-details";
-import {
-  classifyRequestFailure,
-  type RequestFailure,
-} from "@/lib/request-failure";
 import { generateId } from "@/lib/id";
 import { CategoryPathPicker } from "./CategoryPathPicker";
 import { Button } from "@/components/ui/button";
@@ -26,22 +19,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-
-/**
- * The one mapping change this form has in flight or awaiting a decision. A
- * failed request stays locked: an uncertain failure is resent unchanged, and a
- * rejection or conflict needs a refresh before a new change is built.
- */
-type MappingRequestState =
-  | { kind: "idle" }
-  | { kind: "saving"; request: MappingChange }
-  | { kind: "saved" }
-  | {
-      kind: "failed";
-      request: MappingChange;
-      failure: RequestFailure;
-      error: Error;
-    };
 
 /** Approval is an independent operation; it never saves or reclassifies a receipt. */
 export function RememberCategory({
@@ -60,11 +37,16 @@ export function RememberCategory({
   dialog?: boolean;
 }) {
   const { isAdmin } = usePermission();
-  const { inspection, approvedTaxonomy, change } = useCategoryMapping(source);
+  const [reason, setReason] = useState("");
+  const { inspection, approvedTaxonomy, state, send, acknowledgeSaved, clear } =
+    useCategoryMappingRequest(source, {
+      onSaved: () => {
+        setReason("");
+        onSaved?.();
+      },
+    });
   const taxonomy = useCategoryTaxonomy();
   const [choice, setChoice] = useState<CategoryChoice>();
-  const [reason, setReason] = useState("");
-  const [state, setState] = useState<MappingRequestState>({ kind: "idle" });
   const [confirmedHeadId, setConfirmedHeadId] = useState<string>();
   const saving = state.kind === "saving";
   const failed = state.kind === "failed" ? state : undefined;
@@ -106,24 +88,6 @@ export function RememberCategory({
   const approvedPath = categoryPaths(approvedTaxonomy.data?.nodes ?? []).find(
     (row) => row.node.id === head?.category?.id,
   )?.label;
-
-  function send(request: MappingChange) {
-    setState({ kind: "saving", request });
-    change.mutate(request, {
-      onSuccess: () => {
-        setState({ kind: "saved" });
-        setReason("");
-        onSaved?.();
-      },
-      onError: (error) =>
-        setState({
-          kind: "failed",
-          request,
-          failure: classifyRequestFailure(error),
-          error,
-        }),
-    });
-  }
 
   function submit(revoke: boolean) {
     if (
@@ -170,8 +134,7 @@ export function RememberCategory({
     // A failed refetch resolves with the stale cached data; it is not a
     // refresh. Keep any failed request locked; the query alerts say why.
     if (inspectionResult.isError || taxonomyResult.isError) return;
-    setState({ kind: "idle" });
-    change.reset();
+    clear();
     setConfirmedHeadId(undefined);
   }
 
@@ -258,7 +221,7 @@ export function RememberCategory({
             disabled={locked}
             onValueChange={(value) => {
               setChoice(value);
-              if (state.kind === "saved") setState({ kind: "idle" });
+              acknowledgeSaved();
             }}
           />
           <Input
