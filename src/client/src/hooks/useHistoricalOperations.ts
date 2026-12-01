@@ -8,6 +8,7 @@ import {
   ACTIVE_OPERATION_POLL_MS,
   historicalOperationPhase,
 } from "@/lib/historical-operation-state";
+import { firstLoadRecoveryInterval } from "@/lib/first-load-recovery";
 
 type S = components["schemas"];
 
@@ -95,10 +96,12 @@ export function useHistoricalOperation(operationId: string | null) {
     queryKey: queryKeys.historicalOperation(operationId),
     enabled: !!operationId,
     // Background workers and other tabs advance an active operation; a settled one waits for a decision here.
-    refetchInterval: (query) =>
-      query.state.data && historicalOperationPhase(query.state.data.state).active
+    refetchInterval: (query) => {
+      if (!query.state.data) return firstLoadRecoveryInterval(query.state);
+      return historicalOperationPhase(query.state.data.state).active
         ? ACTIVE_OPERATION_POLL_MS
-        : false,
+        : false;
+    },
     queryFn: async ({ signal }) => {
       const { data, error: requestError } = await client.GET(
         "/api/historical-reclassifications/{id}",

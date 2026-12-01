@@ -5,6 +5,7 @@ import type { components } from "@/generated/api";
 import { createQueryClient } from "@/test/test-utils";
 import { mockClient, resetMockClient } from "@/test/mock-api-client";
 import { queryKeys } from "@/lib/query-invalidation";
+import { FIRST_LOAD_RECOVERY_POLL_MS } from "@/lib/first-load-recovery";
 import {
   useCategoryAssistanceStatus,
   useCategoryAssistanceSuggestions,
@@ -236,6 +237,56 @@ describe("useHistoricalAssistanceRequest", () => {
       wrapper,
     });
     expect(pollInterval()).toBe(false);
+  });
+
+  describe("first-load recovery over time", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    function renderRequest() {
+      return renderHook(
+        () => useHistoricalAssistanceRequest("actor", "op", true),
+        { wrapper },
+      );
+    }
+
+    it("rereads after a temporary failure of the first read", async () => {
+      const loaded = progressOf("pending", [["suggested"]]);
+      mockClient.GET.mockResolvedValueOnce({
+        data: undefined,
+        error: { status: 503, detail: "Service unavailable" },
+      }).mockResolvedValue({ data: loaded, error: undefined });
+      const { result } = renderRequest();
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      expect(result.current.isError).toBe(true);
+      expect(mockClient.GET).toHaveBeenCalledTimes(1);
+
+      await act(async () =>
+        vi.advanceTimersByTimeAsync(FIRST_LOAD_RECOVERY_POLL_MS),
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+
+      expect(mockClient.GET).toHaveBeenCalledTimes(2);
+      expect(result.current.isSuccess).toBe(true);
+      expect(result.current.data).toEqual(loaded);
+    });
+
+    it("does not reread a request that is not found", async () => {
+      mockClient.GET.mockResolvedValue({
+        data: undefined,
+        error: { status: 404, detail: "Request op not found" },
+      });
+      const { result } = renderRequest();
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      expect(result.current.isError).toBe(true);
+
+      await act(async () =>
+        vi.advanceTimersByTimeAsync(FIRST_LOAD_RECOVERY_POLL_MS * 3),
+      );
+
+      expect(mockClient.GET).toHaveBeenCalledTimes(1);
+      expect(result.current.isError).toBe(true);
+    });
   });
 
   function progressOf(state: RequestState, groupStates: string[][]) {
