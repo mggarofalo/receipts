@@ -26,7 +26,6 @@ describe("firstLoadRecoveryInterval", () => {
     ["a 503 problem", { status: 503, detail: "Unavailable" }],
     ["a 500 problem", { status: 500, detail: "Server error" }],
     ["a 408 problem", { status: 408, detail: "Timeout" }],
-    ["a 429 problem", { status: 429, detail: "Too many requests" }],
     ["a problem with no status", { title: "Something went wrong" }],
     ["a thrown network error", new TypeError("Failed to fetch")],
     ["a plain Error", new Error("Operation unavailable")],
@@ -36,7 +35,7 @@ describe("firstLoadRecoveryInterval", () => {
     );
   });
 
-  it.each([404, 403, 400])("settles on a permanent %i", (status) => {
+  it.each([404, 403, 400, 409, 429])("settles on a permanent %i", (status) => {
     expect(
       firstLoadRecoveryInterval(failed({ status, detail: "No" })),
     ).toBe(false);
