@@ -40,6 +40,38 @@ memo and uses the receipt-link check to reconcile local state. This is separate
 from the durable claim and immutable payload protocol for transaction creation;
 memo synchronization does not acquire that protocol's guarantees.
 
+## Recorded outcomes and stale bindings
+
+Each memo attempt holds a claim on the payment's memo record and reads the remote
+transaction while holding it, so the outcome it records is what YNAB holds now:
+
+- `Synced` when YNAB holds the receipt link, after a PATCH or because it was already there.
+- `Failed` when the read fails, or when YNAB definitely rejects the PATCH (a 4xx other
+  than 408, or a request that was never sent). The record keeps its binding: the
+  transaction is still in YNAB.
+- `Unknown` when the PATCH fails in a way YNAB may have applied: a timeout, a server
+  error or a dropped connection. The binding stays, and the next attempt reads the
+  remote memo and settles it.
+- Not found when YNAB no longer holds the transaction. YNAB keeps serving a deleted
+  transaction by ID with `deleted: true`; the client treats that as not found. The
+  record becomes `Failed` and drops its binding to that transaction, so a push may send
+  the payment again. A binding to some other transaction is left alone.
+
+A recorded outcome replaces any earlier one, `Synced` included. An attempt whose claim
+lapsed and was taken over no longer matches the claim token and records nothing.
+
+A memo record's binding keeps the payment out of every push. A bulk or per-receipt
+sync looks up, by ID, any bound transaction missing from that date's fetch. If YNAB no
+longer holds it, the binding is dropped before matching, so the payment can be matched
+to a new YNAB transaction or pushed again. A transaction that moved to another date is
+still found by ID and keeps its binding. Resolving a payment against a transaction YNAB
+reports missing drops the binding only if the record was bound to that transaction.
+
+Recording an outcome is retried briefly. A PATCH that YNAB accepted is therefore
+recorded through a short database outage without anyone syncing again. If recording
+still fails, the claim is released, and the next attempt finds the link and repairs the
+record.
+
 Bulk transaction push stops dispatching further receipts when cancellation is
 requested, including when an individual push first records an uncertain outcome
 and returns it. Completed remote writes and their durable state remain intact.

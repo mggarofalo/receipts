@@ -333,7 +333,7 @@ public class YnabPushOperationConcurrencyTests(PostgresFixture fixture) : IClass
 	}
 
 	[Fact]
-	public async Task CompleteMemoUpdate_FailedAfterSynced_ReleasesClaimWithoutDemotingConfirmedLink()
+	public async Task CompleteMemoUpdate_FailedAfterSynced_RecordsTheFailureAndKeepsTheBinding()
 	{
 		Guid transactionId = await SeedTransactionAsync();
 		YnabSyncRecordEntity memo = await InsertAsync(Memo(transactionId));
@@ -349,13 +349,14 @@ public class YnabPushOperationConcurrencyTests(PostgresFixture fixture) : IClass
 		(await Repository().TryClaimMemoUpdateAsync(memo.Id, secondToken, now.AddSeconds(2), now.AddMinutes(-2), CancellationToken.None))
 			.Should().BeTrue();
 
+		// The second claim holder read YNAB under its claim, so its failure is the true outcome.
 		bool completed = await Repository().CompleteMemoUpdateAsync(
 			memo.Id, secondToken, YnabSyncStatus.Failed, null, "late failure", now.AddSeconds(3), CancellationToken.None);
 
 		completed.Should().BeTrue("a matching token always releases its claim");
 		YnabSyncRecordEntity stored = await ReadAsync(memo.Id);
-		stored.SyncStatus.Should().Be(YnabSyncStatus.Synced);
-		stored.LastError.Should().BeNull();
+		stored.SyncStatus.Should().Be(YnabSyncStatus.Failed);
+		stored.LastError.Should().Be("late failure");
 		stored.YnabTransactionId.Should().Be("remote-1");
 		stored.SyncedAtUtc.Should().Be(syncedAt);
 		stored.ClaimToken.Should().BeNull();
@@ -363,6 +364,58 @@ public class YnabPushOperationConcurrencyTests(PostgresFixture fixture) : IClass
 		(await Repository().TryClaimMemoUpdateAsync(
 			memo.Id, Guid.NewGuid(), now.AddSeconds(4), now.AddMinutes(-2), CancellationToken.None))
 			.Should().BeTrue("the released claim must not leave a stuck lease");
+	}
+
+	[Theory]
+	[InlineData("remote-1", null)]
+	[InlineData("remote-other", "remote-other")]
+	public async Task CompleteMemoUpdateNotFound_ClearsOnlyABindingToTheMissingTransaction(string boundId, string? expectedBinding)
+	{
+		Guid transactionId = await SeedTransactionAsync();
+		YnabSyncRecordEntity memo = await InsertAsync(Memo(transactionId));
+		DateTimeOffset now = DateTimeOffset.UtcNow;
+		Guid firstToken = Guid.NewGuid();
+		Guid secondToken = Guid.NewGuid();
+		(await Repository().TryClaimMemoUpdateAsync(memo.Id, firstToken, now, now.AddMinutes(-2), CancellationToken.None))
+			.Should().BeTrue();
+		(await Repository().CompleteMemoUpdateAsync(
+			memo.Id, firstToken, YnabSyncStatus.Synced, boundId, null, now.AddSeconds(1), CancellationToken.None))
+			.Should().BeTrue();
+		(await Repository().TryClaimMemoUpdateAsync(memo.Id, secondToken, now.AddSeconds(2), now.AddMinutes(-2), CancellationToken.None))
+			.Should().BeTrue();
+
+		bool completed = await Repository().CompleteMemoUpdateNotFoundAsync(
+			memo.Id, secondToken, "remote-1", "YNAB transaction not found.", now.AddSeconds(3), CancellationToken.None);
+
+		completed.Should().BeTrue();
+		YnabSyncRecordEntity stored = await ReadAsync(memo.Id);
+		stored.SyncStatus.Should().Be(YnabSyncStatus.Failed);
+		stored.LastError.Should().Be("YNAB transaction not found.");
+		stored.YnabTransactionId.Should().Be(expectedBinding);
+		stored.ClaimToken.Should().BeNull();
+		stored.ClaimedAtUtc.Should().BeNull();
+	}
+
+	[Fact]
+	public async Task CompleteMemoUpdateNotFound_StaleToken_ChangesNothing()
+	{
+		Guid transactionId = await SeedTransactionAsync();
+		YnabSyncRecordEntity memo = await InsertAsync(Memo(transactionId));
+		DateTimeOffset now = DateTimeOffset.UtcNow;
+		Guid token = Guid.NewGuid();
+		(await Repository().TryClaimMemoUpdateAsync(memo.Id, token, now, now.AddMinutes(-2), CancellationToken.None))
+			.Should().BeTrue();
+		(await Repository().CompleteMemoUpdateAsync(
+			memo.Id, token, YnabSyncStatus.Synced, "remote-1", null, now.AddSeconds(1), CancellationToken.None))
+			.Should().BeTrue();
+
+		bool completed = await Repository().CompleteMemoUpdateNotFoundAsync(
+			memo.Id, Guid.NewGuid(), "remote-1", "YNAB transaction not found.", now.AddSeconds(2), CancellationToken.None);
+
+		completed.Should().BeFalse();
+		YnabSyncRecordEntity stored = await ReadAsync(memo.Id);
+		stored.SyncStatus.Should().Be(YnabSyncStatus.Synced);
+		stored.YnabTransactionId.Should().Be("remote-1");
 	}
 
 	[Fact]

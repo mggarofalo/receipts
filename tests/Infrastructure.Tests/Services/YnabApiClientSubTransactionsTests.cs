@@ -146,6 +146,38 @@ public class YnabApiClientSubTransactionsTests
 	}
 
 	[Fact]
+	public async Task GetTransactionAsync_DeletedTransaction_ReturnsNull()
+	{
+		// YNAB still serves a deleted transaction by id, flagged deleted.
+		string json = JsonSerializer.Serialize(new
+		{
+			data = new
+			{
+				transaction = new
+				{
+					id = "tx-1",
+					date = "2026-04-01",
+					amount = -5000,
+					memo = "Receipt: /receipts/abc",
+					cleared = "cleared",
+					approved = true,
+					account_id = "acc-1",
+					category_id = (string?)null,
+					category_name = (string?)null,
+					payee_name = (string?)null,
+					deleted = true,
+				}
+			}
+		});
+
+		YnabApiClient client = CreateClient(CreateHandler(json));
+
+		YnabTransaction? result = await client.GetTransactionAsync("budget-1", "tx-1", CancellationToken.None);
+
+		result.Should().BeNull();
+	}
+
+	[Fact]
 	public async Task GetTransactionAsync_WithNoSubTransactions_ReturnsNullSubTransactions()
 	{
 		string json = JsonSerializer.Serialize(new

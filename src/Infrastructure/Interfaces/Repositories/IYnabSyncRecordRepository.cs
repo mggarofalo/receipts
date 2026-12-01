@@ -13,6 +13,7 @@ public interface IYnabSyncRecordRepository
 	Task<bool> MarkLegacyPushOperationUnknownAsync(Guid id, string lastError, DateTimeOffset now, CancellationToken cancellationToken);
 	Task<bool> TryClaimMemoUpdateAsync(Guid id, Guid claimToken, DateTimeOffset now, DateTimeOffset staleBefore, CancellationToken cancellationToken);
 	Task<bool> CompleteMemoUpdateAsync(Guid id, Guid claimToken, YnabSyncStatus status, string? ynabTransactionId, string? lastError, DateTimeOffset now, CancellationToken cancellationToken);
+	Task<bool> CompleteMemoUpdateNotFoundAsync(Guid id, Guid claimToken, string missingYnabTransactionId, string lastError, DateTimeOffset now, CancellationToken cancellationToken);
 	Task<bool> ReleaseMemoUpdateClaimAsync(Guid id, Guid claimToken, DateTimeOffset now, CancellationToken cancellationToken);
 	Task DeleteAsync(Guid id, CancellationToken cancellationToken);
 	Task<List<ReceiptTransactionSyncRecords>> GetTransactionSyncRecordsByReceiptIdsAsync(List<Guid> receiptIds, string ynabBudgetId, CancellationToken cancellationToken);

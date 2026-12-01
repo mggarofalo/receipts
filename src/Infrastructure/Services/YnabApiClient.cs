@@ -137,6 +137,13 @@ public class YnabApiClient(
 		}
 
 		YnabTransactionDto t = envelope.Data.Transaction;
+		// YNAB keeps serving a deleted transaction by id, flagged deleted. It no longer
+		// exists in the budget, so callers see it as not found.
+		if (t.Deleted)
+		{
+			return null;
+		}
+
 		List<YnabSubTransactionRead>? subTransactions = null;
 		if (t.SubTransactions is { Count: > 0 })
 		{

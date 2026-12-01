@@ -95,17 +95,15 @@ public class YnabSyncRecordServiceTests
 		VerifyPublished(CommittedChangeType.Updated, id, updated ? Times.Once() : Times.Never());
 	}
 
-	[Theory]
-	[InlineData(YnabSyncStatus.Pending)]
-	[InlineData(YnabSyncStatus.Unknown)]
-	public async Task CompleteMemoUpdateAsync_NonTerminalStatus_ThrowsWithoutWriting(YnabSyncStatus status)
+	[Fact]
+	public async Task CompleteMemoUpdateAsync_Pending_ThrowsWithoutWriting()
 	{
 		// Arrange
 		Guid id = Guid.NewGuid();
 
 		// Act
 		Func<Task> act = () => _service.CompleteMemoUpdateAsync(
-			id, Guid.NewGuid(), status, null, null, CancellationToken.None);
+			id, Guid.NewGuid(), YnabSyncStatus.Pending, null, null, CancellationToken.None);
 
 		// Assert
 		await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
@@ -113,6 +111,48 @@ public class YnabSyncRecordServiceTests
 			It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<YnabSyncStatus>(), It.IsAny<string?>(),
 			It.IsAny<string?>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Never);
 		VerifyPublished(CommittedChangeType.Updated, id, Times.Never());
+	}
+
+	[Fact]
+	public async Task CompleteMemoUpdateAsync_Unknown_PassesOutcomeToRepositoryAndPublishes()
+	{
+		// Arrange: a memo PATCH YNAB may have applied is recorded as Unknown.
+		Guid id = Guid.NewGuid();
+		Guid claimToken = Guid.NewGuid();
+		_repositoryMock.Setup(r => r.CompleteMemoUpdateAsync(
+				id, claimToken, YnabSyncStatus.Unknown, "remote", "timed out",
+				It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(true);
+
+		// Act
+		bool completed = await _service.CompleteMemoUpdateAsync(
+			id, claimToken, YnabSyncStatus.Unknown, "remote", "timed out", CancellationToken.None);
+
+		// Assert
+		completed.Should().BeTrue();
+		VerifyPublished(CommittedChangeType.Updated, id, Times.Once());
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task CompleteMemoUpdateNotFoundAsync_PassesMissingIdAndPublishesOnlyWhenUpdated(bool updated)
+	{
+		// Arrange
+		Guid id = Guid.NewGuid();
+		Guid claimToken = Guid.NewGuid();
+		_repositoryMock.Setup(r => r.CompleteMemoUpdateNotFoundAsync(
+				id, claimToken, "remote-gone", "not found",
+				It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(updated);
+
+		// Act
+		bool completed = await _service.CompleteMemoUpdateNotFoundAsync(
+			id, claimToken, "remote-gone", "not found", CancellationToken.None);
+
+		// Assert
+		completed.Should().Be(updated);
+		VerifyPublished(CommittedChangeType.Updated, id, updated ? Times.Once() : Times.Never());
 	}
 
 	[Fact]
