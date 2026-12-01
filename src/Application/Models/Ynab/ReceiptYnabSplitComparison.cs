@@ -13,6 +13,9 @@ public record ReceiptYnabSplitComparisonResult(
 {
 	public string CategoryView { get; init; } = "asClassified";
 	public Guid? CapturedCurrentRevisionId { get; init; }
+
+	/// <summary>Descriptions of items that have no envelope, so no YNAB category can be derived.</summary>
+	public List<string> ItemsWithoutEnvelope { get; init; } = [];
 }
 
 public record TransactionSplitComparison(

@@ -6,10 +6,9 @@ import {
   useItemTypeEnvelopeDefaults,
 } from "@/hooks/useEnvelopes";
 import {
-  EnvelopeBadge,
-  EnvelopeOverrideMenu,
+  ItemEnvelopeChip,
 } from "@/components/envelopes/BudgetChoices";
-import { previewItemEnvelope, receiptEnvelope } from "@/lib/envelope-display";
+import { previewItemEnvelope } from "@/lib/envelope-display";
 import {
   type CategoryChoice,
   currentCategoryChoice,
@@ -97,14 +96,12 @@ interface LineItemsSectionProps {
   items: ReceiptLineItem[];
   onChange: Dispatch<SetStateAction<ReceiptLineItem[]>>;
   location?: string | null;
-  paidFromEnvelopeId?: string | null;
 }
 
 export function LineItemsSection({
   items,
   onChange,
   location,
-  paidFromEnvelopeId = null,
 }: LineItemsSectionProps) {
   const [draftRowId, setDraftRowId] = useState(generateId);
   const [normalizationChoice, setNormalizationChoice] =
@@ -327,29 +324,12 @@ export function LineItemsSection({
           item.id,
           previewItemEnvelope(
             { envelopeId: item.envelopeId, typePath: item.categoryChoice?.path },
-            paidFromEnvelopeId,
             defaults,
             envelopes,
           ),
         ]),
       ),
-    [items, paidFromEnvelopeId, defaults, envelopes],
-  );
-  const paidFrom = useMemo(
-    () =>
-      receiptEnvelope(
-        paidFromEnvelopeId,
-        // An override counts as the envelope the item would get automatically.
-        items.map((item) =>
-          previewItemEnvelope(
-            { typePath: item.categoryChoice?.path },
-            null,
-            defaults,
-            envelopes,
-          ),
-        ),
-      ),
-    [items, paidFromEnvelopeId, defaults, envelopes],
+    [items, defaults, envelopes],
   );
 
   const applySuggestion = useCallback(
@@ -1038,10 +1018,18 @@ export function LineItemsSection({
                         (item.categoryChoice.path
                           .map((node) => node.name)
                           .join(" / ") || "Unclassified")}
-                      <EnvelopeBadge
+                      <ItemEnvelopeChip
                         envelopes={envelopes}
                         envelopeId={itemEnvelopes.get(item.id)}
-                        receiptEnvelopeId={paidFrom}
+                        override={item.envelopeId ?? null}
+                        itemLabel={item.description}
+                        onChange={(envelopeId) =>
+                          onChange((current) =>
+                            current.map((row) =>
+                              row.id === item.id ? { ...row, envelopeId } : row,
+                            ),
+                          )
+                        }
                       />
                     </TableCell>
                     <TableCell>
@@ -1062,18 +1050,6 @@ export function LineItemsSection({
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>
-                        <EnvelopeOverrideMenu
-                          envelopes={envelopes}
-                          value={item.envelopeId ?? null}
-                          itemLabel={item.description}
-                          onChange={(envelopeId) =>
-                            onChange((current) =>
-                              current.map((row) =>
-                                row.id === item.id ? { ...row, envelopeId } : row,
-                              ),
-                            )
-                          }
-                        />
                       </div>
                     </TableCell>
                   </TableRow>

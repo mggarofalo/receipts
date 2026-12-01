@@ -1,6 +1,5 @@
 import { useRef } from "react";
-import { MoreHorizontal, Tag, Wallet, X } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Tag, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -11,13 +10,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
 interface Choice {
@@ -26,7 +18,7 @@ interface Choice {
   isActive: boolean;
 }
 
-// Radix Select and radio groups reserve the empty string, so "none" needs a token.
+// Radix radio groups reserve the empty string, so "none" needs a token.
 const AUTO = "auto";
 
 /**
@@ -39,51 +31,6 @@ function selectable(choices: Choice[], current: string | null) {
 
 function nameOf(choices: Choice[], id: string | null) {
   return choices.find((choice) => choice.id === id)?.name;
-}
-
-/** The receipt's quiet "Paid from" selector. Auto lets each item type decide. */
-export function PaidFromSelect({
-  envelopes,
-  value,
-  onChange,
-  disabled,
-}: {
-  envelopes: Choice[];
-  value: string | null;
-  onChange: (envelopeId: string | null) => void;
-  disabled?: boolean;
-}) {
-  const options = selectable(envelopes, value);
-  if (options.length === 0) return null;
-  return (
-    <Select
-      value={value ?? AUTO}
-      onValueChange={(next) => onChange(next === AUTO ? null : next)}
-      disabled={disabled}
-    >
-      <SelectTrigger
-        size="sm"
-        aria-label="Paid from"
-        className="gap-1 border-dashed text-xs"
-      >
-        <Wallet className="h-3.5 w-3.5 text-muted-foreground" />
-        <span className="text-muted-foreground">Paid from:</span>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={AUTO}>Auto</SelectItem>
-        {options.map((envelope) => (
-          <SelectItem
-            key={envelope.id}
-            value={envelope.id}
-            disabled={!envelope.isActive}
-          >
-            {envelope.isActive ? envelope.name : `${envelope.name} (archived)`}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
 }
 
 /** An optional occasion tag: a chip that reads "+ Occasion" until one is chosen. */
@@ -161,87 +108,76 @@ export function OccasionChip({
 }
 
 /**
- * Marks an item paid from a different envelope than its receipt, or with none
- * at all. Undefined means not known yet (no item type chosen), so no badge.
+ * An item's envelope, shown where the item type is and changed from the same
+ * place. Automatic follows the item type's default; choosing an envelope
+ * overrides it for this item only.
  */
-export function EnvelopeBadge({
+export function ItemEnvelopeChip({
   envelopes,
   envelopeId,
-  receiptEnvelopeId,
-}: {
-  envelopes: Choice[];
-  envelopeId: string | null | undefined;
-  receiptEnvelopeId: string | null;
-}) {
-  if (envelopeId === undefined) return null;
-  if (envelopeId !== null && envelopeId === receiptEnvelopeId) return null;
-  return (
-    <div className="mt-1">
-      {envelopeId === null ? (
-        <Badge
-          variant="outline"
-          className="border-dashed text-muted-foreground"
-          title="No envelope: choose one in the row menu, or set a default for this item type"
-        >
-          <Wallet />
-          No envelope
-        </Badge>
-      ) : (
-        <Badge variant="secondary" title="Paid from a different envelope">
-          <Wallet />
-          <span className="sr-only">Paid from </span>
-          {nameOf(envelopes, envelopeId) ?? "Unknown envelope"}
-        </Badge>
-      )}
-    </div>
-  );
-}
-
-/** The row menu's per-item override. Automatic follows the receipt, then the item type. */
-export function EnvelopeOverrideMenu({
-  envelopes,
-  value,
+  override,
   onChange,
   disabled,
   itemLabel,
 }: {
   envelopes: Choice[];
-  value: string | null;
+  /** The envelope in effect. Null is none; undefined is not known yet. */
+  envelopeId: string | null | undefined;
+  /** This item's own choice, or null when it follows its item type. */
+  override: string | null;
   onChange: (envelopeId: string | null) => void;
   disabled?: boolean;
   itemLabel: string;
 }) {
+  const name =
+    envelopeId === undefined
+      ? "Automatic"
+      : envelopeId === null
+        ? "No envelope"
+        : (nameOf(envelopes, envelopeId) ?? "Unknown envelope");
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild disabled={disabled}>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={`More actions for ${itemLabel}`}
-        >
-          <MoreHorizontal className="h-4 w-4" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
-        <DropdownMenuLabel>Paid from</DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuRadioGroup
-          value={value ?? AUTO}
-          onValueChange={(next) => onChange(next === AUTO ? null : next)}
-        >
-          <DropdownMenuRadioItem value={AUTO}>Automatic</DropdownMenuRadioItem>
-          {selectable(envelopes, value).map((envelope) => (
-            <DropdownMenuRadioItem
-              key={envelope.id}
-              value={envelope.id}
-              disabled={!envelope.isActive}
-            >
-              {envelope.name}
+    <div className="mt-1">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild disabled={disabled}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label={`Envelope for ${itemLabel}: ${name}`}
+            className={cn(
+              "h-7 max-w-full rounded-full px-2.5 text-xs",
+              envelopeId === undefined &&
+                "border-dashed text-muted-foreground",
+              envelopeId === null &&
+                "border-dashed border-destructive text-destructive",
+            )}
+          >
+            <Wallet className="h-3.5 w-3.5" />
+            <span className="truncate">{name}</span>
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
+          <DropdownMenuLabel>Envelope</DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuRadioGroup
+            value={override ?? AUTO}
+            onValueChange={(next) => onChange(next === AUTO ? null : next)}
+          >
+            <DropdownMenuRadioItem value={AUTO}>
+              Automatic (from item type)
             </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+            {selectable(envelopes, override).map((envelope) => (
+              <DropdownMenuRadioItem
+                key={envelope.id}
+                value={envelope.id}
+                disabled={!envelope.isActive}
+              >
+                {envelope.name}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
 }

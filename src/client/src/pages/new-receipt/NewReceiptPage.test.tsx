@@ -19,7 +19,7 @@ import type { QueryClient } from "@tanstack/react-query";
 vi.hoisted(() => vi.stubEnv("VITE_API_URL", "http://new-receipt.session.test"));
 afterAll(() => vi.unstubAllEnvs());
 beforeAll(() => {
-  // Radix Select (the "Paid from" control) needs pointer capture in jsdom.
+  // Radix menus (the occasion chip) need pointer capture in jsdom.
   Element.prototype.hasPointerCapture ??= () => false;
   Element.prototype.setPointerCapture ??= () => {};
   Element.prototype.releasePointerCapture ??= () => {};
@@ -872,15 +872,8 @@ describe("NewReceiptPage", () => {
     expect(screen.queryByText("Review on save")).not.toBeInTheDocument();
   });
 
-  it("sends the receipt's paid-from envelope, occasion and each item's override", async () => {
-    const { useEnvelopes, useOccasions } = await import("@/hooks/useEnvelopes");
-    vi.mocked(useEnvelopes).mockReturnValue({
-      ...mockQueryResult({ isSuccess: true, isLoading: false }),
-      envelopes: [
-        { id: "env-groceries", name: "Groceries", isActive: true },
-        { id: "env-gifts", name: "Gifts", isActive: true },
-      ],
-    });
+  it("sends the receipt's occasion and each item's envelope override, and no receipt-level envelope", async () => {
+    const { useOccasions } = await import("@/hooks/useEnvelopes");
     vi.mocked(useOccasions).mockReturnValue({
       ...mockQueryResult({ isSuccess: true, isLoading: false }),
       occasions: [{ id: "occ-birthday", name: "Birthday", isActive: true }],
@@ -893,8 +886,10 @@ describe("NewReceiptPage", () => {
     const dateInput = screen.getByPlaceholderText("MM/DD/YYYY");
     await user.click(dateInput);
     await user.type(dateInput, "01/15/2024");
-    await user.click(screen.getByRole("combobox", { name: "Paid from" }));
-    await user.click(screen.getByRole("option", { name: "Groceries" }));
+    // Envelopes are chosen on each item; the receipt has no "Paid from".
+    expect(
+      screen.queryByRole("combobox", { name: "Paid from" }),
+    ).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add occasion" }));
     await user.click(screen.getByRole("menuitemradio", { name: "Birthday" }));
     await user.click(screen.getAllByText("Add Transaction")[0]);
@@ -906,10 +901,7 @@ describe("NewReceiptPage", () => {
     await vi.waitFor(() => {
       expect(mockCreateCompleteReceiptAsync).toHaveBeenCalledWith(
         expect.objectContaining({
-          receipt: expect.objectContaining({
-            paidFromEnvelopeId: "env-groceries",
-            occasionId: "occ-birthday",
-          }),
+          receipt: expect.objectContaining({ occasionId: "occ-birthday" }),
           items: [
             expect.objectContaining({
               description: "Gift wrap",
@@ -919,6 +911,9 @@ describe("NewReceiptPage", () => {
         }),
       );
     });
+    expect(
+      mockCreateCompleteReceiptAsync.mock.calls[0][0].receipt,
+    ).not.toHaveProperty("paidFromEnvelopeId");
   });
 
   // An item type is pinned to the tree it was picked from, and
@@ -1068,7 +1063,6 @@ describe("NewReceiptPage", () => {
     }
 
     async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
-      // By name: an earlier test leaves envelopes mocked, adding "Paid from".
       await user.click(screen.getByRole("combobox", { name: /^Location/ }));
       await user.click(await screen.findByText("Walmart"));
       const dateInput = screen.getByPlaceholderText("MM/DD/YYYY");

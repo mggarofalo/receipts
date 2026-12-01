@@ -98,20 +98,21 @@ public class GetReceiptYnabSplitComparisonQueryHandler(
 		}
 		Dictionary<Guid, Guid> defaults = currentRevision is null ? [] : (await envelopeDefaultService.GetAllAsync(cancellationToken))
 			.ToDictionary(row => row.CategoryId, row => row.EnvelopeId);
-		(Dictionary<string, string> categoryToYnabId, List<string> unmapped) =
+		(Dictionary<string, string> categoryToYnabId, List<string> unmapped, List<string> itemsWithoutEnvelope) =
 			currentRevision is null
 				? YnabReceiptMappingResolver.Resolve(items, budgetId, allMappings, envelopeNames)
 				: YnabReceiptMappingResolver.ResolveCurrent(items, budgetId, allMappings, envelopeNames, currentRevision, defaults);
-		if (unmapped.Count > 0)
+		if (YnabReceiptMappingResolver.Reason(unmapped, itemsWithoutEnvelope) is string reason)
 		{
 			return new ReceiptYnabSplitComparisonResult(
 				CanComputeExpected: false,
-				ExpectedUnavailableReason: "Unmapped envelopes found.",
+				ExpectedUnavailableReason: reason,
 				UnmappedCategories: unmapped,
 				TransactionComparisons: [])
 			{
 				CategoryView = ViewName(request.CategoryView),
 				CapturedCurrentRevisionId = currentRevision?.Id,
+				ItemsWithoutEnvelope = itemsWithoutEnvelope,
 			};
 		}
 

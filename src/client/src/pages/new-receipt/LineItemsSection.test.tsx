@@ -682,44 +682,50 @@ describe("envelope display", () => {
     budget.defaults = [];
   });
 
-  it("badges only items whose envelope differs from the receipt's", () => {
+  const chip = (description: string, envelope: string) =>
+    screen.getByRole("button", {
+      name: `Envelope for ${description}: ${envelope}`,
+    });
+
+  it("shows every row's envelope in effect", () => {
     renderWithProviders(<LineItemsSection items={items} onChange={vi.fn()} />);
 
-    // Most items fall to Groceries through the Food default, so it is the
-    // receipt's envelope and those rows carry no badge.
-    expect(within(row("Apples")).queryByText("Groceries")).toBeNull();
-    expect(within(row("Bananas")).queryByText("Groceries")).toBeNull();
+    // Food defaults to Groceries, and Fruit inherits it.
+    expect(within(row("Apples")).getByText("Groceries")).toBeVisible();
+    expect(within(row("Bananas")).getByText("Groceries")).toBeVisible();
+    // An item's own choice wins over its item type's default.
     expect(within(row("Gift bag")).getByText("Gifts")).toBeVisible();
+    // Household has no default.
     expect(within(row("Dish soap")).getByText("No envelope")).toBeVisible();
-    // No item type chosen yet: the server may still fill it, so no badge.
-    expect(within(row("Legacy line")).queryByText("No envelope")).toBeNull();
-    expect(screen.getAllByText("No envelope")).toHaveLength(1);
+    // No item type chosen yet: the server may still fill it.
+    expect(within(row("Legacy line")).getByText("Automatic")).toBeVisible();
+    expect(chip("Apples", "Groceries")).toBeVisible();
+    expect(chip("Dish soap", "No envelope")).toBeVisible();
+    expect(chip("Legacy line", "Automatic")).toBeVisible();
   });
 
-  it("follows the receipt's paid-from envelope instead of item-type defaults", () => {
-    renderWithProviders(
-      <LineItemsSection
-        items={items}
-        onChange={vi.fn()}
-        paidFromEnvelopeId="env-gifts"
-      />,
-    );
+  it("has no receipt-level envelope control and no row menu", () => {
+    renderWithProviders(<LineItemsSection items={items} onChange={vi.fn()} />);
 
-    // Every automatic item is now paid from Gifts, including the one with no
-    // default and the untyped one; only an override would differ.
-    expect(screen.queryByText("No envelope")).not.toBeInTheDocument();
-    expect(screen.queryByText("Groceries")).not.toBeInTheDocument();
-    expect(within(row("Gift bag")).queryByText("Gifts")).toBeNull();
+    expect(
+      screen.queryByRole("combobox", { name: "Paid from" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Paid from/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^More actions for/ }),
+    ).not.toBeInTheDocument();
   });
 
-  it("sets a row's envelope override from its menu", async () => {
+  it("sets a row's envelope override from its chip", async () => {
     const user = userEvent.setup({ delay: null });
     const onChange = vi.fn();
     renderWithProviders(<LineItemsSection items={items} onChange={onChange} />);
 
-    await user.click(
-      screen.getByRole("button", { name: "More actions for Apples" }),
-    );
+    await user.click(chip("Apples", "Groceries"));
+    // Apples follows its item type until a choice is made here.
+    expect(
+      screen.getByRole("menuitemradio", { name: "Automatic (from item type)" }),
+    ).toHaveAttribute("aria-checked", "true");
     await user.click(screen.getByRole("menuitemradio", { name: "Gifts" }));
 
     expect(onChange).toHaveBeenCalledTimes(1);
@@ -731,43 +737,20 @@ describe("envelope display", () => {
     expect(next.slice(1)).toEqual(items.slice(1));
   });
 
-  describe.each([
-    ["Steak, Bleach, Apples", ["Steak", "Bleach", "Apples"]],
-    ["Apples, Bleach, Steak", ["Apples", "Bleach", "Steak"]],
-  ])("an override in order %s", (_order, descriptions) => {
-    it("does not move the receipt's envelope", () => {
-      budget.envelopes = [
-        { id: "env-groceries", name: "Groceries", isActive: true },
-        { id: "env-cleaning", name: "Cleaning", isActive: true },
-        { id: "env-party", name: "Party", isActive: true },
-      ];
-      budget.defaults = [
-        {
-          categoryId: "food",
-          envelopeId: "env-groceries",
-          updatedAt: "2026-01-01T00:00:00Z",
-        },
-        {
-          categoryId: "house",
-          envelopeId: "env-cleaning",
-          updatedAt: "2026-01-01T00:00:00Z",
-        },
-      ];
-      const byName: Record<string, ReceiptLineItem> = {
-        Steak: typed("s", "Steak", [food], "env-party"),
-        Bleach: typed("b", "Bleach", [house]),
-        Apples: typed("a", "Apples", [food, fruit]),
-      };
-      renderWithProviders(
-        <LineItemsSection
-          items={descriptions.map((d) => byName[d])}
-          onChange={vi.fn()}
-        />,
-      );
+  it("gives an item with no envelope one from its chip", async () => {
+    const user = userEvent.setup({ delay: null });
+    const onChange = vi.fn();
+    renderWithProviders(<LineItemsSection items={items} onChange={onChange} />);
 
-      expect(within(row("Steak")).getByText("Party")).toBeVisible();
-      expect(within(row("Bleach")).getByText("Cleaning")).toBeVisible();
-      expect(within(row("Apples")).queryByText("Groceries")).toBeNull();
+    await user.click(chip("Dish soap", "No envelope"));
+    await user.click(screen.getByRole("menuitemradio", { name: "Groceries" }));
+
+    const update = onChange.mock.calls[0][0] as (
+      current: ReceiptLineItem[],
+    ) => ReceiptLineItem[];
+    expect(update(items)[2]).toEqual({
+      ...items[2],
+      envelopeId: "env-groceries",
     });
   });
 
@@ -776,10 +759,13 @@ describe("envelope display", () => {
     const onChange = vi.fn();
     renderWithProviders(<LineItemsSection items={items} onChange={onChange} />);
 
+    await user.click(chip("Gift bag", "Gifts"));
+    expect(
+      screen.getByRole("menuitemradio", { name: "Gifts" }),
+    ).toHaveAttribute("aria-checked", "true");
     await user.click(
-      screen.getByRole("button", { name: "More actions for Gift bag" }),
+      screen.getByRole("menuitemradio", { name: "Automatic (from item type)" }),
     );
-    await user.click(screen.getByRole("menuitemradio", { name: "Automatic" }));
 
     const update = onChange.mock.calls[0][0] as (
       current: ReceiptLineItem[],

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { previewItemEnvelope, receiptEnvelope } from "./envelope-display";
+import { previewItemEnvelope } from "./envelope-display";
 
 const food = { id: "food", name: "Food", archived: false };
 const produce = {
@@ -23,47 +23,39 @@ describe("previewItemEnvelope", () => {
     { categoryId: "produce", envelopeId: "env-produce" },
   ];
 
-  it("prefers the item's own override over everything else", () => {
+  it("prefers the item's own override over the item-type default", () => {
     expect(
       previewItemEnvelope(
         { envelopeId: "env-gifts", typePath: path },
-        "env-groceries",
         defaults,
         envelopes,
       ),
     ).toBe("env-gifts");
   });
 
-  it("uses the receipt's paid-from envelope when the item has no override", () => {
+  it("keeps an override even before an item type is chosen", () => {
     expect(
-      previewItemEnvelope({ typePath: path }, "env-gifts", defaults, envelopes),
+      previewItemEnvelope({ envelopeId: "env-gifts" }, defaults, envelopes),
     ).toBe("env-gifts");
   });
 
-  it("uses the paid-from envelope even before an item type is chosen", () => {
-    expect(previewItemEnvelope({}, "env-gifts", defaults, envelopes)).toBe(
-      "env-gifts",
-    );
-  });
-
-  it("is unknown when neither choice is made and no item type is chosen", () => {
-    expect(previewItemEnvelope({}, null, defaults, envelopes)).toBeUndefined();
+  it("is unknown when there is no override and no item type is chosen", () => {
+    expect(previewItemEnvelope({}, defaults, envelopes)).toBeUndefined();
     expect(
-      previewItemEnvelope({ typePath: [] }, null, defaults, envelopes),
+      previewItemEnvelope({ typePath: [] }, defaults, envelopes),
     ).toBeUndefined();
   });
 
   it("uses the nearest mapped item type on the path", () => {
-    expect(
-      previewItemEnvelope({ typePath: path }, null, defaults, envelopes),
-    ).toBe("env-produce");
+    expect(previewItemEnvelope({ typePath: path }, defaults, envelopes)).toBe(
+      "env-produce",
+    );
   });
 
   it("falls back to an ancestor's default when the leaf has none", () => {
     expect(
       previewItemEnvelope(
         { typePath: path },
-        null,
         [{ categoryId: "food", envelopeId: "env-groceries" }],
         envelopes,
       ),
@@ -74,7 +66,6 @@ describe("previewItemEnvelope", () => {
     expect(
       previewItemEnvelope(
         { typePath: path },
-        null,
         [
           { categoryId: "food", envelopeId: "env-groceries" },
           { categoryId: "produce", envelopeId: "env-old" },
@@ -85,13 +76,10 @@ describe("previewItemEnvelope", () => {
   });
 
   it("is null when a typed item has no usable default", () => {
-    expect(previewItemEnvelope({ typePath: path }, null, [], envelopes)).toBe(
-      null,
-    );
+    expect(previewItemEnvelope({ typePath: path }, [], envelopes)).toBe(null);
     expect(
       previewItemEnvelope(
         { typePath: path },
-        null,
         [{ categoryId: "produce", envelopeId: "env-old" }],
         envelopes,
       ),
@@ -102,49 +90,9 @@ describe("previewItemEnvelope", () => {
     expect(
       previewItemEnvelope(
         { envelopeId: null, typePath: path },
-        null,
         defaults,
         envelopes,
       ),
     ).toBe("env-produce");
-  });
-});
-
-describe("receiptEnvelope", () => {
-  it("returns the explicit paid-from envelope regardless of items", () => {
-    expect(
-      receiptEnvelope("env-gifts", ["env-groceries", "env-groceries"]),
-    ).toBe("env-gifts");
-  });
-
-  it("returns the envelope most items share", () => {
-    expect(
-      receiptEnvelope(null, ["env-gifts", "env-groceries", "env-groceries"]),
-    ).toBe("env-groceries");
-  });
-
-  it("lets the first seen envelope win a tie", () => {
-    expect(receiptEnvelope(null, ["env-gifts", "env-groceries"])).toBe(
-      "env-gifts",
-    );
-    expect(
-      receiptEnvelope(null, [
-        "env-gifts",
-        "env-groceries",
-        "env-groceries",
-        "env-gifts",
-      ]),
-    ).toBe("env-gifts");
-  });
-
-  it("ignores items with no or unknown envelopes", () => {
-    expect(receiptEnvelope(null, [null, undefined, "env-gifts", null])).toBe(
-      "env-gifts",
-    );
-  });
-
-  it("is null when no item has an envelope", () => {
-    expect(receiptEnvelope(null, [])).toBeNull();
-    expect(receiptEnvelope(null, [null, undefined])).toBeNull();
   });
 });

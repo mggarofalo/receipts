@@ -2,7 +2,7 @@ import { RequestFailure } from "@/components/RequestFailure";
 import { formatMilliunits } from "@/lib/format";
 import { extractErrorMessage } from "@/lib/problem-details";
 import { useMemo, useState } from "react";
-import { Link } from "react-router";
+import { YnabUnresolvedAlert } from "@/components/YnabUnresolvedAlert";
 import {
   useYnabSplitComparison,
   type SplitLineDto,
@@ -126,6 +126,7 @@ export function YnabSplitComparisonContent({
           <UnavailableState
             reason={data.expectedUnavailableReason}
             unmapped={data.unmappedCategories}
+            itemsWithoutEnvelope={data.itemsWithoutEnvelope ?? []}
           />
         ) : data.transactionComparisons.length === 0 ? (
           <p className="text-sm text-muted-foreground">
@@ -147,12 +148,14 @@ export function YnabSplitComparisonContent({
 function UnavailableState({
   reason,
   unmapped,
+  itemsWithoutEnvelope,
 }: {
   reason: string | null | undefined;
   unmapped: string[];
+  itemsWithoutEnvelope: string[];
 }) {
-  const isUnmapped = unmapped.length > 0;
-  const variant = isUnmapped ? "destructive" : "default";
+  const isUnresolved = unmapped.length > 0 || itemsWithoutEnvelope.length > 0;
+  const variant = isUnresolved ? "destructive" : "default";
   return (
     <div className="space-y-3">
       <Alert variant={variant}>
@@ -160,17 +163,10 @@ function UnavailableState({
           {reason ?? "Split comparison is not available."}
         </AlertDescription>
       </Alert>
-      {isUnmapped && (
-        <Alert variant="destructive">
-          <AlertDescription>
-            Unmapped envelopes: {unmapped.join(", ")}. Link them in{" "}
-            <Link to="/settings/ynab" className="underline">
-              YNAB Settings
-            </Link>
-            .
-          </AlertDescription>
-        </Alert>
-      )}
+      <YnabUnresolvedAlert
+        itemsWithoutEnvelope={itemsWithoutEnvelope}
+        unmappedEnvelopes={unmapped}
+      />
     </div>
   );
 }
