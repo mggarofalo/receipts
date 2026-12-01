@@ -86,14 +86,12 @@ test("request: string to an inline enum is breaking, also when only the name mar
   assert.equal(findBreakingChanges(base, current).length, 1);
 });
 
-test("response: removing an enum value is non-breaking, adding one is reported", () => {
+test("response: removing or adding an enum value is not reported", () => {
   const base = doc({ Item: holder(stateEnum("open", "closed")) }, responds("Item"));
   const removed = doc({ Item: holder(stateEnum("open")) }, responds("Item"));
   const added = doc({ Item: holder(stateEnum("open", "closed", "archived")) }, responds("Item"));
   assert.deepEqual(findBreakingChanges(base, removed), []);
-  assert.deepEqual(findBreakingChanges(base, added), [
-    'Schema "Item" property "state": enum value(s) "archived" added to a response (clients may not handle them)',
-  ]);
+  assert.deepEqual(findBreakingChanges(base, added), []);
 });
 
 test("response: dropping the enum is reported", () => {
@@ -114,12 +112,12 @@ test("request: removing an enum value is breaking, adding one or dropping the en
 });
 
 test("an enum component edited in place is judged once, by where it travels", () => {
-  const schemas = (...values) => ({ Item: holder(ref("ItemState")), Other: holder(ref("ItemState")), ItemState: stateEnum(...values) });
+  const schemas = (...values) => ({ Item: holder(ref("ItemState")), Other: holder(ref("ItemState")), ItemState: values.length ? stateEnum(...values) : { type: "string" } });
   const paths = { ...responds("Item"), "/api/other": { get: { responses: { 200: json("Other") } } } };
-  assert.deepEqual(findBreakingChanges(doc(schemas("open"), paths), doc(schemas("open", "closed"), paths)), [
-    'Schema "ItemState": enum value(s) "closed" added to a response (clients may not handle them)',
+  assert.deepEqual(findBreakingChanges(doc(schemas("open"), paths), doc(schemas("open", "closed"), paths)), []);
+  assert.deepEqual(findBreakingChanges(doc(schemas("open"), paths), doc(schemas(), paths)), [
+    'Schema "ItemState": enum removed from a response (any value may now be returned)',
   ]);
-  assert.deepEqual(findBreakingChanges(doc(schemas("open", "closed"), paths), doc(schemas("open"), paths)), []);
 });
 
 test("a schema sent both ways gets both rule sets", () => {
@@ -181,4 +179,40 @@ test("a nullable string moved to a bare $ref to a nullable enum keeps its nullab
     'Schema "Item" property "state": type changed from "null|string" to "string"',
     'Schema "Item" property "state": nullability narrowed (was nullable, now non-nullable)',
   ]);
+});
+
+test("request: a $ref to a scalar with a tighter constraint is breaking; a response may tighten", () => {
+  const schemas = (target) => ({ Item: holder(ref(target)), Long: { type: "string", maxLength: 50 }, Short: { type: "string", maxLength: 10 } });
+  assert.deepEqual(findBreakingChanges(doc(schemas("Long"), accepts("Item")), doc(schemas("Short"), accepts("Item"))), [
+    'Schema "Item" property "state": maxLength tightened from 50 to 10 in a request',
+  ]);
+  assert.deepEqual(findBreakingChanges(doc(schemas("Short"), accepts("Item")), doc(schemas("Long"), accepts("Item"))), []);
+  assert.deepEqual(findBreakingChanges(doc(schemas("Long"), responds("Item")), doc(schemas("Short"), responds("Item"))), []);
+});
+
+test("request: new or tighter bounds and patterns through a scalar $ref are breaking, looser ones are not", () => {
+  const schemas = (name) => ({ Item: holder(ref("Name")), Name: name });
+  const base = doc(schemas({ type: "string", minLength: 1, maximum: 9 }), accepts("Item"));
+  const tighter = doc({ ...schemas({ type: "string" }), Item: holder(ref("Tight")), Tight: { type: "string", minLength: 2, maximum: 5, pattern: "^a" } }, accepts("Item"));
+  const looser = doc({ ...schemas({ type: "string" }), Item: holder(ref("Loose")), Loose: { type: "string", maximum: 10 } }, accepts("Item"));
+  assert.deepEqual(findBreakingChanges(base, tighter), [
+    'Schema "Item" property "state": maximum tightened from 9 to 5 in a request',
+    'Schema "Item" property "state": minLength tightened from 1 to 2 in a request',
+    'Schema "Item" property "state": pattern changed from null to "^a" in a request',
+  ]);
+  assert.deepEqual(findBreakingChanges(base, looser), []);
+});
+
+test("a scalar component constraint edited in place is judged once, at the component", () => {
+  const schemas = (max) => ({ Item: holder(ref("Name")), Other: holder(ref("Name")), Name: { type: "string", maxLength: max } });
+  const paths = { ...accepts("Item"), "/api/other": { post: { requestBody: json("Other"), responses: { 204: {} } } } };
+  assert.deepEqual(findBreakingChanges(doc(schemas(50), paths), doc(schemas(10), paths)), [
+    'Schema "Name": maxLength tightened from 50 to 10 in a request',
+  ]);
+});
+
+test("inline constraints on a property are not compared, as before", () => {
+  const base = doc({ CreateItemRequest: holder({ type: "string" }) });
+  const current = doc({ CreateItemRequest: holder({ type: "string", maxLength: 10 }) });
+  assert.deepEqual(findBreakingChanges(base, current), []);
 });

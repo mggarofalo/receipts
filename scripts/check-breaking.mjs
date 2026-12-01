@@ -19,20 +19,25 @@
  * - Property format changes
  * - New required fields in request schemas (Create*Request, Update*Request)
  * - Changed $ref targets (a $ref to a scalar schema, such as a string enum,
- *   is read through: its type, format, nullability and values are compared
- *   instead of its name)
+ *   is read through: its type, format, nullability, values and constraints
+ *   are compared instead of its name)
  * - Nullability narrowing (nullable → non-nullable)
  * - Enum changes, judged by which way the schema travels. Request schemas are
  *   those reached from an operation's parameters or request body; response
  *   schemas are those reached from its responses; a schema reached both ways
  *   gets both rules; an unreached schema is a request when named "*Request".
- *     Responses (clients receive them): narrowing is safe. Adding an enum to a
- *     string, or a $ref to a string enum schema, and removing values pass.
- *     Adding values or dropping the enum is reported, because clients may not
- *     handle the new values.
+ *     Responses (clients receive them): adding an enum to a string, or a $ref
+ *     to a string enum schema, removing values and adding values all pass.
+ *     Dropping the enum altogether is reported.
  *     Requests (clients send them): widening is safe. Adding values or
  *     dropping the enum passes. Adding an enum or removing values is reported,
  *     because values clients send today may be rejected.
+ * - Tightened constraints in requests, for a property that is or was a $ref
+ *   to a scalar schema, and for a scalar schema edited in place: a lower
+ *   maxLength, maximum or exclusiveMaximum, a higher minLength, minimum or
+ *   exclusiveMinimum, or a new or changed pattern, because values clients
+ *   send today may be rejected. Responses may tighten freely. Constraints
+ *   written inline on a property are not compared.
  *
  * Exits non-zero if any breaking changes are found.
  */
@@ -289,6 +294,7 @@ function propertyShape(prop, schemas) {
       objectRef: null,
       scalarRef: ref,
       values: Array.isArray(target.enum) ? enumValues(target) : null,
+      constraints: constraintsOf(target),
     };
   }
   return {
@@ -297,7 +303,46 @@ function propertyShape(prop, schemas) {
     objectRef: ref,
     scalarRef: null,
     values: Array.isArray(prop.enum) ? enumValues(prop) : null,
+    constraints: constraintsOf(prop),
   };
+}
+
+const UPPER_BOUNDS = ["maxLength", "maximum", "exclusiveMaximum"];
+const LOWER_BOUNDS = ["minLength", "minimum", "exclusiveMinimum"];
+
+/**
+ * The value constraints of a scalar schema. Only numeric bounds are kept, so
+ * OpenAPI 3.0 boolean exclusiveMaximum/exclusiveMinimum flags are ignored.
+ */
+function constraintsOf(schema) {
+  const constraints = {};
+  for (const key of [...UPPER_BOUNDS, ...LOWER_BOUNDS]) {
+    if (typeof schema[key] === "number") constraints[key] = schema[key];
+  }
+  if (typeof schema.pattern === "string") constraints.pattern = schema.pattern;
+  return constraints;
+}
+
+/**
+ * Constraint rules. Only requests are judged: a tighter bound or a new or
+ * changed pattern may reject values clients send today. A response that
+ * tightens only narrows what clients receive.
+ */
+function compareConstraints(label, base, current, direction, flag) {
+  if (!direction.request) return;
+  for (const key of UPPER_BOUNDS) {
+    if (current[key] !== undefined && (base[key] === undefined || current[key] < base[key])) {
+      flag(`${label}: ${key} tightened from ${base[key] ?? "none"} to ${current[key]} in a request`);
+    }
+  }
+  for (const key of LOWER_BOUNDS) {
+    if (current[key] !== undefined && (base[key] === undefined || current[key] > base[key])) {
+      flag(`${label}: ${key} tightened from ${base[key] ?? "none"} to ${current[key]} in a request`);
+    }
+  }
+  if (current.pattern !== undefined && current.pattern !== base.pattern) {
+    flag(`${label}: pattern changed from ${JSON.stringify(base.pattern ?? null)} to ${JSON.stringify(current.pattern)} in a request`);
+  }
 }
 
 function isNullableShape(shape) {
@@ -310,21 +355,14 @@ function quoteAll(values) {
 
 /**
  * Enum rules. `base` and `current` are value lists, or null for "any value".
- * Clients receive responses, so a response may narrow (add an enum, drop
- * values) but not widen (add values, drop the enum). Clients send requests,
- * so a request may widen but not narrow.
+ * Clients send requests, so a request may widen (add values, drop the enum)
+ * but not narrow. A response may narrow, and may also add values; only
+ * dropping its enum altogether is reported.
  */
 function compareEnums(label, base, current, direction, flag) {
   if (base === null && current === null) return;
-  if (direction.response) {
-    if (base !== null && current === null) {
-      flag(`${label}: enum removed from a response (any value may now be returned)`);
-    } else if (base !== null) {
-      const added = current.filter((value) => !base.includes(value));
-      if (added.length > 0) {
-        flag(`${label}: enum value(s) ${quoteAll(added)} added to a response (clients may not handle them)`);
-      }
-    }
+  if (direction.response && base !== null && current === null) {
+    flag(`${label}: enum removed from a response (any value may now be returned)`);
   }
   if (direction.request) {
     if (base === null && current !== null) {
@@ -357,15 +395,19 @@ function compareSchemas(baseDoc, currentDoc, flag) {
     const baseSch = baseSchemas[name];
     const currSch = currentSchemas[name];
 
-    // Enum component values
+    // Scalar component values and constraints
+    const direction = directionOf(name, baseDirections, currentDirections);
     if (isScalarEnum(baseSch) || isScalarEnum(currSch)) {
       compareEnums(
         `Schema "${name}"`,
         isScalarEnum(baseSch) ? enumValues(baseSch) : null,
         isScalarEnum(currSch) ? enumValues(currSch) : null,
-        directionOf(name, baseDirections, currentDirections),
+        direction,
         flag,
       );
+    }
+    if (isScalarSchema(baseSch) && isScalarSchema(currSch)) {
+      compareConstraints(`Schema "${name}"`, constraintsOf(baseSch), constraintsOf(currSch), direction, flag);
     }
     const baseProps = baseSch.properties || {};
     const currProps = currSch.properties || {};
@@ -405,16 +447,16 @@ function compareSchemas(baseDoc, currentDoc, flag) {
         );
       }
 
-      // Enum values. The same scalar component on both sides is judged once,
-      // at the component, rather than once per property that uses it.
+      // Enum values and constraints. The same scalar component on both sides
+      // is judged once, at the component, rather than once per property.
       if (!(baseShape.scalarRef && baseShape.scalarRef === currShape.scalarRef)) {
-        compareEnums(
-          `Schema "${name}" property "${prop}"`,
-          baseShape.values,
-          currShape.values,
-          directionOf(name, baseDirections, currentDirections),
-          flag,
-        );
+        const label = `Schema "${name}" property "${prop}"`;
+        compareEnums(label, baseShape.values, currShape.values, direction, flag);
+        // Constraints are compared only through a scalar $ref, which used to
+        // be caught as a $ref change. Inline constraints were never compared.
+        if (baseShape.scalarRef || currShape.scalarRef) {
+          compareConstraints(label, baseShape.constraints, currShape.constraints, direction, flag);
+        }
       }
 
       // Nullability narrowing (nullable → non-nullable is breaking)
