@@ -212,6 +212,11 @@ describe("dialogReset", () => {
     expect(isBusy(state)).toBe(true);
   });
 
+  it("keeps the identity of a dialog that is already pristine", () => {
+    const state = initialMergeCardsDialogState;
+    expect(mergeCardsDialogReducer(state, { type: "dialogReset" })).toBe(state);
+  });
+
   it.each<[string, () => MergeCardsDialogState]>([
     ["a first merge", merging],
     ["a conflict resubmit", resubmitting],
@@ -312,6 +317,11 @@ describe("mergeConflicted", () => {
 });
 
 describe("mergeSucceeded", () => {
+  it("keeps the identity of a dialog that is already pristine", () => {
+    const state = initialMergeCardsDialogState;
+    expect(mergeCardsDialogReducer(state, { type: "dialogReset" })).toBe(state);
+  });
+
   it.each<[string, () => MergeCardsDialogState]>([
     ["a first merge", merging],
     ["a conflict resubmit", resubmitting],

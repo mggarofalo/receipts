@@ -85,6 +85,33 @@ function renderDialog(overrides: Partial<React.ComponentProps<typeof MergeCardsD
 const okEmpty = { data: undefined, error: undefined, response: { status: 204, ok: true } };
 
 /**
+ * A non-conflict merge rejection — a partial source-account merge, the most common
+ * one. It is shaped as the RFC 9457 problem document the API sends for every reasoned
+ * 4xx, and it is not a 409, so it never takes the conflict path.
+ */
+const mergeRejected = {
+  error: {
+    type: "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+    title: "Bad Request",
+    status: 400,
+    detail: "Source account would be partially merged.",
+  },
+  response: { status: 400, ok: false },
+};
+
+/**
+ * Lets an attempt's tail run before asserting that something did *not* happen.
+ * Absence cannot be waited for, so this drains several macrotask turns rather than
+ * one: TanStack Query batches its notifications on a timer, and the attempt's
+ * cleanup runs only after the continuations that follow.
+ */
+async function letAttemptSettle() {
+  for (let turn = 0; turn < 5; turn += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+/**
  * Cards belonging to each account, as `GET /api/accounts/{id}/cards` returns them.
  *
  * "a-source" holds exactly the two cards the default selection covers, so the
@@ -293,12 +320,6 @@ describe("MergeCardsDialog", () => {
       data: { id: "new-acc-1", name: "Fresh Account", isActive: true },
       error: undefined,
       response: { status: 200, ok: true },
-    };
-    // A bare-string 400 — a partial source-account merge, the most common
-    // non-conflict rejection. Not a 409, so it is not the conflict path.
-    const mergeRejected = {
-      error: "Source account would be partially merged.",
-      response: { status: 400, ok: false },
     };
 
     async function createThenFailMerge(user: ReturnType<typeof userEvent.setup>) {
@@ -722,11 +743,6 @@ describe("MergeCardsDialog", () => {
       error: undefined,
       response: { status: 200, ok: true },
     };
-    const mergeRejected = {
-      error: "Source account would be partially merged.",
-      response: { status: 400, ok: false },
-    };
-
     function deferred<T>() {
       let resolve!: (value: T) => void;
       const promise = new Promise<T>((r) => { resolve = r; });
@@ -743,13 +759,55 @@ describe("MergeCardsDialog", () => {
       return businessPost.mock.calls.filter(([u]) => u === url);
     }
 
-    async function submitNewAccount() {
-      const user = userEvent.setup();
-      const rendered = renderDialog();
+    const mergeConflict = {
+      error: {
+        message: "conflict",
+        conflicts: [
+          { accountId: "srcA", accountName: "Src A", ynabBudgetId: "b", ynabAccountId: "y1", ynabAccountName: "YA" },
+          { accountId: "srcB", accountName: "Src B", ynabBudgetId: "b", ynabAccountId: "y2", ynabAccountName: "YB" },
+        ],
+      },
+      response: { status: 409, ok: false },
+    };
+
+    async function fillAndSubmitNewAccount(user: ReturnType<typeof userEvent.setup>) {
       await user.click(screen.getByLabelText("New account"));
       await user.type(screen.getByLabelText(/new account name/i), "Fresh Account");
       await user.click(screen.getByRole("button", { name: /^merge$/i }));
+    }
+
+    async function submitNewAccount() {
+      const user = userEvent.setup();
+      const rendered = renderDialog();
+      await fillAndSubmitNewAccount(user);
       return { user, ...rendered };
+    }
+
+    /**
+     * A caller that drives `open` itself, as /cards does with `mergeOpen && canMerge`:
+     * the dialog can be closed without its own onOpenChange ever being asked.
+     */
+    function renderCallerControlled() {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+      const onOpenChange = vi.fn();
+      const selectedCards = [
+        { id: "c1", name: "Primary Visa", cardCode: "1234", accountId: "a-source" },
+        { id: "c2", name: "Reissued Visa", cardCode: "5678", accountId: "a-source" },
+      ];
+      const tree = (open: boolean) => (
+        <QueryClientProvider client={queryClient}>
+          <MergeCardsDialog open={open} onOpenChange={onOpenChange} selectedCards={selectedCards} />
+        </QueryClientProvider>
+      );
+      const { rerender } = render(tree(true));
+      return { onOpenChange, setOpen: (open: boolean) => rerender(tree(open)) };
+    }
+
+    /** What a freshly opened dialog shows: no conflict, no target, nothing to submit. */
+    function expectFreshDialog() {
+      expect(screen.queryByText(/ynab mapping conflict/i)).not.toBeInTheDocument();
+      expect(screen.getByLabelText("New account")).not.toBeChecked();
+      expect(screen.getByRole("button", { name: /^merge$/i })).toBeDisabled();
     }
 
     /** Creates the account, then holds the merge request open. */
@@ -793,7 +851,7 @@ describe("MergeCardsDialog", () => {
       // The merge landed on the account, so it now holds the cards. Give the attempt's
       // tail (success release, finally-block release) time to run before asserting.
       await vi.waitFor(() => expect(toast.success).toHaveBeenCalled());
-      await new Promise((r) => setTimeout(r, 0));
+      await letAttemptSettle();
       expect(createdAccountDeletes()).toHaveLength(0);
     });
 
@@ -803,7 +861,7 @@ describe("MergeCardsDialog", () => {
       merge.resolve(mergeOk);
 
       await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-      await new Promise((r) => setTimeout(r, 0));
+      await letAttemptSettle();
       expect(createdAccountDeletes()).toHaveLength(0);
     });
 
@@ -814,7 +872,7 @@ describe("MergeCardsDialog", () => {
       create.resolve(createdResponse);
 
       await vi.waitFor(() => expect(createdAccountDeletes()).toHaveLength(1));
-      await new Promise((r) => setTimeout(r, 0));
+      await letAttemptSettle();
       expect(createdAccountDeletes()).toHaveLength(1);
       // The dialog is gone, so nothing may be merged into the account.
       expect(callsTo("/api/cards/merge")).toHaveLength(0);
@@ -850,9 +908,66 @@ describe("MergeCardsDialog", () => {
       create.resolve(createdResponse);
 
       await vi.waitFor(() => expect(createdAccountDeletes()).toHaveLength(1));
-      await new Promise((r) => setTimeout(r, 0));
+      await letAttemptSettle();
       expect(createdAccountDeletes()).toHaveLength(1);
       expect(callsTo("/api/cards/merge")).toHaveLength(0);
+    });
+
+    it("releases the account and resets a shown conflict when the caller closes through `open`", async () => {
+      businessPost.mockImplementation((url: string) =>
+        Promise.resolve(url === "/api/accounts" ? createdResponse : mergeConflict));
+      const user = userEvent.setup();
+      const { setOpen, onOpenChange } = renderCallerControlled();
+      await fillAndSubmitNewAccount(user);
+      expect(await screen.findByText(/ynab mapping conflict/i)).toBeInTheDocument();
+
+      // e.g. admin rights lapse while the conflict is on screen.
+      setOpen(false);
+      await vi.waitFor(() => expect(createdAccountDeletes()).toHaveLength(1));
+
+      // Reopening must not show a conflict pinned to the account just deleted.
+      setOpen(true);
+      expect(await screen.findByRole("dialog")).toBeInTheDocument();
+      expectFreshDialog();
+      await letAttemptSettle();
+      expect(createdAccountDeletes()).toHaveLength(1);
+      expect(onOpenChange).not.toHaveBeenCalled();
+    });
+
+    it("resets after a merge that conflicts once the caller has already closed through `open`", async () => {
+      const merge = deferred<unknown>();
+      businessPost.mockImplementation((url: string) =>
+        url === "/api/accounts" ? Promise.resolve(createdResponse) : merge.promise);
+      const user = userEvent.setup();
+      const { setOpen } = renderCallerControlled();
+      await fillAndSubmitNewAccount(user);
+      await vi.waitFor(() => expect(callsTo("/api/cards/merge")).toHaveLength(1));
+
+      setOpen(false);
+      // The merge may still land on the account, so it survives until it settles.
+      await letAttemptSettle();
+      expect(createdAccountDeletes()).toHaveLength(0);
+
+      merge.resolve(mergeConflict);
+      await vi.waitFor(() => expect(createdAccountDeletes()).toHaveLength(1));
+
+      setOpen(true);
+      expect(await screen.findByRole("dialog")).toBeInTheDocument();
+      expectFreshDialog();
+    });
+
+    it("refuses a close mid-merge, then closes and keeps the account once the merge lands", async () => {
+      const { merge, user, onOpenChange } = await holdMergeIntoCreatedAccount();
+
+      await user.keyboard("{Escape}");
+      expect(onOpenChange).not.toHaveBeenCalled();
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+      merge.resolve(mergeOk);
+
+      await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+      await letAttemptSettle();
+      expect(createdAccountDeletes()).toHaveLength(0);
     });
   });
 });

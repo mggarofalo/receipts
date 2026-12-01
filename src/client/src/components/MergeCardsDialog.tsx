@@ -135,15 +135,21 @@ export function MergeCardsDialog({
   }, [dispatch, discardCreatedAccount]);
 
   /**
-   * Releases the created account once the dialog is abandoned (closed or unmounted),
-   * unless a merge is in flight. That merge may land on the account, so it settles
-   * first, and handleSubmit calls this again when it does.
+   * Ends the dialog's session once it is abandoned — closed by the user, closed by the
+   * caller through the `open` prop, or unmounted: the created account is released and
+   * the dialog goes back to its initial state, so a reopen never shows a conflict
+   * pinned to an account that has just been deleted.
+   *
+   * Every way of closing comes through here, so no path can do half of it. A merge in
+   * flight defers both: it may land on the account, so it settles first, and
+   * handleSubmit calls this again when it does.
    */
-  const releaseIfAbandoned = useCallback(() => {
+  const abandonIfClosed = useCallback(() => {
     if (isMerging(latest.current)) return;
     if (mountedRef.current && ownershipRef.current.open) return;
     releaseCreatedAccount();
-  }, [releaseCreatedAccount]);
+    dispatch({ type: "dialogReset" });
+  }, [dispatch, releaseCreatedAccount]);
 
   function handleOpenChange(next: boolean) {
     if (!next) {
@@ -151,8 +157,7 @@ export function MergeCardsDialog({
       if (isMerging(latest.current)) return;
       ownershipRef.current.generation += 1;
       ownershipRef.current.open = false;
-      releaseIfAbandoned();
-      dispatch({ type: "dialogReset" });
+      abandonIfClosed();
     }
     onOpenChange(next);
   }
@@ -163,9 +168,9 @@ export function MergeCardsDialog({
     return () => {
       mountedRef.current = false;
       owner.generation += 1;
-      releaseIfAbandoned();
+      abandonIfClosed();
     };
-  }, [releaseIfAbandoned]);
+  }, [abandonIfClosed]);
 
   const accounts = accountsData ?? [];
   // Keyed on accountsData, not the `?? []` above: that fallback builds a fresh array
@@ -299,8 +304,8 @@ export function MergeCardsDialog({
     owner.key = inputKey;
     owner.open = open;
     owner.failed = accountsQuery.isError || sourceCardsQuery.isError || previewQuery.isError;
-    if (!open) releaseIfAbandoned();
-  }, [inputKey, open, accountsQuery.isError, sourceCardsQuery.isError, previewQuery.isError, releaseIfAbandoned]);
+    if (!open) abandonIfClosed();
+  }, [inputKey, open, accountsQuery.isError, sourceCardsQuery.isError, previewQuery.isError, abandonIfClosed]);
 
   function includeMissingCards() {
     if (!sourcesReady) return;
@@ -449,7 +454,7 @@ export function MergeCardsDialog({
       dispatch({ type: "attemptEnded" });
       // Navigation can close or unmount the dialog while an attempt is pending. A
       // late-created or failed-merge target is still this dialog's, so it goes now.
-      releaseIfAbandoned();
+      abandonIfClosed();
     }
   }
 

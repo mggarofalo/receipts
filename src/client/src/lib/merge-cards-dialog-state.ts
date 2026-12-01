@@ -87,6 +87,16 @@ export const initialMergeCardsDialogState: MergeCardsDialogState = {
   createdAccount: null,
 };
 
+/** Nothing chosen, nothing attempted, nothing owned: exactly the initial state. */
+function isPristine(state: MergeCardsDialogState) {
+  return state.targetMode === initialMergeCardsDialogState.targetMode &&
+    state.targetAccountId === initialMergeCardsDialogState.targetAccountId &&
+    state.newAccountName === initialMergeCardsDialogState.newAccountName &&
+    state.includedCardIds.length === 0 &&
+    state.submission.phase === "idle" &&
+    state.createdAccount === null;
+}
+
 /** A submit attempt is in flight, so another must not start. */
 export function isBusy(state: MergeCardsDialogState) {
   return state.submission.phase === "preparingTarget" || state.submission.phase === "merging";
@@ -151,6 +161,9 @@ export function mergeCardsDialogReducer(
     case "dialogReset":
       // Closing is refused while a merge is in flight, so there is nothing to reset.
       if (isMerging(state)) return state;
+      // A dialog that is already pristine keeps its identity, so a closed dialog
+      // re-checking itself does not re-render.
+      if (isPristine(state)) return state;
       return {
         ...initialMergeCardsDialogState,
         // A target still being prepared keeps the dialog busy until that attempt
