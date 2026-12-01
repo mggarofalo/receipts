@@ -194,6 +194,79 @@ public class CategoryTrashRacePostgresTests(PostgresFixture server) : IsolatedPo
 	}
 
 	[Fact]
+	public async Task EmptyTrash_LeavesSubcategoriesOfACategoryTrashedAfterItsCandidateRead()
+	{
+		// Arrange — Empty Trash reads its candidates (only the trashed category) and waits on the
+		// holder's lock; meanwhile a delete trashes a live category and cascades to its subcategory.
+		CategoryEntity trashed = new()
+		{
+			Id = Guid.NewGuid(),
+			Name = $"Groceries-{Guid.NewGuid()}",
+			Description = "already trashed",
+			IsActive = true,
+			DeletedAt = DateTimeOffset.UtcNow,
+		};
+		CategoryEntity live = new()
+		{
+			Id = Guid.NewGuid(),
+			Name = $"Household-{Guid.NewGuid()}",
+			Description = "trashed mid-purge",
+			IsActive = true,
+		};
+		SubcategoryEntity subcategory = new()
+		{
+			Id = Guid.NewGuid(),
+			Name = "Cleaning",
+			CategoryId = live.Id,
+			IsActive = true,
+		};
+		await using (ApplicationDbContext seed = fixture.CreateDbContext())
+		{
+			seed.Categories.AddRange(trashed, live);
+			seed.Subcategories.Add(subcategory);
+			await seed.SaveChangesAsync();
+		}
+		using CancellationTokenSource deadline = new(Deadline);
+
+		await using ApplicationDbContext holder = fixture.CreateDbContext();
+		IDbContextTransaction held = await holder.Database.BeginTransactionAsync(deadline.Token);
+		Task? purge = null;
+		try
+		{
+			await LockCategoryAsync(holder, trashed.Id, deadline.Token);
+
+			// Act
+			purge = PurgeAsync(deadline.Token);
+			await AssertBlockedByAsync(holder, purge, deadline.Token);
+			await new CategoryRepository(Factory()).DeleteAsync([live.Id], deadline.Token);
+			await held.RollbackAsync(deadline.Token);
+			await purge.WaitAsync(deadline.Token);
+		}
+		finally
+		{
+			await held.DisposeAsync();
+			await DrainAsync(purge);
+		}
+
+		// Assert
+		await using (ApplicationDbContext verify = fixture.CreateDbContext())
+		{
+			(await verify.Categories.IgnoreQueryFilters().AnyAsync(row => row.Id == trashed.Id)).Should().BeFalse();
+			CategoryEntity? storedCategory = await verify.Categories.IgnoreQueryFilters().SingleOrDefaultAsync(row => row.Id == live.Id);
+			storedCategory.Should().NotBeNull("Empty Trash never locked the category trashed after its candidate read");
+			storedCategory!.DeletedAt.Should().NotBeNull();
+			SubcategoryEntity? storedSubcategory = await verify.Subcategories.IgnoreQueryFilters().SingleOrDefaultAsync(row => row.Id == subcategory.Id);
+			storedSubcategory.Should().NotBeNull("the cascade-trashed subcategory stays in the trash with its category");
+			storedSubcategory!.DeletedAt.Should().NotBeNull();
+			storedSubcategory.CascadeDeletedByParentId.Should().Be(live.Id);
+		}
+
+		(await new CategoryRepository(Factory()).RestoreAsync(live.Id, CancellationToken.None)).Should().BeTrue();
+		await using ApplicationDbContext restored = fixture.CreateDbContext();
+		(await restored.Subcategories.IgnoreQueryFilters().SingleAsync(row => row.Id == subcategory.Id)).DeletedAt.Should().BeNull();
+	}
+
+	[Fact]
 	public async Task Restore_AfterEmptyTrashPurgedTheCategory_ReturnsFalse()
 	{
 		// Arrange

@@ -123,9 +123,14 @@ public class TrashService(ApplicationDbContext context) : ITrashService
 			.CountAsync(e => trashedCategoryIds.Contains(e.Id)
 				&& context.Subcategories.IgnoreQueryFilters().Any(s => s.CategoryId == e.Id && s.DeletedAt == null), cancellationToken);
 
+		// Only subcategories whose category is live, or is one locked above as trashed. A category
+		// trashed by a delete that committed after the candidates were read is not locked and not
+		// purged, so its cascade-trashed subcategories stay with it for the next Empty Trash.
 		await context.Subcategories
 			.IgnoreQueryFilters()
-			.Where(s => s.DeletedAt != null)
+			.Where(s => s.DeletedAt != null
+				&& (trashedCategoryIds.Contains(s.CategoryId)
+					|| !context.Categories.IgnoreQueryFilters().Any(c => c.Id == s.CategoryId && c.DeletedAt != null)))
 			.ExecuteDeleteAsync(cancellationToken);
 
 		await context.Categories
