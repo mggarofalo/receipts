@@ -103,12 +103,17 @@ public sealed class EmbeddingModelProvisioningService(
 		IReadOnlyList<EmbeddingModelFile> files,
 		CancellationToken stoppingToken)
 	{
-		string? rejected = null;
+		StagedSetHold? hold = null;
 		string? initial = StagedFingerprint(directory, files);
-		switch (await VerifyLocalFilesWithoutDownloadAsync(directory, files, stoppingToken))
+		StagedCheck first = await VerifyLocalFilesWithoutDownloadAsync(directory, files, stoppingToken);
+		if (first == StagedCheck.Verified)
 		{
-			case StagedCheck.Verified: return;
-			case StagedCheck.Rejected: rejected = initial; break;
+			return;
+		}
+
+		if (initial is not null)
+		{
+			hold = StagedSetHold.After(initial, first);
 		}
 
 		while (await PollingDelay.WaitAsync(clock, StagedFilesPollInterval, stoppingToken))
@@ -119,22 +124,20 @@ public sealed class EmbeddingModelProvisioningService(
 			}
 
 			string? staged = StagedFingerprint(directory, files);
-			if (staged is null || staged == rejected)
+			if (staged is null || hold?.Holds(staged, clock.GetUtcNow()) == true)
 			{
 				continue;
 			}
 
-			switch (await VerifyLocalFilesWithoutDownloadAsync(directory, files, stoppingToken))
+			StagedCheck outcome = await VerifyLocalFilesWithoutDownloadAsync(directory, files, stoppingToken);
+			if (outcome == StagedCheck.Verified)
 			{
-				case StagedCheck.Verified: return;
-				// Only a set whose digests were checked and failed is remembered. A read, permission
-				// or marker-write error is retried next poll, since fixing it changes no fingerprint.
-				case StagedCheck.Rejected: rejected = staged; break;
+				return;
 			}
+
+			hold = StagedSetHold.After(staged, outcome);
 		}
 	}
-
-	internal enum StagedCheck { Verified, Rejected, Failed }
 
 	/// <summary>Size and write time of every file, or null while any is missing or the wrong size.</summary>
 	private static string? StagedFingerprint(string directory, IReadOnlyList<EmbeddingModelFile> files)
