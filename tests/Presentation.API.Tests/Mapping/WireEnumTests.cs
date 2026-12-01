@@ -1,3 +1,4 @@
+using System.Reflection;
 using API.Generated.Dtos;
 using API.Mapping;
 using Application.Normalization;
@@ -63,8 +64,16 @@ public class WireEnumTests
 	[Fact]
 	public void ChatGptSignInSpecStates_MatchDeviceSignInVocabulary()
 	{
-		// The device sign-in has no application enum; these literals are the strings ChatGptDeviceSignIn produces.
-		WireEnum.WireNames<ChatGptSignInResponseState>().Should().Equal(
-			"starting", "waiting", "success", "cancelled", "expired", "rejected", "busy", "reconnect", "restart");
+		// ChatGptSignInStates is the source of truth the device sign-in uses for every state it produces, so each
+		// constant must have a spec value and each spec value must have a constant.
+		string[] deviceSignInStates = typeof(ChatGptSignInStates)
+			.GetFields(BindingFlags.Public | BindingFlags.Static)
+			.Where(field => field.IsLiteral && !field.IsInitOnly)
+			.Select(field => (string)field.GetRawConstantValue()!)
+			.ToArray();
+
+		deviceSignInStates.Should().NotBeEmpty();
+		WireEnum.WireNames<ChatGptSignInResponseState>().Should().BeEquivalentTo(deviceSignInStates);
+		deviceSignInStates.Should().BeEquivalentTo(WireEnum.WireNames<ChatGptSignInResponseState>());
 	}
 }

@@ -66,7 +66,7 @@ public sealed class ChatGptConnectionController(IChatGptDeviceSignIn signIn, IOp
 			ForbiddenProblem value => value,
 			ConflictProblem value => value,
 			ServiceUnavailableProblem value => value,
-			_ => throw new InvalidOperationException()
+			_ => throw new InvalidOperationException($"Unexpected sign-in result {result.Result.GetType().Name}.")
 		};
 	}
 
