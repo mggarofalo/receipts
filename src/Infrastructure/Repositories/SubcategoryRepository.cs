@@ -113,7 +113,7 @@ public class SubcategoryRepository(IDbContextFactory<ApplicationDbContext> conte
 			? await context.Database.BeginTransactionAsync(cancellationToken) : null;
 		// Hold each parent's lock until commit, so a category delete cannot trash it between
 		// the check and the insert (it waits, then cascades to the new rows).
-		Dictionary<Guid, CategoryEntity> parents = await LockCategoriesAsync(context, entities.Select(e => e.CategoryId), cancellationToken);
+		Dictionary<Guid, CategoryEntity> parents = await CategoryLock.ForUpdateAsync(context, entities.Select(e => e.CategoryId), cancellationToken);
 		foreach (SubcategoryEntity entity in entities)
 		{
 			RequireLiveParent(parents, entity.CategoryId);
@@ -139,7 +139,7 @@ public class SubcategoryRepository(IDbContextFactory<ApplicationDbContext> conte
 			.Where(e => ids.Contains(e.Id))
 			.Select(e => e.CategoryId)
 			.ToListAsync(cancellationToken);
-		Dictionary<Guid, CategoryEntity> parents = await LockCategoriesAsync(
+		Dictionary<Guid, CategoryEntity> parents = await CategoryLock.ForUpdateAsync(
 			context, currentParentIds.Concat(entities.Select(e => e.CategoryId)), cancellationToken);
 		await RowLock.ForUpdateAsync<SubcategoryEntity>(context, ids, cancellationToken);
 		List<SubcategoryEntity> existingEntities = await context.Subcategories
@@ -177,7 +177,7 @@ public class SubcategoryRepository(IDbContextFactory<ApplicationDbContext> conte
 	/// <summary>
 	/// A subcategory is live only under a live category: placing one under a category that is
 	/// missing or in the trash is rejected. Call with <paramref name="parents"/> from
-	/// <see cref="LockCategoriesAsync"/>, inside the same transaction.
+	/// <see cref="CategoryLock.ForUpdateAsync"/>, inside the same transaction.
 	/// </summary>
 	private static void RequireLiveParent(Dictionary<Guid, CategoryEntity> parents, Guid categoryId)
 	{
@@ -233,7 +233,7 @@ public class SubcategoryRepository(IDbContextFactory<ApplicationDbContext> conte
 			.Where(e => ids.Contains(e.Id))
 			.Select(e => e.CategoryId)
 			.ToListAsync(cancellationToken);
-		await RowLock.ForUpdateAsync<CategoryEntity>(context, parentIds, cancellationToken);
+		await CategoryLock.ForUpdateAsync(context, parentIds, cancellationToken);
 		await RowLock.ForUpdateAsync<SubcategoryEntity>(context, ids, cancellationToken);
 		List<SubcategoryEntity> entities = await context.Subcategories
 			.Where(e => ids.Contains(e.Id))
@@ -269,7 +269,7 @@ public class SubcategoryRepository(IDbContextFactory<ApplicationDbContext> conte
 		{
 			return false;
 		}
-		Dictionary<Guid, CategoryEntity> parents = await LockCategoriesAsync(context, [parentId.Value], cancellationToken);
+		Dictionary<Guid, CategoryEntity> parents = await CategoryLock.ForUpdateAsync(context, [parentId.Value], cancellationToken);
 		await RowLock.ForUpdateAsync<SubcategoryEntity>(context, [id], cancellationToken);
 
 		SubcategoryEntity? entity = await context.Subcategories
@@ -296,23 +296,6 @@ public class SubcategoryRepository(IDbContextFactory<ApplicationDbContext> conte
 		await context.SaveChangesAsync(cancellationToken);
 		if (transaction != null) { await transaction.CommitAsync(cancellationToken); }
 		return true;
-	}
-
-	/// <summary>
-	/// Locks the given categories (<c>FOR UPDATE</c>, before any subcategory lock — the order a
-	/// category delete takes them) and loads them, trashed ones included. A category delete that
-	/// starts after this waits, so the parent state read here holds until the caller commits.
-	/// Ids with no row at all are absent from the result.
-	/// </summary>
-	private static async Task<Dictionary<Guid, CategoryEntity>> LockCategoriesAsync(ApplicationDbContext context, IEnumerable<Guid> categoryIds, CancellationToken cancellationToken)
-	{
-		Guid[] ids = [.. categoryIds.Distinct()];
-		await RowLock.ForUpdateAsync<CategoryEntity>(context, ids, cancellationToken);
-		return await context.Categories
-			.IncludeDeleted()
-			.AsNoTracking()
-			.Where(c => ids.Contains(c.Id))
-			.ToDictionaryAsync(c => c.Id, cancellationToken);
 	}
 
 	public async Task<string?> GetRestoreConflictNameAsync(Guid id, CancellationToken cancellationToken)
