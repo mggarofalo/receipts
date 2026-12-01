@@ -297,15 +297,17 @@ public class YnabSyncRecordService(
 
 	private static ReceiptSyncStatusValue TransactionStatus(ReceiptTransactionSyncRecords transaction)
 	{
-		// The push record is the primary operation; a failed memo update must not mask a
-		// successful push. A memo update speaks for a transaction only when it was never
-		// pushed, i.e. it was matched to a transaction already in YNAB.
-		List<YnabSyncRecordEntity> pushRecords = transaction.Records
-			.Where(r => r.SyncType == YnabSyncType.TransactionPush)
-			.ToList();
-		IEnumerable<YnabSyncRecordEntity> primaryRecords = pushRecords.Count > 0 ? pushRecords : transaction.Records;
+		// Memo sync records a transaction only after matching it to one already in YNAB, so
+		// a memo record of any status means the transaction is there and a push must never
+		// send it again. It reads Synced, which keeps the push button disabled; a failed memo
+		// write is retried from memo sync, which stays available whatever this status says.
+		if (transaction.Records.Any(r => r.SyncType == YnabSyncType.MemoUpdate))
+		{
+			return ReceiptSyncStatusValue.Synced;
+		}
 
-		return primaryRecords
+		return transaction.Records
+			.Where(r => r.SyncType == YnabSyncType.TransactionPush)
 			.Select(record => ToReceiptStatus(record.SyncStatus))
 			.DefaultIfEmpty(ReceiptSyncStatusValue.NotSynced)
 			.MaxBy(Severity);

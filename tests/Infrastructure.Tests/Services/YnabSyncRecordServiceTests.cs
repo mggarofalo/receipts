@@ -636,9 +636,10 @@ public class YnabSyncRecordServiceTests
 	}
 
 	[Fact]
-	public async Task GetSyncStatusesByReceiptIdsAsync_PushSyncedOnOneTransaction_MemoFailedOnAnother_ReturnsFailed()
+	public async Task GetSyncStatusesByReceiptIdsAsync_PushSyncedOnOneTransaction_MemoFailedOnAnother_ReturnsSynced()
 	{
-		// Arrange: the second transaction was never pushed, so its memo update speaks for it.
+		// Arrange: a memo record of any status means memo sync matched the second transaction
+		// to one already in YNAB, so it is there and must never be pushed again.
 		List<Guid> receiptIds = [Receipt1];
 		SetupTransactions(receiptIds,
 			Transaction(Receipt1, Record(YnabSyncStatus.Synced)),
@@ -648,7 +649,55 @@ public class YnabSyncRecordServiceTests
 		List<ReceiptYnabSyncStatusDto> result = await _service.GetSyncStatusesByReceiptIdsAndBudgetAsync(receiptIds, SelectedBudgetId, CancellationToken.None);
 
 		// Assert
-		result.Should().ContainSingle().Which.SyncStatus.Should().Be(ReceiptSyncStatusValue.Failed);
+		result.Should().ContainSingle().Which.SyncStatus.Should().Be(ReceiptSyncStatusValue.Synced);
+	}
+
+	[Fact]
+	public async Task GetSyncStatusesByReceiptIdsAsync_MemoMatchedTransactionWithSiblingWithoutRecord_ReturnsNotSynced()
+	{
+		// Arrange: the memo-matched transaction is in YNAB, but its sibling has not been sent.
+		List<Guid> receiptIds = [Receipt1];
+		SetupTransactions(receiptIds,
+			Transaction(Receipt1, Record(YnabSyncStatus.Synced, YnabSyncType.MemoUpdate)),
+			Transaction(Receipt1));
+
+		// Act
+		List<ReceiptYnabSyncStatusDto> result = await _service.GetSyncStatusesByReceiptIdsAndBudgetAsync(receiptIds, SelectedBudgetId, CancellationToken.None);
+
+		// Assert
+		result.Should().ContainSingle().Which.SyncStatus.Should().Be(ReceiptSyncStatusValue.NotSynced);
+	}
+
+	[Fact]
+	public async Task GetSyncStatusesByReceiptIdsAsync_MemoFailedOnly_ReturnsSynced()
+	{
+		// Arrange: a failed memo write still proves memo sync matched the transaction in YNAB.
+		List<Guid> receiptIds = [Receipt1];
+		SetupTransactions(receiptIds,
+			Transaction(Receipt1, Record(YnabSyncStatus.Failed, YnabSyncType.MemoUpdate)));
+
+		// Act
+		List<ReceiptYnabSyncStatusDto> result = await _service.GetSyncStatusesByReceiptIdsAndBudgetAsync(receiptIds, SelectedBudgetId, CancellationToken.None);
+
+		// Assert
+		result.Should().ContainSingle().Which.SyncStatus.Should().Be(ReceiptSyncStatusValue.Synced);
+	}
+
+	[Fact]
+	public async Task GetSyncStatusesByReceiptIdsAsync_PushFailedWithMemoRecord_ReturnsSynced()
+	{
+		// Arrange: the memo record shows the transaction is in YNAB despite the failed push.
+		List<Guid> receiptIds = [Receipt1];
+		SetupTransactions(receiptIds,
+			Transaction(Receipt1,
+				Record(YnabSyncStatus.Failed),
+				Record(YnabSyncStatus.Synced, YnabSyncType.MemoUpdate)));
+
+		// Act
+		List<ReceiptYnabSyncStatusDto> result = await _service.GetSyncStatusesByReceiptIdsAndBudgetAsync(receiptIds, SelectedBudgetId, CancellationToken.None);
+
+		// Assert
+		result.Should().ContainSingle().Which.SyncStatus.Should().Be(ReceiptSyncStatusValue.Synced);
 	}
 
 	[Fact]

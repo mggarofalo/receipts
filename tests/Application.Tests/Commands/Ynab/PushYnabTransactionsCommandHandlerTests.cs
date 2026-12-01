@@ -920,6 +920,110 @@ public class PushYnabTransactionsCommandHandlerTests
 	}
 
 	[Fact]
+	public async Task Handle_MemoMatchedTransactionAndUnmatchedSibling_PushesOnlySibling()
+	{
+		SetupHappyPath();
+		Guid transactionId2 = SetupSecondTransaction();
+		SetupMemoRecord(_transactionId, YnabSyncStatus.Synced);
+		List<YnabCreateTransactionRequest> sent = [];
+		_ynabApiClientMock.Setup(s => s.CreateTransactionAsync(_budgetId, It.IsAny<YnabCreateTransactionRequest>(), It.IsAny<CancellationToken>()))
+			.Callback<string, YnabCreateTransactionRequest, CancellationToken>((_, request, _) => sent.Add(request))
+			.ReturnsAsync(new YnabCreateTransactionResponse("ynab-tx-2"));
+
+		PushYnabTransactionsResult result = await _handler.Handle(
+			new PushYnabTransactionsCommand(_receiptId), CancellationToken.None);
+
+		// Memo sync matched TX1 to a transaction already in YNAB; sending it again would duplicate it.
+		result.Success.Should().BeTrue();
+		result.OperationStatus.Should().Be(YnabSyncStatus.Synced);
+		result.PushedTransactions.Should().ContainSingle().Which.LocalTransactionId.Should().Be(transactionId2);
+		sent.Should().ContainSingle();
+		sent[0].ImportId.Should().Be(YnabImportId.Generate(transactionId2));
+		sent[0].Amount.Should().Be(-5000);
+		_ynabApiClientMock.Verify(s => s.CreateTransactionAsync(
+			It.IsAny<string>(), It.IsAny<YnabCreateTransactionRequest>(), It.IsAny<CancellationToken>()), Times.Once);
+		_ynabApiClientMock.Verify(s => s.CreateTransactionAsync(
+			It.IsAny<string>(), It.Is<YnabCreateTransactionRequest>(r => r.ImportId == YnabImportId.Generate(_transactionId)),
+			It.IsAny<CancellationToken>()), Times.Never);
+		_syncRecordServiceMock.Verify(s => s.PreparePushOperationAsync(
+			_transactionId, It.IsAny<string>(), It.IsAny<YnabCreateTransactionRequest>(), It.IsAny<string>(),
+			It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task Handle_MemoUpdateFailedTransaction_IsNeverPushed()
+	{
+		SetupHappyPath();
+		Guid transactionId2 = SetupSecondTransaction();
+		SetupMemoRecord(_transactionId, YnabSyncStatus.Failed);
+		_syncRecordServiceMock.Setup(s => s.GetByTransactionTypeAndBudgetAsync(transactionId2, YnabSyncType.TransactionPush, _budgetId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabSyncRecordDto(Guid.NewGuid(), transactionId2, "ynab-tx-2", _budgetId, _ynabAccountId, YnabSyncType.TransactionPush, YnabSyncStatus.Synced, DateTimeOffset.UtcNow, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+
+		PushYnabTransactionsResult result = await _handler.Handle(
+			new PushYnabTransactionsCommand(_receiptId), CancellationToken.None);
+
+		// A failed memo write still means memo sync matched TX1 to a transaction already in YNAB.
+		result.Success.Should().BeTrue();
+		result.OperationStatus.Should().Be(YnabSyncStatus.Synced);
+		result.PushedTransactions.Should().BeEmpty();
+		_ynabApiClientMock.Verify(s => s.CreateTransactionAsync(
+			It.IsAny<string>(), It.IsAny<YnabCreateTransactionRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+		_syncRecordServiceMock.Verify(s => s.PreparePushOperationAsync(
+			It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<YnabCreateTransactionRequest>(), It.IsAny<string>(),
+			It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task Handle_EveryTransactionMemoMatched_MakesNoYnabCalls()
+	{
+		SetupHappyPath();
+		Guid transactionId2 = SetupSecondTransaction();
+		SetupMemoRecord(_transactionId, YnabSyncStatus.Synced);
+		SetupMemoRecord(transactionId2, YnabSyncStatus.Failed);
+
+		PushYnabTransactionsResult result = await _handler.Handle(
+			new PushYnabTransactionsCommand(_receiptId), CancellationToken.None);
+
+		result.Success.Should().BeTrue();
+		result.OperationStatus.Should().Be(YnabSyncStatus.Synced);
+		result.PushedTransactions.Should().BeEmpty();
+		_ynabApiClientMock.VerifyNoOtherCalls();
+		_syncRecordServiceMock.Verify(s => s.PreparePushOperationAsync(
+			It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<YnabCreateTransactionRequest>(), It.IsAny<string>(),
+			It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	private Guid SetupSecondTransaction()
+	{
+		Guid transactionId2 = Guid.NewGuid();
+		Domain.Core.Transaction tx1 = new(_transactionId, Guid.NewGuid(), new Money(11.00m), DateOnly.FromDateTime(DateTime.Today.AddDays(-1)));
+		tx1.AccountId = _accountId;
+		tx1.ReceiptId = _receiptId;
+		Domain.Core.Transaction tx2 = new(transactionId2, Guid.NewGuid(), new Money(5.00m), DateOnly.FromDateTime(DateTime.Today.AddDays(-1)));
+		tx2.AccountId = _accountId;
+		tx2.ReceiptId = _receiptId;
+
+		Domain.Core.Account account = new(_accountId, "Checking", true);
+		_transactionServiceMock.Setup(s => s.GetTransactionAccountsByReceiptIdAsync(_receiptId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync([
+				new TransactionAccount { Transaction = tx1, Account = account },
+				new TransactionAccount { Transaction = tx2, Account = account },
+			]);
+		_syncRecordServiceMock.Setup(s => s.GetByTransactionTypeAndBudgetAsync(transactionId2, YnabSyncType.TransactionPush, _budgetId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync((YnabSyncRecordDto?)null);
+		_splitCalculatorMock.Setup(s => s.ComputeWaterfallSplits(It.IsAny<ReceiptWithItems>(), It.IsAny<List<Domain.Core.Transaction>>(), It.IsAny<Dictionary<string, string>>()))
+			.Returns(new YnabSplitResult([
+				new YnabTransactionSplit(_transactionId, -11000, [new YnabSubTransactionSplit("ynab-cat-1", -11000)]),
+				new YnabTransactionSplit(transactionId2, -5000, [new YnabSubTransactionSplit("ynab-cat-1", -5000)]),
+			]));
+		return transactionId2;
+	}
+
+	private void SetupMemoRecord(Guid transactionId, YnabSyncStatus status) =>
+		_syncRecordServiceMock.Setup(s => s.GetByTransactionTypeAndBudgetAsync(transactionId, YnabSyncType.MemoUpdate, _budgetId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabSyncRecordDto(Guid.NewGuid(), transactionId, "ynab-matched", _budgetId, _ynabAccountId, YnabSyncType.MemoUpdate, status, null, status == YnabSyncStatus.Failed ? "memo write failed" : null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+
+	[Fact]
 	public async Task Handle_NoBudgetSelected_ReturnsError()
 	{
 		SetupHappyPath();
