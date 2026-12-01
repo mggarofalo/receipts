@@ -70,10 +70,10 @@ export function ItemTypeDefaultsSection({
       <CardHeader>
         <CardTitle>Item type defaults</CardTitle>
         <CardDescription>
-          The envelope a purchase uses when its receipt has no &ldquo;paid
-          from&rdquo; envelope. Child item types inherit their nearest
-          ancestor&rsquo;s default. Changing a default affects purchases saved
-          or reclassified afterwards; recorded purchases keep their envelope.
+          The envelope a purchase uses unless one is chosen on the item. Child
+          item types inherit their nearest ancestor&rsquo;s default. Changing a
+          default affects purchases saved or reclassified afterwards; recorded
+          purchases keep their envelope.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

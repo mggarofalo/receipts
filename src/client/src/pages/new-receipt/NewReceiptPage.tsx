@@ -29,11 +29,8 @@ import { useForm } from "react-hook-form";
 import { z } from "zod/v4";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { usePageTitle } from "@/hooks/usePageTitle";
-import { useEnvelopes, useOccasions } from "@/hooks/useEnvelopes";
-import {
-  OccasionChip,
-  PaidFromSelect,
-} from "@/components/envelopes/BudgetChoices";
+import { useOccasions } from "@/hooks/useEnvelopes";
+import { OccasionChip } from "@/components/envelopes/BudgetChoices";
 import { useCreateCompleteReceipt } from "@/hooks/useReceipts";
 import { useLocationHistory } from "@/hooks/useLocationHistory";
 import {
@@ -101,11 +98,7 @@ export function NewReceiptPage() {
   const [transactions, setTransactions] = useState<ReceiptTransaction[]>([]);
   const [items, setItems] = useState<ReceiptLineItem[]>([]);
   const [adjustments, setAdjustments] = useState<ReceiptAdjustment[]>([]);
-  const [paidFromEnvelopeId, setPaidFromEnvelopeId] = useState<string | null>(
-    null,
-  );
   const [occasionId, setOccasionId] = useState<string | null>(null);
-  const { envelopes } = useEnvelopes();
   const { occasions } = useOccasions();
   const { phase, getPhase, send } = useNewReceiptLifecycle();
   const [submitErrorSummary, setSubmitErrorSummary] = useState<string | null>(
@@ -309,7 +302,6 @@ export function NewReceiptPage() {
           location: headerValues.location,
           date: headerValues.date,
           taxAmount: headerValues.taxAmount,
-          paidFromEnvelopeId,
           occasionId,
         },
         transactions: transactions.map((txn) => ({
@@ -365,7 +357,6 @@ export function NewReceiptPage() {
     transactions,
     items,
     adjustments,
-    paidFromEnvelopeId,
     occasionId,
     createCompleteReceiptAsync,
     addLocation,
@@ -501,11 +492,6 @@ export function NewReceiptPage() {
           />
 
           <div className="flex w-full flex-wrap items-center gap-2">
-            <PaidFromSelect
-              envelopes={envelopes}
-              value={paidFromEnvelopeId}
-              onChange={setPaidFromEnvelopeId}
-            />
             <OccasionChip
               occasions={occasions}
               value={occasionId}
@@ -527,7 +513,6 @@ export function NewReceiptPage() {
         items={items}
         onChange={setItems}
         location={location}
-        paidFromEnvelopeId={paidFromEnvelopeId}
       />
 
       <AdjustmentsSection adjustments={adjustments} onChange={setAdjustments} />
