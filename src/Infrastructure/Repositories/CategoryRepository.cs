@@ -131,7 +131,7 @@ public class CategoryRepository(IDbContextFactory<ApplicationDbContext> contextF
 		// Lock before counting so a concurrent rename, restore or delete of these categories
 		// waits, and the names counted below are the names being deleted. Receipt items refer
 		// to a category by name only, so this lock does not hold back item writes.
-		await RowLock.ForUpdateAsync<CategoryEntity>(context, ids, cancellationToken);
+		await CategoryLock.ForUpdateAsync(context, ids, cancellationToken);
 		List<CategoryEntity> entities = await context.Categories
 			.Where(e => ids.Contains(e.Id))
 			.ToListAsync(cancellationToken);
@@ -156,15 +156,21 @@ public class CategoryRepository(IDbContextFactory<ApplicationDbContext> contextF
 	public async Task<bool> RestoreAsync(Guid id, CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
-		CategoryEntity? entity = await context.Categories
-			.IncludeDeleted()
-			.FirstOrDefaultAsync(e => e.Id == id && e.DeletedAt != null, cancellationToken);
-
-		if (entity is null)
+		await using IDbContextTransaction? transaction = context.Database.IsRelational()
+			? await context.Database.BeginTransactionAsync(cancellationToken) : null;
+		// Lock the category before touching its subcategories (the order Empty Trash and a delete
+		// take them), then read it under that lock. A restore that arrives while Empty Trash holds
+		// the row waits, and then finds it gone and reports not found, instead of updating a row
+		// that no longer exists. One that gets the lock first commits before Empty Trash reads it.
+		Dictionary<Guid, CategoryEntity> locked = await CategoryLock.ForUpdateAsync(context, [id], cancellationToken);
+		if (!locked.TryGetValue(id, out CategoryEntity? current) || current.DeletedAt is null)
 		{
 			return false;
 		}
 
+		CategoryEntity entity = await context.Categories
+			.IncludeDeleted()
+			.SingleAsync(e => e.Id == id, cancellationToken);
 		entity.DeletedAt = null;
 		entity.DeletedByUserId = null;
 		entity.DeletedByApiKeyId = null;
@@ -173,6 +179,7 @@ public class CategoryRepository(IDbContextFactory<ApplicationDbContext> contextF
 		await context.RestoreOwnedChildrenAsync<CategoryEntity>(id, cancellationToken);
 
 		await context.SaveChangesAsync(cancellationToken);
+		if (transaction != null) { await transaction.CommitAsync(cancellationToken); }
 		return true;
 	}
 

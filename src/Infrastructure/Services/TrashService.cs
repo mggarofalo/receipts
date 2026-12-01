@@ -109,12 +109,16 @@ public class TrashService(ApplicationDbContext context) : ITrashService
 		// such a category would destroy it; it stays in the trash instead, where restoring it
 		// makes the pair whole again.
 		//
-		// Lock the trashed categories before touching any subcategory: restore locks the parent
-		// and then the subcategory, so taking the parents first keeps one lock order and a
-		// restore that arrives mid-purge waits instead of deadlocking.
-		List<Guid> trashedCategoryIds = await context.Categories.IgnoreQueryFilters()
+		// Lock the trashed categories before touching any subcategory, through the shared helper
+		// every category-tree write uses, so Empty Trash takes the same parent-then-child order as a
+		// restore or delete: one that arrives mid-purge waits instead of deadlocking. Which ones are
+		// still trashed is decided from the rows read under the lock: a category restored while this
+		// waited for it is live again and must not be purged.
+		List<Guid> candidateCategoryIds = await context.Categories.IgnoreQueryFilters()
 			.Where(e => e.DeletedAt != null).Select(e => e.Id).ToListAsync(cancellationToken);
-		await Infrastructure.Utilities.RowLock.ForUpdateAsync<Infrastructure.Entities.Core.CategoryEntity>(context, trashedCategoryIds, cancellationToken);
+		Dictionary<Guid, Infrastructure.Entities.Core.CategoryEntity> lockedCategories =
+			await Infrastructure.Utilities.CategoryLock.ForUpdateAsync(context, candidateCategoryIds, cancellationToken);
+		List<Guid> trashedCategoryIds = [.. lockedCategories.Values.Where(e => e.DeletedAt != null).Select(e => e.Id)];
 		int retainedCategories = await context.Categories.IgnoreQueryFilters()
 			.CountAsync(e => trashedCategoryIds.Contains(e.Id)
 				&& context.Subcategories.IgnoreQueryFilters().Any(s => s.CategoryId == e.Id && s.DeletedAt == null), cancellationToken);
