@@ -109,15 +109,32 @@ public class SubcategoryRepository(IDbContextFactory<ApplicationDbContext> conte
 	public async Task<List<SubcategoryEntity>> CreateAsync(List<SubcategoryEntity> entities, CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
+		await using IDbContextTransaction? transaction = context.Database.IsRelational()
+			? await context.Database.BeginTransactionAsync(cancellationToken) : null;
+		// Hold each parent's lock until commit, so a category delete cannot trash it between
+		// the check and the insert (it waits, then cascades to the new rows).
+		Dictionary<Guid, CategoryEntity> parents = await LockCategoriesAsync(context, entities.Select(e => e.CategoryId), cancellationToken);
+		foreach (SubcategoryEntity entity in entities)
+		{
+			RequireLiveParent(parents, entity.CategoryId);
+		}
+
 		context.Subcategories.AddRange(entities);
 		await context.SaveChangesAsync(cancellationToken);
+		if (transaction != null) { await transaction.CommitAsync(cancellationToken); }
 		return entities;
 	}
 
 	public async Task UpdateAsync(List<SubcategoryEntity> entities, CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
+		await using IDbContextTransaction? transaction = context.Database.IsRelational()
+			? await context.Database.BeginTransactionAsync(cancellationToken) : null;
+		// Lock the requested parents, then the subcategories (the order a category delete takes
+		// them), so the parent state checked below holds until commit.
 		IEnumerable<Guid> ids = entities.Select(e => e.Id);
+		Dictionary<Guid, CategoryEntity> parents = await LockCategoriesAsync(context, entities.Select(e => e.CategoryId), cancellationToken);
+		await RowLock.ForUpdateAsync<SubcategoryEntity>(context, ids, cancellationToken);
 		List<SubcategoryEntity> existingEntities = await context.Subcategories
 			.Where(e => ids.Contains(e.Id))
 			.ToListAsync(cancellationToken);
@@ -125,10 +142,33 @@ public class SubcategoryRepository(IDbContextFactory<ApplicationDbContext> conte
 		foreach (SubcategoryEntity entity in entities)
 		{
 			SubcategoryEntity existingEntity = existingEntities.Single(e => e.Id == entity.Id);
+			// Only a move is checked: an edit that keeps the parent leaves the invariant as it was.
+			if (existingEntity.CategoryId != entity.CategoryId)
+			{
+				RequireLiveParent(parents, entity.CategoryId);
+			}
 			context.Entry(existingEntity).CurrentValues.SetValues(entity);
 		}
 
 		await context.SaveChangesAsync(cancellationToken);
+		if (transaction != null) { await transaction.CommitAsync(cancellationToken); }
+	}
+
+	/// <summary>
+	/// A subcategory is live only under a live category: placing one under a category that is
+	/// missing or in the trash is rejected. Call with <paramref name="parents"/> from
+	/// <see cref="LockCategoriesAsync"/>, inside the same transaction.
+	/// </summary>
+	private static void RequireLiveParent(Dictionary<Guid, CategoryEntity> parents, Guid categoryId)
+	{
+		if (!parents.TryGetValue(categoryId, out CategoryEntity? parent))
+		{
+			throw ParentCategoryUnavailableException.Missing(categoryId);
+		}
+		if (parent.DeletedAt is not null)
+		{
+			throw ParentCategoryUnavailableException.Trashed(parent.Id, parent.Name);
+		}
 	}
 
 	public async Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken)
@@ -209,7 +249,7 @@ public class SubcategoryRepository(IDbContextFactory<ApplicationDbContext> conte
 		{
 			return false;
 		}
-		await RowLock.ForUpdateAsync<CategoryEntity>(context, [parentId.Value], cancellationToken);
+		Dictionary<Guid, CategoryEntity> parents = await LockCategoriesAsync(context, [parentId.Value], cancellationToken);
 		await RowLock.ForUpdateAsync<SubcategoryEntity>(context, [id], cancellationToken);
 
 		SubcategoryEntity? entity = await context.Subcategories
@@ -223,9 +263,7 @@ public class SubcategoryRepository(IDbContextFactory<ApplicationDbContext> conte
 
 		// A subcategory is live only under a live category. Restoring one beneath a trashed
 		// parent would leave a row that Empty Trash must either destroy or strand.
-		CategoryEntity parent = await context.Categories
-			.IncludeDeleted()
-			.SingleAsync(c => c.Id == entity.CategoryId, cancellationToken);
+		CategoryEntity parent = parents[entity.CategoryId];
 		if (parent.DeletedAt is not null)
 		{
 			throw RestoreBlockedException.SubcategoryParentDeleted(parent.Id, parent.Name);
@@ -238,6 +276,23 @@ public class SubcategoryRepository(IDbContextFactory<ApplicationDbContext> conte
 		await context.SaveChangesAsync(cancellationToken);
 		if (transaction != null) { await transaction.CommitAsync(cancellationToken); }
 		return true;
+	}
+
+	/// <summary>
+	/// Locks the given categories (<c>FOR UPDATE</c>, before any subcategory lock — the order a
+	/// category delete takes them) and loads them, trashed ones included. A category delete that
+	/// starts after this waits, so the parent state read here holds until the caller commits.
+	/// Ids with no row at all are absent from the result.
+	/// </summary>
+	private static async Task<Dictionary<Guid, CategoryEntity>> LockCategoriesAsync(ApplicationDbContext context, IEnumerable<Guid> categoryIds, CancellationToken cancellationToken)
+	{
+		Guid[] ids = [.. categoryIds.Distinct()];
+		await RowLock.ForUpdateAsync<CategoryEntity>(context, ids, cancellationToken);
+		return await context.Categories
+			.IncludeDeleted()
+			.AsNoTracking()
+			.Where(c => ids.Contains(c.Id))
+			.ToDictionaryAsync(c => c.Id, cancellationToken);
 	}
 
 	public async Task<string?> GetRestoreConflictNameAsync(Guid id, CancellationToken cancellationToken)

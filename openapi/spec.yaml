@@ -4104,6 +4104,9 @@ paths:
       operationId: UpdateSubcategory
       tags: [Subcategories]
       summary: Update a single subcategory
+      description: >
+        Updates a subcategory. Moving it to a category that does not exist returns
+        400; moving it to a category in the trash returns 409 Conflict.
       security:
         - BearerAuth: []
         - ApiKey: []
@@ -4128,6 +4131,19 @@ paths:
               $ref: "#/components/headers/X-Resource-Id"
         "404":
           description: Not Found
+        "400":
+          description: Bad Request — the target category does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: >
+            Conflict — the target category is in the trash; restore it first. ProblemDetails extensions include categoryId.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
     delete:
       operationId: DeleteSubcategory
       tags: [Subcategories]
@@ -4269,6 +4285,9 @@ paths:
       operationId: CreateSubcategory
       tags: [Subcategories]
       summary: Create a single subcategory
+      description: >
+        Creates a subcategory. Returns 400 when its category does not exist, and 409
+        Conflict while its category is in the trash (restore the category first).
       security:
         - BearerAuth: []
         - ApiKey: []
@@ -4288,11 +4307,28 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SubcategoryResponse"
+        "400":
+          description: Bad Request — the category does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: >
+            Conflict — the category is in the trash; restore it first. ProblemDetails extensions include categoryId.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
   /api/subcategories/batch:
     post:
       operationId: CreateSubcategories
       tags: [Subcategories]
       summary: Create subcategories in batch
+      description: >
+        Creates subcategories in one transaction. Returns 400 when any category does
+        not exist, and 409 Conflict while any category is in the trash; nothing is
+        created then.
       security:
         - BearerAuth: []
         - ApiKey: []
@@ -4313,10 +4349,27 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/SubcategoryResponse"
+        "400":
+          description: Bad Request — a category does not exist; nothing is created.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: >
+            Conflict — a category is in the trash; nothing is created. ProblemDetails extensions include categoryId.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
     put:
       operationId: UpdateSubcategories
       tags: [Subcategories]
       summary: Update subcategories in batch
+      description: >
+        Updates subcategories in one transaction. Moving any to a category that does
+        not exist returns 400; moving any to a category in the trash returns 409
+        Conflict; nothing is updated then.
       security:
         - BearerAuth: []
         - ApiKey: []
@@ -4333,6 +4386,19 @@ paths:
           description: No Content
         "404":
           description: Not Found
+        "400":
+          description: Bad Request — a target category does not exist; nothing is updated.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: >
+            Conflict — a target category is in the trash; nothing is updated. ProblemDetails extensions include categoryId.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
 
   # â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   # Item Templates
