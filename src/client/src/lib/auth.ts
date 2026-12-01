@@ -4,9 +4,22 @@ const LS_REFRESH_KEY = "receipts_refresh_token";
 // Login, logout and password changes invalidate work from the previous session.
 // Rotating tokens within the same session keeps its version unchanged.
 let sessionVersion = 0;
-let observedRefreshToken: string | null | undefined;
+let observedSession: StoredSession | undefined;
 let sessionController = new AbortController();
 const sessionChangeListeners = new Set<() => void>();
+
+/** The stored credentials that decide which session this tab belongs to. */
+interface StoredSession {
+  refreshToken: string | null;
+}
+
+function readStoredSession(): StoredSession {
+  return { refreshToken: getRefreshToken() };
+}
+
+function isSameSession(observed: StoredSession, current: StoredSession): boolean {
+  return observed.refreshToken === current.refreshToken;
+}
 
 function advanceSession(): void {
   sessionVersion += 1;
@@ -54,17 +67,14 @@ export function synchronizeStoredSession(event: StorageEvent): void {
 }
 
 export function getSessionVersion(): number {
-  const currentRefreshToken = getRefreshToken();
+  const current = readStoredSession();
   // Another tab can replace credentials without calling this module's setters.
   // Treat that as a boundary; only our own token rotation preserves the version.
-  if (
-    observedRefreshToken !== undefined &&
-    observedRefreshToken !== currentRefreshToken
-  ) {
-    observedRefreshToken = currentRefreshToken;
+  if (observedSession !== undefined && !isSameSession(observedSession, current)) {
+    observedSession = current;
     advanceSession();
   }
-  observedRefreshToken = currentRefreshToken;
+  observedSession = current;
   return sessionVersion;
 }
 
@@ -104,9 +114,9 @@ export function getRefreshToken(): string | null {
 }
 
 export function setTokens(accessToken: string, refreshToken: string): void {
-  observedRefreshToken = refreshToken;
   localStorage.setItem(LS_ACCESS_KEY, accessToken);
   localStorage.setItem(LS_REFRESH_KEY, refreshToken);
+  observedSession = readStoredSession();
   advanceSession();
 }
 
@@ -124,14 +134,14 @@ export function setRefreshedTokens(
   }
   localStorage.setItem(LS_ACCESS_KEY, accessToken);
   localStorage.setItem(LS_REFRESH_KEY, refreshToken);
-  observedRefreshToken = refreshToken;
+  observedSession = readStoredSession();
   return true;
 }
 
 export function clearTokens(): void {
-  observedRefreshToken = null;
   localStorage.removeItem(LS_ACCESS_KEY);
   localStorage.removeItem(LS_REFRESH_KEY);
+  observedSession = readStoredSession();
   advanceSession();
 }
 
