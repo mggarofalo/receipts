@@ -186,19 +186,43 @@ public class YnabSyncRecordRepository(IDbContextFactory<ApplicationDbContext> co
 		CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
-		// A failed attempt never demotes a confirmed link: the attempt may have read the
-		// destination before a concurrent attempt added the link. The claim is released
-		// either way, so a refused demotion does not block the next attempt.
-		bool keepOutcome = status == YnabSyncStatus.Failed;
+		// The claim holder read YNAB while holding the claim, so its outcome is what YNAB
+		// holds now and replaces any earlier one, a Synced one included. A holder whose
+		// claim was taken over no longer matches the token and writes nothing.
 		return await context.YnabSyncRecords
 			.Where(e => e.Id == id &&
 				e.SyncType == YnabSyncType.MemoUpdate &&
 				e.ClaimToken == claimToken)
 			.ExecuteUpdateAsync(setters => setters
-				.SetProperty(e => e.SyncStatus, e => keepOutcome && e.SyncStatus == YnabSyncStatus.Synced ? e.SyncStatus : status)
+				.SetProperty(e => e.SyncStatus, status)
 				.SetProperty(e => e.YnabTransactionId, e => ynabTransactionId ?? e.YnabTransactionId)
-				.SetProperty(e => e.LastError, e => keepOutcome && e.SyncStatus == YnabSyncStatus.Synced ? e.LastError : lastError)
+				.SetProperty(e => e.LastError, lastError)
 				.SetProperty(e => e.SyncedAtUtc, e => status == YnabSyncStatus.Synced ? now : e.SyncedAtUtc)
+				.SetProperty(e => e.ClaimToken, (Guid?)null)
+				.SetProperty(e => e.ClaimedAtUtc, (DateTimeOffset?)null)
+				.SetProperty(e => e.UpdatedAt, now),
+				cancellationToken) == 1;
+	}
+
+	public async Task<bool> CompleteMemoUpdateNotFoundAsync(
+		Guid id,
+		Guid claimToken,
+		string missingYnabTransactionId,
+		string lastError,
+		DateTimeOffset now,
+		CancellationToken cancellationToken)
+	{
+		using ApplicationDbContext context = contextFactory.CreateDbContext();
+		// Only a binding to the missing transaction is cleared. A record bound to another
+		// YNAB transaction keeps that binding: its absence was never observed.
+		return await context.YnabSyncRecords
+			.Where(e => e.Id == id &&
+				e.SyncType == YnabSyncType.MemoUpdate &&
+				e.ClaimToken == claimToken)
+			.ExecuteUpdateAsync(setters => setters
+				.SetProperty(e => e.SyncStatus, YnabSyncStatus.Failed)
+				.SetProperty(e => e.YnabTransactionId, e => e.YnabTransactionId == missingYnabTransactionId ? null : e.YnabTransactionId)
+				.SetProperty(e => e.LastError, lastError)
 				.SetProperty(e => e.ClaimToken, (Guid?)null)
 				.SetProperty(e => e.ClaimedAtUtc, (DateTimeOffset?)null)
 				.SetProperty(e => e.UpdatedAt, now),

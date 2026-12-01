@@ -251,9 +251,11 @@ public class YnabSyncRecordService(
 		string? lastError,
 		CancellationToken cancellationToken)
 	{
-		if (status is not (YnabSyncStatus.Synced or YnabSyncStatus.Failed))
+		// Unknown records a memo write YNAB may have applied: the next attempt reads YNAB
+		// under its claim and settles it.
+		if (status is not (YnabSyncStatus.Synced or YnabSyncStatus.Failed or YnabSyncStatus.Unknown))
 		{
-			throw new ArgumentOutOfRangeException(nameof(status), status, "A claimed memo update can only complete as Synced or Failed.");
+			throw new ArgumentOutOfRangeException(nameof(status), status, "A claimed memo update can only complete as Synced, Failed or Unknown.");
 		}
 
 		bool completed = await repository.CompleteMemoUpdateAsync(
@@ -261,6 +263,28 @@ public class YnabSyncRecordService(
 			claimToken,
 			status,
 			ynabTransactionId,
+			lastError,
+			timeProvider.GetUtcNow(),
+			cancellationToken);
+		if (completed)
+		{
+			await PublishChangeAsync(syncRecordId, CommittedChangeType.Updated);
+		}
+
+		return completed;
+	}
+
+	public async Task<bool> CompleteMemoUpdateNotFoundAsync(
+		Guid syncRecordId,
+		Guid claimToken,
+		string missingYnabTransactionId,
+		string lastError,
+		CancellationToken cancellationToken)
+	{
+		bool completed = await repository.CompleteMemoUpdateNotFoundAsync(
+			syncRecordId,
+			claimToken,
+			missingYnabTransactionId,
 			lastError,
 			timeProvider.GetUtcNow(),
 			cancellationToken);

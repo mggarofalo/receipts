@@ -14,6 +14,12 @@ public interface IYnabSyncRecordService
 	Task<bool> CompletePushOperationAsync(Guid syncRecordId, Guid claimToken, YnabSyncStatus status, string? ynabTransactionId, string? lastError, CancellationToken cancellationToken);
 	Task<Guid?> TryClaimMemoUpdateAsync(Guid syncRecordId, CancellationToken cancellationToken);
 	Task<bool> CompleteMemoUpdateAsync(Guid syncRecordId, Guid claimToken, YnabSyncStatus status, string? ynabTransactionId, string? lastError, CancellationToken cancellationToken);
+	/// <summary>
+	/// Records that the YNAB transaction a memo attempt targeted no longer exists (or is
+	/// deleted). The record becomes Failed and, if it was bound to that transaction, unbound,
+	/// so the payment is no longer treated as already in YNAB and a push may send it again.
+	/// </summary>
+	Task<bool> CompleteMemoUpdateNotFoundAsync(Guid syncRecordId, Guid claimToken, string missingYnabTransactionId, string lastError, CancellationToken cancellationToken);
 	Task<bool> ReleaseMemoUpdateClaimAsync(Guid syncRecordId, Guid claimToken);
 	Task<List<ReceiptYnabSyncStatusDto>> GetSyncStatusesByReceiptIdsAndBudgetAsync(List<Guid> receiptIds, string ynabBudgetId, CancellationToken cancellationToken);
 	Task<DateTimeOffset?> GetLatestSuccessfulSyncTimestampAsync(string ynabBudgetId, CancellationToken cancellationToken);

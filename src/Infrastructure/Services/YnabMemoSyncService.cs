@@ -23,20 +23,38 @@ public class YnabMemoSyncService(
 	internal const double FuzzyMatchThreshold = 0.3;
 	internal const string ReconciledClearedStatus = "reconciled";
 	internal const string MemoSyncInProgressError = "Another memo sync for this payment is in progress. Try again shortly.";
+	internal const string YnabTransactionNotFoundError = "YNAB transaction not found.";
+	internal const string YnabTransactionUnconfirmedError = "YNAB transaction not found, and YNAB did not confirm the budget exists. The payment keeps its YNAB link.";
+
+	/// <summary>
+	/// Waits between attempts to record an outcome. A PATCH that YNAB accepted is recorded
+	/// even through a brief database outage, without anyone syncing again.
+	/// </summary>
+	internal IReadOnlyList<TimeSpan> CompletionRetryDelays { get; init; } = [TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(1)];
 
 	public Task<List<YnabMemoSyncResult>> SyncMemosByReceiptAsync(Guid receiptId, CancellationToken cancellationToken)
-		=> SyncOperationAsync([receiptId], cancellationToken);
+		=> SyncOperationAsync([receiptId], null, cancellationToken);
 
 	public Task<List<YnabMemoSyncResult>> SyncMemosBulkAsync(List<Guid> receiptIds, CancellationToken cancellationToken)
-		=> SyncOperationAsync(receiptIds, cancellationToken);
+		=> SyncOperationAsync(receiptIds, null, cancellationToken);
 
 	private sealed record MemoWork(TransactionEntity Transaction, ReceiptEntity Receipt,
 		YnabSyncRecordDto? MemoRecord, YnabSyncRecordDto? PushRecord);
 
 	private sealed record MemoPlan(MemoWork Work, YnabMemoSyncResult Result, YnabTransaction? AutomaticCandidate = null);
 
-	private async Task<List<YnabMemoSyncResult>> SyncOperationAsync(List<Guid> receiptIds, CancellationToken cancellationToken)
+	/// <summary>One memo attempt's result, and whether YNAB proved its target transaction gone.</summary>
+	private sealed record MemoAttempt(YnabMemoSyncResult Result, bool TargetGone = false);
+
+	/// <summary>
+	/// Syncs the payments on <paramref name="receiptIds"/>. With <paramref name="onlyTransactionId"/>,
+	/// every payment on the receipts still reserves its bindings, but only that payment is
+	/// repaired, written and reported.
+	/// </summary>
+	private async Task<List<YnabMemoSyncResult>> SyncOperationAsync(List<Guid> receiptIds, Guid? onlyTransactionId, CancellationToken cancellationToken)
 	{
+		bool Acts(MemoWork item) => onlyTransactionId is not Guid only || item.Transaction.Id == only;
+
 		List<Guid> uniqueReceiptIds = receiptIds.Distinct().ToList();
 		if (uniqueReceiptIds.Count == 0)
 		{
@@ -109,6 +127,14 @@ public class YnabMemoSyncService(
 			}
 		}
 
+		for (int index = 0; index < work.Count; index++)
+		{
+			if (Acts(work[index]))
+			{
+				work[index] = await UnbindIfMissingFromYnabAsync(work[index], budgetId, byDate, cancellationToken);
+			}
+		}
+
 		List<MemoPlan> plans = work.Select(item => PlanMemo(item, mappings, byDate, owners)).ToList();
 		// Reserve every confident choice before any outbound write. Equally competing choices
 		// remain unresolved; neither receipt order nor failure of an earlier PATCH breaks a tie.
@@ -117,7 +143,7 @@ public class YnabMemoSyncService(
 			Reserve(owners, plan.AutomaticCandidate!.Id, plan.Work.Transaction.Id);
 		}
 
-		foreach (MemoPlan plan in plans)
+		foreach (MemoPlan plan in plans.Where(plan => Acts(plan.Work)))
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			if (plan.AutomaticCandidate is not { } candidate)
@@ -130,11 +156,85 @@ public class YnabMemoSyncService(
 			}
 			else
 			{
-				results.Add(await UpdateMemoAndTrackAsync(plan.Work.Transaction, plan.Work.Receipt, budgetId, candidate, cancellationToken));
+				// A target that vanished since the date fetch keeps its binding here; the next
+				// sync's stale-binding check drops it and matches with every reservation in place.
+				results.Add((await UpdateMemoAndTrackAsync(plan.Work.Transaction, plan.Work.Receipt, budgetId, candidate, cancellationToken)).Result);
 			}
 		}
 
 		return results;
+	}
+
+	/// <summary>
+	/// A memo record stays bound to the YNAB transaction it matched, and the binding keeps the
+	/// payment out of every push. When that transaction no longer appears in YNAB, look it up by
+	/// id; if YNAB no longer holds it, unbind the record so the payment can be matched or pushed
+	/// again. A transaction merely moved to another date is still found by id and left alone.
+	/// </summary>
+	private async Task<MemoWork> UnbindIfMissingFromYnabAsync(MemoWork item, string budgetId,
+		Dictionary<DateOnly, (List<YnabTransaction>? Transactions, string? Error)> byDate, CancellationToken cancellationToken)
+	{
+		string? boundId = item.MemoRecord?.YnabTransactionId;
+		if (string.IsNullOrWhiteSpace(boundId)
+			|| !byDate.TryGetValue(item.Transaction.Date, out var fetched)
+			|| fetched.Transactions is null
+			|| fetched.Transactions.Any(candidate => string.Equals(candidate.Id, boundId, StringComparison.Ordinal)))
+		{
+			return item;
+		}
+
+		// The repair is best effort: a failed lookup or local write keeps the binding and
+		// never stops the rest of the operation.
+		try
+		{
+			// Only proof that YNAB no longer holds the transaction drops the binding; an
+			// unconfirmed not-found could be a missing budget.
+			if (await ynabClient.LookUpTransactionAsync(budgetId, boundId, cancellationToken) is not YnabTransactionLookup.Gone)
+			{
+				return item;
+			}
+
+			return item with { MemoRecord = await UnbindMissingAsync(item.Transaction.Id, budgetId, boundId, cancellationToken) };
+		}
+		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+		{
+			throw;
+		}
+		catch (Exception ex)
+		{
+			logger.LogWarning(ex, "Failed to check or clear the binding to YNAB transaction {YnabTransactionId}; keeping it", boundId);
+			return item;
+		}
+	}
+
+	/// <summary>
+	/// Records that <paramref name="missingYnabTransactionId"/> is gone from YNAB on the
+	/// payment's memo record, if the record is bound to it, and returns the record as stored.
+	/// </summary>
+	private async Task<YnabSyncRecordDto?> UnbindMissingAsync(Guid localTransactionId, string budgetId,
+		string missingYnabTransactionId, CancellationToken cancellationToken)
+	{
+		YnabSyncRecordDto? record = await syncRecordService.GetByTransactionTypeAndBudgetAsync(
+			localTransactionId, YnabSyncType.MemoUpdate, budgetId, cancellationToken);
+		if (record is null || !string.Equals(record.YnabTransactionId, missingYnabTransactionId, StringComparison.Ordinal))
+		{
+			return record;
+		}
+
+		// A held claim means another attempt is writing this record; it reads YNAB under its
+		// claim and observes the same absence.
+		if (await syncRecordService.TryClaimMemoUpdateAsync(record.Id, cancellationToken) is not Guid claimToken)
+		{
+			return record;
+		}
+
+		await CompleteUnderClaimAsync(record.Id, claimToken, async claim =>
+		{
+			await claim.CompleteNotFoundAsync(missingYnabTransactionId, YnabTransactionNotFoundError);
+			return true;
+		});
+		return await syncRecordService.GetByTransactionTypeAndBudgetAsync(
+			localTransactionId, YnabSyncType.MemoUpdate, budgetId, cancellationToken);
 	}
 
 	private static void Reserve(Dictionary<string, HashSet<Guid>> owners, string remoteId, Guid localId)
@@ -235,21 +335,48 @@ public class YnabMemoSyncService(
 			return new YnabMemoSyncResult(localTransactionId, transaction.ReceiptId, YnabMemoSyncOutcome.Failed, null, "Receipt not found.", null);
 		}
 
-		YnabTransaction? ynabTx = await ynabClient.GetTransactionAsync(budgetId, ynabTransactionId, cancellationToken);
-		if (ynabTx is null)
+		YnabMemoSyncResult notFound = new(localTransactionId, transaction.ReceiptId, YnabMemoSyncOutcome.Failed, null, YnabTransactionNotFoundError, null);
+		switch (await ynabClient.LookUpTransactionAsync(budgetId, ynabTransactionId, cancellationToken))
 		{
-			return new YnabMemoSyncResult(localTransactionId, transaction.ReceiptId, YnabMemoSyncOutcome.Failed, null, "YNAB transaction not found.", null);
-		}
+			case YnabTransactionLookup.Gone:
+				return await ReplanIfBoundToGoneAsync(transaction, budgetId, ynabTransactionId, notFound, cancellationToken);
+			case YnabTransactionLookup.Found { Transaction: var ynabTx }:
+				if (string.Equals(ynabTx.ClearedStatus, ReconciledClearedStatus, StringComparison.OrdinalIgnoreCase))
+				{
+					return new YnabMemoSyncResult(localTransactionId, transaction.ReceiptId, YnabMemoSyncOutcome.ReconciledSkipped, ynabTransactionId, "YNAB transaction is reconciled.", null);
+				}
 
-		if (string.Equals(ynabTx.ClearedStatus, ReconciledClearedStatus, StringComparison.OrdinalIgnoreCase))
-		{
-			return new YnabMemoSyncResult(localTransactionId, transaction.ReceiptId, YnabMemoSyncOutcome.ReconciledSkipped, ynabTransactionId, "YNAB transaction is reconciled.", null);
+				MemoAttempt attempt = await UpdateMemoAndTrackAsync(transaction, receipt, budgetId, ynabTx, cancellationToken);
+				return attempt.TargetGone
+					? await ReplanIfBoundToGoneAsync(transaction, budgetId, ynabTransactionId, attempt.Result, cancellationToken)
+					: attempt.Result;
+			default:
+				return notFound with { Error = YnabTransactionUnconfirmedError };
 		}
-
-		return await UpdateMemoAndTrackAsync(transaction, receipt, budgetId, ynabTx, cancellationToken);
 	}
 
-	private async Task<YnabMemoSyncResult> UpdateMemoAndTrackAsync(
+	/// <summary>
+	/// The chosen YNAB transaction is gone. If the payment's memo record is bound to it, the
+	/// binding would keep the payment out of every push, so re-plan the payment the way a
+	/// receipt sync does: its stale binding is checked and dropped, then it is matched afresh,
+	/// with the receipt's other payments reserved. A payment YNAB still holds under a new id
+	/// is bound to it; only a payment with no match is left free to push.
+	/// </summary>
+	private async Task<YnabMemoSyncResult> ReplanIfBoundToGoneAsync(TransactionEntity transaction, string budgetId,
+		string goneYnabTransactionId, YnabMemoSyncResult notFound, CancellationToken cancellationToken)
+	{
+		YnabSyncRecordDto? record = await syncRecordService.GetByTransactionTypeAndBudgetAsync(
+			transaction.Id, YnabSyncType.MemoUpdate, budgetId, cancellationToken);
+		if (!string.Equals(record?.YnabTransactionId, goneYnabTransactionId, StringComparison.Ordinal))
+		{
+			return notFound;
+		}
+
+		List<YnabMemoSyncResult> replanned = await SyncOperationAsync([transaction.ReceiptId], transaction.Id, cancellationToken);
+		return replanned.SingleOrDefault(result => result.LocalTransactionId == transaction.Id) ?? notFound;
+	}
+
+	private async Task<MemoAttempt> UpdateMemoAndTrackAsync(
 		TransactionEntity transaction, ReceiptEntity receipt, string budgetId,
 		YnabTransaction ynabTransaction, CancellationToken cancellationToken)
 	{
@@ -274,40 +401,38 @@ public class YnabMemoSyncService(
 				Guid? repairClaim = await syncRecordService.TryClaimMemoUpdateAsync(syncRecord.Id, cancellationToken);
 				if (repairClaim is Guid repairToken)
 				{
-					await CompleteUnderClaimAsync(syncRecord.Id, repairToken, async complete =>
+					await CompleteUnderClaimAsync(syncRecord.Id, repairToken, async claim =>
 					{
-						await complete(YnabSyncStatus.Synced, ynabTransaction.Id, null);
+						await claim.CompleteAsync(YnabSyncStatus.Synced, ynabTransaction.Id, null);
 						return true;
 					});
 				}
 			}
 
-			return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.AlreadySynced, ynabTransaction.Id, null, null);
+			return new(new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.AlreadySynced, ynabTransaction.Id, null, null));
 		}
 
 		Guid? claim = await syncRecordService.TryClaimMemoUpdateAsync(syncRecord.Id, cancellationToken);
 		if (claim is not Guid claimToken)
 		{
-			return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Failed, null, MemoSyncInProgressError, null);
+			return new(new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Failed, null, MemoSyncInProgressError, null));
 		}
 
-		return await CompleteUnderClaimAsync(syncRecord.Id, claimToken, complete =>
-			WriteMemoUnderClaimAsync(transaction, receipt, budgetId, ynabTransaction.Id, receiptLink, complete, cancellationToken));
+		return await CompleteUnderClaimAsync(syncRecord.Id, claimToken, claim =>
+			WriteMemoUnderClaimAsync(transaction, receipt, budgetId, ynabTransaction.Id, receiptLink, claim, cancellationToken));
 	}
 
-	private delegate Task MemoCompletion(YnabSyncStatus status, string? ynabTransactionId, string? lastError);
-
-	private async Task<YnabMemoSyncResult> WriteMemoUnderClaimAsync(
+	private async Task<MemoAttempt> WriteMemoUnderClaimAsync(
 		TransactionEntity transaction, ReceiptEntity receipt, string budgetId, string ynabTransactionId,
-		string receiptLink, MemoCompletion complete, CancellationToken cancellationToken)
+		string receiptLink, MemoClaim claim, CancellationToken cancellationToken)
 	{
 		// Read the destination under the claim. A snapshot taken before the claim can
 		// predate another attempt's PATCH or an edit made in YNAB, and writing a memo
 		// computed from it would overwrite them.
-		YnabTransaction? current;
+		YnabTransactionLookup lookup;
 		try
 		{
-			current = await ynabClient.GetTransactionAsync(budgetId, ynabTransactionId, cancellationToken);
+			lookup = await ynabClient.LookUpTransactionAsync(budgetId, ynabTransactionId, cancellationToken);
 		}
 		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 		{
@@ -318,27 +443,31 @@ public class YnabMemoSyncService(
 			logger.LogError(ex, "Failed to read YNAB transaction {YnabTransactionId} before updating its memo", ynabTransactionId);
 			// The match stands even though the memo was not written: keep the binding so a
 			// push never sends this payment to YNAB a second time.
-			await complete(YnabSyncStatus.Failed, ynabTransactionId, ex.Message);
-			return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Failed, null, ex.Message, null);
+			await claim.CompleteAsync(YnabSyncStatus.Failed, ynabTransactionId, ex.Message);
+			return new(new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Failed, null, ex.Message, null));
 		}
 
-		if (current is null)
+		if (lookup is not YnabTransactionLookup.Found { Transaction: var current })
 		{
-			const string notFound = "YNAB transaction not found.";
-			await complete(YnabSyncStatus.Failed, null, notFound);
-			return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Failed, null, notFound, null);
+			// The target is not there. The record keeps whatever binding it already had (none
+			// is added): only the stale-binding check before matching drops a binding, so the
+			// payment is re-matched before it can become free to push.
+			bool gone = lookup is YnabTransactionLookup.Gone;
+			string error = gone ? YnabTransactionNotFoundError : YnabTransactionUnconfirmedError;
+			await claim.CompleteAsync(YnabSyncStatus.Failed, null, error);
+			return new(new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Failed, null, error, null), TargetGone: gone);
 		}
 
 		if (current.Memo is not null && current.Memo.Contains(receiptLink))
 		{
-			await complete(YnabSyncStatus.Synced, current.Id, null);
-			return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.AlreadySynced, current.Id, null, null);
+			await claim.CompleteAsync(YnabSyncStatus.Synced, current.Id, null);
+			return new MemoAttempt(new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.AlreadySynced, current.Id, null, null));
 		}
 
 		if (string.Equals(current.ClearedStatus, ReconciledClearedStatus, StringComparison.OrdinalIgnoreCase))
 		{
 			// Nothing was attempted, so the claim is released without recording an outcome.
-			return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.ReconciledSkipped, current.Id, "YNAB transaction is reconciled.", null);
+			return new MemoAttempt(new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.ReconciledSkipped, current.Id, "YNAB transaction is reconciled.", null));
 		}
 
 		string newMemo = FormatMemo(current.Memo, receiptLink);
@@ -355,16 +484,26 @@ public class YnabMemoSyncService(
 		catch (Exception ex)
 		{
 			logger.LogError(ex, "Failed to update YNAB memo for transaction {YnabTransactionId}", current.Id);
-			// The transaction exists in YNAB; only the memo write failed. Keep the binding so
-			// a push never sends this payment to YNAB a second time.
-			await complete(YnabSyncStatus.Failed, current.Id, ex.Message);
-			return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Failed, null, ex.Message, null);
+			// The transaction exists in YNAB either way. Keep the binding so a push never
+			// sends this payment to YNAB a second time.
+			if (YnabWriteFailure.IsDefiniteRejection(ex))
+			{
+				await claim.CompleteAsync(YnabSyncStatus.Failed, current.Id, ex.Message);
+				return new MemoAttempt(new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Failed, null, ex.Message, null));
+			}
+
+			// A timeout, server error or dropped connection may follow a PATCH that YNAB
+			// applied. The next attempt reads YNAB under its claim and settles the outcome.
+			string unknown = $"YNAB may have applied the memo: {ex.Message}. Sync again to confirm.";
+			await claim.CompleteAsync(YnabSyncStatus.Unknown, current.Id, unknown);
+			return new MemoAttempt(new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Failed, null, unknown, null));
 		}
 
-		// YNAB already holds the link, so the sync succeeded even if recording it fails;
-		// the next attempt then finds the link and repairs the local record.
-		await complete(YnabSyncStatus.Synced, current.Id, null);
-		return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Synced, current.Id, null, null);
+		// YNAB already holds the link, so the sync succeeded even if recording it fails.
+		// Recording is retried; if it still fails, the next attempt finds the link and
+		// repairs the local record.
+		await claim.CompleteAsync(YnabSyncStatus.Synced, current.Id, null);
+		return new MemoAttempt(new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Synced, current.Id, null, null));
 	}
 
 	/// <summary>
@@ -374,39 +513,74 @@ public class YnabMemoSyncService(
 	/// lease. A failed completion or release write is logged and never replaces the attempt's
 	/// own outcome: the remote state is authoritative and the next attempt repairs the record.
 	/// </summary>
-	private async Task<T> CompleteUnderClaimAsync<T>(Guid syncRecordId, Guid claimToken, Func<MemoCompletion, Task<T>> work)
+	private async Task<T> CompleteUnderClaimAsync<T>(Guid syncRecordId, Guid claimToken, Func<MemoClaim, Task<T>> work)
 	{
-		bool settled = false;
-		async Task Complete(YnabSyncStatus status, string? ynabTransactionId, string? lastError)
-		{
-			try
-			{
-				await syncRecordService.CompleteMemoUpdateAsync(
-					syncRecordId, claimToken, status, ynabTransactionId, lastError, CancellationToken.None);
-				settled = true;
-			}
-			catch (Exception ex)
-			{
-				logger.LogWarning(ex, "Failed to record memo sync outcome {Status} on record {SyncRecordId}", status, syncRecordId);
-			}
-		}
-
+		MemoClaim claim = new(syncRecordService, logger, syncRecordId, claimToken, CompletionRetryDelays);
 		try
 		{
-			return await work(Complete);
+			return await work(claim);
 		}
 		finally
 		{
-			if (!settled)
+			await claim.ReleaseIfUnsettledAsync();
+		}
+	}
+
+	/// <summary>
+	/// One attempt's claim on a memo record. Recording an outcome releases the claim. A failed
+	/// recording is retried, so an outcome YNAB already holds does not wait for another sync.
+	/// </summary>
+	private sealed class MemoClaim(IYnabSyncRecordService syncRecordService, ILogger logger, Guid syncRecordId,
+		Guid claimToken, IReadOnlyList<TimeSpan> retryDelays)
+	{
+		private bool _settled;
+
+		public Task CompleteAsync(YnabSyncStatus status, string? ynabTransactionId, string? lastError) =>
+			RecordAsync(status, () => syncRecordService.CompleteMemoUpdateAsync(
+				syncRecordId, claimToken, status, ynabTransactionId, lastError, CancellationToken.None));
+
+		public Task CompleteNotFoundAsync(string missingYnabTransactionId, string lastError) =>
+			RecordAsync(YnabSyncStatus.Failed, () => syncRecordService.CompleteMemoUpdateNotFoundAsync(
+				syncRecordId, claimToken, missingYnabTransactionId, lastError, CancellationToken.None));
+
+		// A false result means the claim was taken over; the new holder records the outcome.
+		private async Task RecordAsync(YnabSyncStatus status, Func<Task<bool>> write)
+		{
+			for (int attempt = 0; ; attempt++)
 			{
 				try
 				{
-					await syncRecordService.ReleaseMemoUpdateClaimAsync(syncRecordId, claimToken);
+					await write();
+					_settled = true;
+					return;
+				}
+				catch (Exception ex) when (attempt < retryDelays.Count)
+				{
+					logger.LogWarning(ex, "Failed to record memo sync outcome {Status} on record {SyncRecordId}; retrying", status, syncRecordId);
+					await Task.Delay(retryDelays[attempt]);
 				}
 				catch (Exception ex)
 				{
-					logger.LogWarning(ex, "Failed to release memo sync claim on record {SyncRecordId}; it lapses with its lease", syncRecordId);
+					logger.LogWarning(ex, "Failed to record memo sync outcome {Status} on record {SyncRecordId}", status, syncRecordId);
+					return;
 				}
+			}
+		}
+
+		public async Task ReleaseIfUnsettledAsync()
+		{
+			if (_settled)
+			{
+				return;
+			}
+
+			try
+			{
+				await syncRecordService.ReleaseMemoUpdateClaimAsync(syncRecordId, claimToken);
+			}
+			catch (Exception ex)
+			{
+				logger.LogWarning(ex, "Failed to release memo sync claim on record {SyncRecordId}; it lapses with its lease", syncRecordId);
 			}
 		}
 	}

@@ -449,7 +449,7 @@ public class PushYnabTransactionsCommandHandler(
 					await LogPushEventAsync(request.ReceiptId, localTx.Id, success: true, errorMessage: null, CancellationToken.None);
 					continue;
 				}
-				catch (Exception createException) when (IsDefiniteCreateRejection(createException))
+				catch (Exception createException) when (YnabWriteFailure.IsDefiniteRejection(createException))
 				{
 					// This filter only surrounds CreateTransactionAsync. Failures from the
 					// reconciliation lookup above or inside the 409 recovery path cannot prove
@@ -559,12 +559,6 @@ public class PushYnabTransactionsCommandHandler(
 		string source = $"{receiptId:N}:{transactionId:N}:{JsonSerializer.Serialize(request)}";
 		return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(source)));
 	}
-
-	private static bool IsDefiniteCreateRejection(Exception exception) =>
-		exception is IYnabDefiniteRejection ||
-		exception is HttpRequestException httpException &&
-		httpException.StatusCode is >= System.Net.HttpStatusCode.BadRequest and < System.Net.HttpStatusCode.InternalServerError &&
-		httpException.StatusCode != System.Net.HttpStatusCode.RequestTimeout;
 
 	private async Task<bool> CompleteOrObserveSyncedAsync(
 		Guid operationId,
