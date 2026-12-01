@@ -237,6 +237,84 @@ describe("attemptTokenRefresh outcome", () => {
     await expect(refresh.attemptTokenRefresh()).resolves.toBe(false);
   });
 
+  // The waiting tab's storage listener, once it is registered after the refusal.
+  function storageListenerRegistration() {
+    const added = vi.spyOn(window, "addEventListener");
+    const removed = vi.spyOn(window, "removeEventListener");
+    const registered = async () => {
+      await vi.waitFor(() => expect(added.mock.calls.some(([type]) => type === "storage")).toBe(true));
+      return added.mock.calls.find(([type]) => type === "storage")![1];
+    };
+    return { registered, removed };
+  }
+
+  it("adopts tokens a sibling tab stores after this refresh was already refused", async () => {
+    refreshStatus = 401;
+    const rotatedAccess = jwt({ sub: "alice", exp: Math.floor(Date.now() / 1000) + 3600 });
+    auth.setTokens(jwt({ sub: "alice" }), "refresh");
+    const sessionVersion = auth.getSessionVersion();
+    const { registered } = storageListenerRegistration();
+    const started = performance.now();
+
+    const attempt = refresh.attemptTokenRefresh();
+    await registered();
+    expect(paths).toEqual(["/proxy/api/auth/refresh"]);
+    // The winning tab writes its rotation only now, after our 401 arrived.
+    localStorage.setItem("receipts_access_token", rotatedAccess);
+    localStorage.setItem("receipts_refresh_token", "rotated-elsewhere");
+    window.dispatchEvent(new Event("storage"));
+
+    await expect(attempt).resolves.toBe(true);
+    expect(performance.now() - started).toBeLessThan(refresh.SIBLING_ROTATION_WAIT_MS / 2);
+    expect(auth.getSessionVersion()).toBe(sessionVersion);
+    expect(auth.getAccessToken()).toBe(rotatedAccess);
+    expect(auth.getRefreshToken()).toBe("rotated-elsewhere");
+  });
+
+  it("ends the wait promptly with a refusal when another tab signs in a new session", async () => {
+    refreshStatus = 401;
+    auth.setTokens("stale-access", "refresh");
+    const sessionVersion = auth.getSessionVersion();
+    const { registered } = storageListenerRegistration();
+    const started = performance.now();
+
+    const attempt = refresh.attemptTokenRefresh();
+    await registered();
+    localStorage.setItem("receipts_session_id", "other-session");
+    localStorage.setItem("receipts_access_token", "other-access");
+    localStorage.setItem("receipts_refresh_token", "other-refresh");
+    window.dispatchEvent(new Event("storage"));
+
+    await expect(attempt).resolves.toBe(false);
+    expect(performance.now() - started).toBeLessThan(refresh.SIBLING_ROTATION_WAIT_MS / 2);
+    expect(auth.getSessionVersion()).not.toBe(sessionVersion);
+    expect(auth.getRefreshToken()).toBe("other-refresh");
+  });
+
+  it.each([
+    ["a sibling rotation", () => {
+      localStorage.setItem("receipts_refresh_token", "rotated-elsewhere");
+      window.dispatchEvent(new Event("storage"));
+    }],
+    ["a new session", () => {
+      localStorage.setItem("receipts_session_id", "other-session");
+      localStorage.setItem("receipts_refresh_token", "other-refresh");
+      window.dispatchEvent(new Event("storage"));
+    }],
+    ["the wait running out", () => {}],
+  ])("removes its storage listener once %s ends the wait", async (_name, end) => {
+    refreshStatus = 401;
+    auth.setTokens("stale-access", "refresh");
+    const { registered, removed } = storageListenerRegistration();
+
+    const attempt = refresh.attemptTokenRefresh();
+    const listener = await registered();
+    end();
+    await attempt;
+
+    expect(removed).toHaveBeenCalledWith("storage", listener);
+  });
+
   it("reports a successful refresh as true", async () => {
     auth.setTokens("stale-access", "refresh");
     await expect(refresh.attemptTokenRefresh()).resolves.toBe(true);

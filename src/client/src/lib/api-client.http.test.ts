@@ -555,4 +555,31 @@ describe("authenticated replay over native HTTP", () => {
     expect(errorBus.consumeLoginFlash()).toBeNull();
     expect(window.location.href).toBe("/receipts");
   });
+
+  it("replays with a sibling tab's rotation stored after the refusal already reached this tab", async () => {
+    // The server refuses our refresh before the winning tab has written its new tokens.
+    refreshStatus = 401;
+    auth.setTokens(aliceExpired, "valid-refresh");
+    const addListener = vi.spyOn(window, "addEventListener");
+    const pending = client.GET("/api/cards");
+    await vi.waitFor(() => expect(refreshRequests()).toHaveLength(1));
+    refreshGate.resolve();
+    await vi.waitFor(() =>
+      expect(addListener.mock.calls.some(([type]) => type === "storage")).toBe(true),
+    );
+    expect(auth.getRefreshToken()).toBe("valid-refresh");
+    localStorage.setItem("receipts_access_token", aliceRotated);
+    localStorage.setItem("receipts_refresh_token", "rotated-refresh");
+    window.dispatchEvent(new Event("storage"));
+
+    const { response } = await pending;
+
+    expect(response.status).toBe(200);
+    expect(businessRequests()).toHaveLength(2);
+    expect(businessRequests()[1].authorization).toBe(`Bearer ${aliceRotated}`);
+    expect(auth.getAccessToken()).toBe(aliceRotated);
+    expect(auth.getRefreshToken()).toBe("rotated-refresh");
+    expect(errorBus.consumeLoginFlash()).toBeNull();
+    expect(window.location.href).toBe("/receipts");
+  });
 });
