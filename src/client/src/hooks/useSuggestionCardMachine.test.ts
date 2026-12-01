@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useSuggestionCardMachine } from "./useSuggestionCardMachine";
 import type { SuggestionDecision } from "./useCategoryAssistance";
+import type { SuggestionCardState } from "@/lib/suggestion-card-state";
 
 const dismiss: SuggestionDecision = {
   kind: "dismiss",
@@ -9,43 +10,52 @@ const dismiss: SuggestionDecision = {
 };
 
 describe("useSuggestionCardMachine", () => {
-  it("reports an accepted action and renders the new state", () => {
+  it("returns the accepted state and renders it", () => {
     const { result } = renderHook(() => useSuggestionCardMachine());
-    let accepted: boolean | undefined;
+    let accepted: SuggestionCardState | undefined;
 
     act(() => {
       accepted = result.current[1]({ type: "refreshStarted" });
     });
 
-    expect(accepted).toBe(true);
-    expect(result.current[0].refresh.phase).toBe("refreshing");
+    expect(accepted?.refresh.phase).toBe("refreshing");
+    expect(result.current[0]).toBe(accepted);
   });
 
-  it("reports a rejected action and keeps the state object", () => {
+  it("returns undefined for a rejected action and keeps the state object", () => {
     const { result } = renderHook(() => useSuggestionCardMachine());
     const before = result.current[0];
-    let accepted: boolean | undefined;
+    let accepted: SuggestionCardState | undefined = before;
 
     act(() => {
       accepted = result.current[1]({ type: "refreshSucceeded" });
     });
 
-    expect(accepted).toBe(false);
+    expect(accepted).toBeUndefined();
     expect(result.current[0]).toBe(before);
   });
 
   it("rejects a second start sent before a re-render", () => {
     const { result } = renderHook(() => useSuggestionCardMachine());
     const send = result.current[1];
-    const outcomes: boolean[] = [];
+    const outcomes: (SuggestionCardState | undefined)[] = [];
+    const start = {
+      type: "decisionStarted",
+      kind: "dismiss",
+      operationId: "op-1",
+    } as const;
 
     act(() => {
-      outcomes.push(send({ type: "decisionStarted", request: dismiss }));
-      outcomes.push(send({ type: "decisionStarted", request: dismiss }));
+      outcomes.push(send(start));
+      outcomes.push(send({ ...start, operationId: "op-2" }));
       outcomes.push(send({ type: "refreshStarted" }));
     });
 
-    expect(outcomes).toEqual([true, false, false]);
+    expect(outcomes[0]?.decision).toEqual({
+      phase: "submitting",
+      request: dismiss,
+    });
+    expect(outcomes.slice(1)).toEqual([undefined, undefined]);
     expect(result.current[0].decision).toEqual({
       phase: "submitting",
       request: dismiss,
@@ -57,7 +67,7 @@ describe("useSuggestionCardMachine", () => {
     const send = result.current[1];
 
     act(() => {
-      send({ type: "selectionChanged", selected: ["item-1"] });
+      send({ type: "itemToggled", itemId: "item-1", checked: true });
     });
 
     expect(result.current[1]).toBe(send);

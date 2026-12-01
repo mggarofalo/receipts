@@ -47,11 +47,48 @@ export type SuggestionCardState = {
   choice?: CategoryChoice;
 };
 
+/** What the server holds for the actor's review preference right now. */
+export type ReviewPreferenceSnapshot = {
+  revision: ReviewRequest["expectedRevision"];
+  state: ReviewRequest["state"];
+  excludedItemIds: string[];
+};
+
+/** The review change the actor asked for; the reducer fills in the items. */
+export type ReviewIntent =
+  | { kind: "setState"; state: ReviewRequest["state"] }
+  | { kind: "excludeSelected" }
+  | { kind: "includeExcludedSelected" };
+
+/**
+ * Facts from outside the card that an accept needs: the loaded taxonomy
+ * revision, the proposed category in it, and the items the current page
+ * offers. The selection and the chosen category come from the card's state.
+ */
+export type AcceptContext = {
+  taxonomyRevisionId?: string;
+  proposedChoice?: CategoryChoice;
+  eligibleItemIds: readonly string[];
+};
+
+/** Asks to start a decision; the reducer builds the request from its state. */
+export type DecisionStart =
+  | { kind: "accept"; operationId: string; context: AcceptContext }
+  | { kind: "dismiss"; operationId: string };
+
+/** Asks to save a new review preference built from the card's state. */
+export type ReviewStart = {
+  operationId: string;
+  preference: ReviewPreferenceSnapshot;
+  intent: ReviewIntent;
+};
+
 export type SuggestionCardAction =
-  | { type: "selectionChanged"; selected: string[] }
-  | { type: "excludedSelectionChanged"; excludedSelected: string[] }
+  | { type: "itemToggled"; itemId: string; checked: boolean }
+  | { type: "selectionCleared" }
+  | { type: "excludedItemToggled"; itemId: string; checked: boolean }
   | { type: "choiceChanged"; choice?: CategoryChoice }
-  | { type: "decisionStarted"; request: SuggestionDecision }
+  | ({ type: "decisionStarted" } & DecisionStart)
   | {
       type: "decisionSucceeded";
       kind: SuggestionDecision["kind"];
@@ -59,12 +96,18 @@ export type SuggestionCardAction =
       affectedItemCount: number;
     }
   | { type: "decisionFailed"; conflict: boolean; text: string }
-  | { type: "reviewStarted"; request: ReviewRequest }
+  | ({ type: "reviewStarted" } & ReviewStart)
+  | { type: "reviewRetried" }
   | { type: "reviewSucceeded" }
   | { type: "reviewFailed"; conflict: boolean; text: string }
   | { type: "refreshStarted" }
   | { type: "refreshSucceeded" }
   | { type: "refreshFailed"; text: string };
+
+/** One accept carries at most this many items. */
+export const MAX_SELECTED_ITEMS = 100;
+/** The server keeps at most this many exclusions per preference. */
+export const MAX_EXCLUDED_ITEMS = 1000;
 
 export const initialSuggestionCardState: SuggestionCardState = {
   decision: { phase: "idle" },
@@ -144,32 +187,166 @@ export function canRefresh(state: SuggestionCardState) {
   );
 }
 
+/** The category an accept would apply: the actor's choice, else the proposal. */
+export function effectiveChoice(
+  state: SuggestionCardState,
+  proposedChoice?: CategoryChoice,
+) {
+  return state.choice ?? proposedChoice;
+}
+
+/**
+ * The decision request `start` would send from `state`, or undefined when the
+ * card cannot start it. An unconfirmed decision is resent unchanged; anything
+ * else is built from the state's selection and category, so the request always
+ * matches the state that accepted it.
+ */
+export function decisionRequest(
+  state: SuggestionCardState,
+  start: DecisionStart,
+): SuggestionDecision | undefined {
+  if (!canStartDecision(state, start.kind)) return undefined;
+  if (start.kind === "dismiss") {
+    return (
+      retryableDecision(state) ?? {
+        kind: "dismiss",
+        body: { operationId: start.operationId },
+      }
+    );
+  }
+  // A review save in flight may clear the selection the accept is built from.
+  if (state.review.phase !== "idle") return undefined;
+  const retry = retryableDecision(state);
+  if (retry) return retry;
+  const { context } = start;
+  const choice = effectiveChoice(state, context.proposedChoice);
+  const { selected } = state;
+  if (
+    selected.length === 0 ||
+    selected.length > MAX_SELECTED_ITEMS ||
+    !selected.every((id) => context.eligibleItemIds.includes(id)) ||
+    !choice?.categoryId ||
+    !context.taxonomyRevisionId ||
+    choice.taxonomyRevisionId !== context.taxonomyRevisionId
+  ) {
+    return undefined;
+  }
+  return {
+    kind: "accept",
+    body: {
+      operationId: start.operationId,
+      expectedTaxonomyRevision: context.taxonomyRevisionId,
+      itemIds: selected,
+      categoryId: choice.categoryId,
+    },
+  };
+}
+
+/** Whether the card could start this decision now (for enabling its button). */
+export function canDecide(
+  state: SuggestionCardState,
+  kind: SuggestionDecision["kind"],
+  context: AcceptContext,
+) {
+  const start: DecisionStart =
+    kind === "accept"
+      ? { kind, operationId: "", context }
+      : { kind, operationId: "" };
+  return decisionRequest(state, start) !== undefined;
+}
+
+/**
+ * The new review preference request `start` would save from `state`, or
+ * undefined when it cannot. Exclusion changes read the card's selections.
+ */
+export function reviewRequest(
+  state: SuggestionCardState,
+  start: ReviewStart,
+): ReviewRequest | undefined {
+  if (!canChangeReview(state)) return undefined;
+  const { preference, intent } = start;
+  let reviewState = preference.state;
+  let excludedItemIds = preference.excludedItemIds;
+  switch (intent.kind) {
+    case "setState":
+      if (intent.state === preference.state) return undefined;
+      reviewState = intent.state;
+      break;
+    case "excludeSelected":
+      if (state.selected.length === 0) return undefined;
+      excludedItemIds = [...new Set([...excludedItemIds, ...state.selected])];
+      if (excludedItemIds.length > MAX_EXCLUDED_ITEMS) return undefined;
+      break;
+    case "includeExcludedSelected":
+      if (state.excludedSelected.length === 0) return undefined;
+      excludedItemIds = excludedItemIds.filter(
+        (id) => !state.excludedSelected.includes(id),
+      );
+      break;
+  }
+  return {
+    operationId: start.operationId,
+    expectedRevision: preference.revision,
+    state: reviewState,
+    excludedItemIds,
+  };
+}
+
+/** Whether the card could save this review change now. */
+export function canSaveReview(
+  state: SuggestionCardState,
+  start: Omit<ReviewStart, "operationId">,
+) {
+  return reviewRequest(state, { ...start, operationId: "" }) !== undefined;
+}
+
+function toggled(values: string[], id: string, checked: boolean) {
+  if (checked) return values.includes(id) ? values : [...values, id];
+  return values.includes(id) ? values.filter((value) => value !== id) : values;
+}
+
 export function suggestionCardReducer(
   state: SuggestionCardState,
   action: SuggestionCardAction,
 ): SuggestionCardState {
   switch (action.type) {
-    case "selectionChanged":
-      return decisionInputsLocked(state)
+    case "itemToggled": {
+      if (decisionInputsLocked(state)) return state;
+      const selected = toggled(state.selected, action.itemId, action.checked);
+      return selected === state.selected || selected.length > MAX_SELECTED_ITEMS
         ? state
-        : { ...state, selected: action.selected };
-    case "excludedSelectionChanged":
-      return canChangeReview(state)
-        ? { ...state, excludedSelected: action.excludedSelected }
-        : state;
+        : { ...state, selected };
+    }
+    case "selectionCleared":
+      return decisionInputsLocked(state) || state.selected.length === 0
+        ? state
+        : { ...state, selected: [] };
+    case "excludedItemToggled": {
+      if (!canChangeReview(state)) return state;
+      const excludedSelected = toggled(
+        state.excludedSelected,
+        action.itemId,
+        action.checked,
+      );
+      return excludedSelected === state.excludedSelected
+        ? state
+        : { ...state, excludedSelected };
+    }
     case "choiceChanged":
       return decisionInputsLocked(state)
         ? state
         : { ...state, choice: action.choice };
 
-    case "decisionStarted":
-      if (!canStartDecision(state, action.request.kind)) return state;
+    case "decisionStarted": {
+      const request = decisionRequest(state, action);
+      if (!request) return state;
       return {
         ...state,
-        decision: { phase: "submitting", request: action.request },
+        decision: { phase: "submitting", request },
         // An older refresh error no longer describes the card.
         refresh: { phase: "idle" },
       };
+    }
     case "decisionSucceeded": {
       if (state.decision.phase !== "submitting") return state;
       const notice: Notice = {
@@ -205,15 +382,20 @@ export function suggestionCardReducer(
     }
 
     case "reviewStarted": {
-      const retry = retryableReview(state);
-      const allowed = retry
-        ? canRetryReview(state) &&
-          retry.operationId === action.request.operationId
-        : canChangeReview(state);
-      if (!allowed) return state;
+      const request = reviewRequest(state, action);
+      if (!request) return state;
       return {
         ...state,
-        review: { phase: "saving", request: action.request },
+        review: { phase: "saving", request },
+        refresh: { phase: "idle" },
+      };
+    }
+    case "reviewRetried": {
+      const request = retryableReview(state);
+      if (!request || !canRetryReview(state)) return state;
+      return {
+        ...state,
+        review: { phase: "saving", request },
         refresh: { phase: "idle" },
       };
     }
