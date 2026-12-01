@@ -222,11 +222,49 @@ describe("dialogReset", () => {
     expect(mergeCardsDialogReducer(state, { type: "dialogReset" })).toBe(state);
   });
 
+  it("resets the inputs of a first merge in flight, but keeps it merging", () => {
+    const before = merging();
+    const state = from(before, { type: "dialogReset" });
+    expect(state).toMatchObject({ targetMode: "existing", targetAccountId: "", newAccountName: "", includedCardIds: [] });
+    // A merge with no resolution has nothing to drop, so the attempt itself is untouched.
+    expect(state.submission).toBe(before.submission);
+    expect(isBusy(state)).toBe(true);
+    expect(isMerging(state)).toBe(true);
+  });
+
+  it("resets the inputs of a conflict resubmit in flight and drops its resolution", () => {
+    const state = from(resubmitting(), { type: "dialogReset" });
+    expect(state).toMatchObject({ targetMode: "existing", targetAccountId: "", newAccountName: "", includedCardIds: [] });
+    expect(state.submission).toEqual({ phase: "merging", resolution: null });
+    expect(conflictResolution(state)).toBeNull();
+    expect(isTargetLocked(state)).toBe(false);
+    expect(isBusy(state)).toBe(true);
+    expect(isMerging(state)).toBe(true);
+  });
+
+  it("lets a reset conflict resubmit end in idle, not back in the old conflict", () => {
+    const state = from(resubmitting(), { type: "dialogReset" }, { type: "attemptEnded" });
+    expect(state.submission).toEqual({ phase: "idle" });
+    expect(isTargetLocked(state)).toBe(false);
+  });
+
   it.each<[string, () => MergeCardsDialogState]>([
     ["a first merge", merging],
     ["a conflict resubmit", resubmitting],
-  ])("is a no-op while %s is in flight", (_, build) => {
-    const state = build();
+  ])("keeps the created account while %s is in flight", (_, build) => {
+    const state = from(
+      build(),
+      { type: "accountCreated", account: { id: "new-1", name: "Fresh" } },
+      { type: "dialogReset" },
+    );
+    expect(state.createdAccount).toEqual({ id: "new-1", name: "Fresh" });
+  });
+
+  it.each<[string, () => MergeCardsDialogState]>([
+    ["a first merge", merging],
+    ["a conflict resubmit", resubmitting],
+  ])("keeps the identity of a reset dialog while %s is in flight", (_, build) => {
+    const state = from(build(), { type: "dialogReset" });
     expect(mergeCardsDialogReducer(state, { type: "dialogReset" })).toBe(state);
   });
 });

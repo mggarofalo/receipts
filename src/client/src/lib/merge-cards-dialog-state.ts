@@ -95,23 +95,42 @@ export const initialMergeCardsDialogState: MergeCardsDialogState = {
  */
 function resetInputs(state: MergeCardsDialogState): MergeCardsDialogState {
   const initial = initialMergeCardsDialogState;
-  // A target still being prepared keeps the dialog busy until that attempt ends, so a
-  // quick reopen cannot start a second one beside it.
-  const keepsSubmission = state.submission.phase === "preparingTarget" || state.submission.phase === "idle";
+  const submission = resetSubmission(state.submission);
   const alreadyReset =
     state.targetMode === initial.targetMode &&
     state.targetAccountId === initial.targetAccountId &&
     state.newAccountName === initial.newAccountName &&
     state.includedCardIds.length === 0 &&
-    keepsSubmission;
+    submission === state.submission;
   if (alreadyReset) return state;
   return {
     ...initial,
-    submission: keepsSubmission ? state.submission : { phase: "idle" },
+    submission,
     // Releasing the account is the component's job, because it has to delete it.
     // Dropping it here would lose track of it.
     createdAccount: state.createdAccount,
   };
+}
+
+/**
+ * What a reset leaves of the submit attempt.
+ *
+ * An attempt still in flight keeps the dialog busy until it ends, so a quick reopen
+ * cannot start a second one beside it. A merge in flight forgets the conflict it was
+ * resubmitted for: the caller can close the dialog mid-merge through `open`, and the
+ * mapping choice belonged to the session that closed. A conflict nobody is resolving
+ * any more goes back to idle.
+ */
+function resetSubmission(submission: SubmitFlow): SubmitFlow {
+  switch (submission.phase) {
+    case "idle":
+    case "preparingTarget":
+      return submission;
+    case "merging":
+      return submission.resolution ? { phase: "merging", resolution: null } : submission;
+    case "resolvingConflict":
+      return { phase: "idle" };
+  }
 }
 
 /** A submit attempt is in flight, so another must not start. */
@@ -176,8 +195,6 @@ export function mergeCardsDialogReducer(
     }
 
     case "dialogReset":
-      // Closing is refused while a merge is in flight, so there is nothing to reset.
-      if (isMerging(state)) return state;
       return resetInputs(state);
 
     case "submitStarted": {

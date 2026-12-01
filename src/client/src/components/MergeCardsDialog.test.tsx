@@ -956,6 +956,83 @@ describe("MergeCardsDialog", () => {
       expectFreshDialog();
     });
 
+    it("deletes the account once when the caller reopens mid-merge and the abandoned merge then conflicts", async () => {
+      const merge = deferred<unknown>();
+      businessPost.mockImplementation((url: string) =>
+        url === "/api/accounts" ? Promise.resolve(createdResponse) : merge.promise);
+      const user = userEvent.setup();
+      const { setOpen, onOpenChange } = renderCallerControlled();
+      await fillAndSubmitNewAccount(user);
+      await vi.waitFor(() => expect(callsTo("/api/cards/merge")).toHaveLength(1));
+
+      setOpen(false);
+      setOpen(true);
+      expect(await screen.findByRole("dialog")).toBeInTheDocument();
+      // The merge may still land on the account, so it survives until it settles.
+      await letAttemptSettle();
+      expect(createdAccountDeletes()).toHaveLength(0);
+
+      merge.resolve(mergeConflict);
+
+      // The reopened session never chose that account, so the old attempt releases it.
+      await vi.waitFor(() => expect(createdAccountDeletes()).toHaveLength(1));
+      await letAttemptSettle();
+      expect(createdAccountDeletes()).toHaveLength(1);
+      expectFreshDialog();
+      expect(onOpenChange).not.toHaveBeenCalled();
+    });
+
+    it("deletes a late-created account once when the caller reopens during creation", async () => {
+      const create = deferred<unknown>();
+      businessPost.mockImplementation((url: string) =>
+        url === "/api/accounts" ? create.promise : Promise.resolve(mergeOk));
+      const user = userEvent.setup();
+      const { setOpen, onOpenChange } = renderCallerControlled();
+      await fillAndSubmitNewAccount(user);
+      await vi.waitFor(() => expect(callsTo("/api/accounts")).toHaveLength(1));
+
+      setOpen(false);
+      setOpen(true);
+      expect(await screen.findByRole("dialog")).toBeInTheDocument();
+
+      create.resolve(createdResponse);
+
+      await vi.waitFor(() => expect(createdAccountDeletes()).toHaveLength(1));
+      await letAttemptSettle();
+      expect(createdAccountDeletes()).toHaveLength(1);
+      // The session that asked for the merge is gone, so nothing may land on the account.
+      expect(callsTo("/api/cards/merge")).toHaveLength(0);
+      expectFreshDialog();
+      expect(onOpenChange).not.toHaveBeenCalled();
+    });
+
+    it("shows fresh inputs on a reopen mid-merge, but holds submit until the old merge settles", async () => {
+      const merge = deferred<unknown>();
+      businessPost.mockImplementation((url: string) =>
+        url === "/api/accounts" ? Promise.resolve(createdResponse) : merge.promise);
+      const user = userEvent.setup();
+      const { setOpen } = renderCallerControlled();
+      await fillAndSubmitNewAccount(user);
+      await vi.waitFor(() => expect(callsTo("/api/cards/merge")).toHaveLength(1));
+
+      setOpen(false);
+      setOpen(true);
+      expect(await screen.findByRole("dialog")).toBeInTheDocument();
+      // The old inputs are gone straight away, before the merge has settled.
+      expect(screen.getByLabelText("New account")).not.toBeChecked();
+
+      // Filled-in inputs would allow a submit, but a second attempt must not start
+      // beside the one still in flight.
+      await user.click(screen.getByLabelText("New account"));
+      await user.type(screen.getByLabelText(/new account name/i), "Another Account");
+      expect(screen.getByRole("button", { name: /^merging/i })).toBeDisabled();
+
+      merge.resolve(mergeRejected);
+
+      await vi.waitFor(() => expect(screen.getByRole("button", { name: /^merge$/i })).toBeEnabled());
+      expect(createdAccountDeletes()).toHaveLength(1);
+    });
+
     it("refuses a close mid-merge, then closes and keeps the account once the merge lands", async () => {
       const { merge, user, onOpenChange } = await holdMergeIntoCreatedAccount();
 
