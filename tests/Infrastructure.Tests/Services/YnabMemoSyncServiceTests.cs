@@ -1421,6 +1421,56 @@ public class YnabMemoSyncServiceTests
 	}
 
 	[Fact]
+	public async Task ResolveMemoSync_ReplanOnReceiptWithOtherPayments_LeavesThemAloneAndHonoursTheirReservations()
+	{
+		// Arrange: payment A is bound to a transaction YNAB deleted. Its receipt has two other
+		// payments: B is bound to "yt-sib", the only candidate that would match A, and C is
+		// bound to another transaction YNAB also deleted.
+		SetupBudgetSelection(BudgetId);
+		ReceiptEntity receipt = CreateReceipt("Walmart");
+		TransactionEntity paymentA = CreateTransaction(receipt.Id, 25.50m);
+		TransactionEntity paymentB = CreateTransaction(receipt.Id, 25.50m);
+		TransactionEntity paymentC = CreateTransaction(receipt.Id, 10.00m);
+		_transactionRepoMock
+			.Setup(r => r.GetByIdAsync(paymentA.Id, It.IsAny<CancellationToken>()))
+			.ReturnsAsync(paymentA);
+		SetupReceiptRepo(receipt);
+		SetupTransactionRepo(receipt.Id, [paymentA, paymentB, paymentC]);
+		Guid recordB = SetupMemoRecord(paymentB.Id, YnabSyncStatus.Synced, "yt-sib");
+		Guid recordC = SetupMemoRecord(paymentC.Id, YnabSyncStatus.Synced, "yt-c-gone");
+		MemoRecordState memoA = TrackMemoRecord(paymentA.Id, YnabSyncStatus.Synced, "yt-gone");
+		_ynabClientMock
+			.Setup(c => c.GetTransactionsByDateAsync(BudgetId, paymentA.Date, It.IsAny<long?>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabTransactionsResult([CreateYnabTransaction("yt-sib", paymentA.Date, -25500, "Walmart")], 42));
+		_ynabClientMock
+			.Setup(c => c.LookUpTransactionAsync(BudgetId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabTransactionLookup.Gone());
+
+		// Act
+		YnabMemoSyncResult result = await _service.ResolveMemoSyncAsync(paymentA.Id, "yt-gone", CancellationToken.None);
+
+		// Assert: A drops its stale binding but does not take B's reserved transaction.
+		result.LocalTransactionId.Should().Be(paymentA.Id);
+		result.Outcome.Should().Be(YnabMemoSyncOutcome.Ambiguous);
+		result.AmbiguousCandidates.Should().ContainSingle().Which.Id.Should().Be("yt-sib");
+		memoA.Record.YnabTransactionId.Should().BeNull();
+		VerifyNoPatch();
+
+		// The other payments are neither repaired, claimed nor written, and C's stale binding
+		// is not even looked up.
+		foreach (Guid siblingRecord in new[] { recordB, recordC })
+		{
+			_syncRecordServiceMock.Verify(s => s.TryClaimMemoUpdateAsync(siblingRecord, It.IsAny<CancellationToken>()), Times.Never);
+			_syncRecordServiceMock.Verify(s => s.CompleteMemoUpdateAsync(siblingRecord, It.IsAny<Guid>(), It.IsAny<YnabSyncStatus>(),
+				It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+			_syncRecordServiceMock.Verify(s => s.CompleteMemoUpdateNotFoundAsync(siblingRecord, It.IsAny<Guid>(), It.IsAny<string>(),
+				It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+		}
+		_ynabClientMock.Verify(c => c.LookUpTransactionAsync(BudgetId, "yt-c-gone", It.IsAny<CancellationToken>()), Times.Never);
+		_syncRecordServiceMock.Verify(s => s.CreateAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<YnabSyncType>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Fact]
 	public async Task ResolveMemoSync_BudgetLevelNotFound_KeepsBindingWithoutClaimOrReplan()
 	{
 		// Arrange: YNAB answered 404 but did not confirm the budget, so the transaction may
