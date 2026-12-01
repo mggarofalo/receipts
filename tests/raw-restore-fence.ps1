@@ -7,7 +7,8 @@ $sqlFile = $null
 try {
     # A CRLF ledger (a saved file edited on Windows) and a CRLF checkout of scripts/restore.cs must both yield
     # LF-only SQL, or psql rejects the inline COPY with "end-of-copy marker does not match previous newline style".
-    Set-Content -LiteralPath $ledger -Value "2026-10-25,7`r`n2026-10-26,3`r`n" -NoNewline
+    # The last row also lacks a final newline, which must not glue the end-of-copy marker onto it.
+    Set-Content -LiteralPath $ledger -Value "2026-10-25,7`r`n2026-10-26,3" -NoNewline
     docker run --name $container -e POSTGRES_PASSWORD=test -d pgvector/pgvector:0.8.7-pg17 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not start disposable PostgreSQL' }
     $ready = $false
@@ -27,6 +28,8 @@ try {
     foreach ($arg in @('run', 'scripts/restore.cs', '--', '--test-fence-sql', $ledger)) { $start.ArgumentList.Add($arg) }
     $start.RedirectStandardOutput = $true
     $start.UseShellExecute = $false
+    # Process.Start resolves the relative script path against the process directory, which Set-Location does not move.
+    $start.WorkingDirectory = (Get-Location).ProviderPath
     $generate = [System.Diagnostics.Process]::Start($start)
     $output = [System.IO.File]::Create($sqlFile)
     try { $generate.StandardOutput.BaseStream.CopyTo($output) } finally { $output.Dispose() }
