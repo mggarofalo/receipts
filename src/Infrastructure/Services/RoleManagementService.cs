@@ -234,10 +234,14 @@ public sealed class RoleManagementService(
 	}
 
 	private Task<int> CountEnabledAdminsAsync(string adminRoleId, CancellationToken cancellationToken) =>
+		EnabledAdmins(adminRoleId).CountAsync(cancellationToken);
+
+	/// <summary>Members of the Admin role whose account an administrator has not disabled.</summary>
+	private IQueryable<ApplicationUser> EnabledAdmins(string adminRoleId) =>
 		context.UserRoles
 			.Where(membership => membership.RoleId == adminRoleId)
 			.Join(context.Users, membership => membership.UserId, user => user.Id, (_, user) => user)
-			.CountAsync(user => !(user.LockoutEnabled && user.LockoutEnd == ApplicationUser.DisabledLockoutEnd), cancellationToken);
+			.Where(user => !(user.LockoutEnabled && user.LockoutEnd == ApplicationUser.DisabledLockoutEnd));
 
 	private static RoleChangeResult FromIdentity(IdentityResult result)
 	{
