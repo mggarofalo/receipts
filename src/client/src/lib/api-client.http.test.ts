@@ -33,10 +33,14 @@ let finalBody: unknown;
 let client: typeof import("./api-client").client;
 let auth: typeof import("./auth");
 let errorBus: typeof import("./server-error-bus");
+let refresh: typeof import("./token-refresh");
 let cleanupListeners: Array<() => void>;
 // Access tokens that name a user, so another tab's rotation can be adopted.
 const aliceExpired = `e30.${btoa(JSON.stringify({ sub: "alice" }))}.sig`;
 const aliceRotated = `e30.${btoa(JSON.stringify({ sub: "alice", n: 2 }))}.sig`;
+// A rotation a connection can use: it carries an expiry well in the future.
+const aliceRotatedLive = `e30.${btoa(JSON.stringify({ sub: "alice", n: 3, exp: 4_102_444_800 }))}.sig`;
+const malloryAccess = `e30.${btoa(JSON.stringify({ sub: "mallory" }))}.sig`;
 const receiptId = "11111111-1111-1111-1111-111111111111";
 const receipt = {
   location: 'Café "North"',
@@ -53,6 +57,61 @@ const businessRequests = () =>
   requests.filter((r) => r.path !== "/api/auth/refresh");
 const refreshRequests = () =>
   requests.filter((r) => r.path === "/api/auth/refresh");
+
+// Polls on the event loop. vi.waitFor advances fake timers on every check, which would
+// run down the sibling-rotation wait that these tests drive by hand.
+async function eventually(assertion: () => void, timeoutMs = 2_000) {
+  const deadline = performance.now() + timeoutMs;
+  for (;;) {
+    try {
+      assertion();
+      return;
+    } catch (error) {
+      if (performance.now() > deadline) throw error;
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+}
+
+// Fakes only the clock of the sibling-rotation wait, so the loopback HTTP stack keeps working.
+function fakeWaitClock() {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+}
+
+// Settles the promise while the fake clock stands still. It fails, rather than hanging,
+// if the promise needs the wait's timer to fire.
+async function settledWithoutClock<T>(promise: Promise<T>): Promise<T> {
+  let settled = false;
+  promise.then(
+    () => {
+      settled = true;
+    },
+    () => {
+      settled = true;
+    },
+  );
+  await eventually(() =>
+    expect(settled, "settled before the wait timed out").toBe(true),
+  );
+  return promise;
+}
+
+// The refused refresh's storage listener, once its wait for a sibling tab has begun.
+function storageListenerRegistration() {
+  const added = vi.spyOn(window, "addEventListener");
+  const storageAdds = () =>
+    added.mock.calls.filter(([type]) => type === "storage");
+  const registered = () =>
+    eventually(() => expect(storageAdds().length).toBeGreaterThan(0));
+  return { registered, storageAdds };
+}
+
+// Counts session boundaries this tab observes, including any clearTokens of its own.
+function countSessionChanges() {
+  const changes = vi.fn();
+  cleanupListeners.push(auth.addSessionChangeListener(changes));
+  return changes;
+}
 
 beforeEach(async () => {
   vi.resetModules();
@@ -125,10 +184,13 @@ beforeEach(async () => {
   ({ client } = await import("./api-client"));
   auth = await import("./auth");
   errorBus = await import("./server-error-bus");
+  refresh = await import("./token-refresh");
   auth.setTokens("expired-access", "valid-refresh");
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   refreshGate.resolve();
   unauthorizedGate?.resolve();
   responseBodyGate?.resolve();
@@ -333,8 +395,13 @@ describe("authenticated replay over native HTTP", () => {
   it("terminates a failed refresh without replay and expires the current session", async () => {
     refreshStatus = 401;
     refreshGate.resolve();
+    fakeWaitClock();
+    const storage = storageListenerRegistration();
 
-    const result = await client.GET("/api/cards");
+    const pending = client.GET("/api/cards");
+    await storage.registered();
+    await vi.advanceTimersByTimeAsync(refresh.SIBLING_ROTATION_WAIT_MS);
+    const result = await pending;
 
     expect(result.error).toMatchObject({ status: 401 });
     expect(businessRequests()).toHaveLength(1);
@@ -555,4 +622,183 @@ describe("authenticated replay over native HTTP", () => {
     expect(errorBus.consumeLoginFlash()).toBeNull();
     expect(window.location.href).toBe("/receipts");
   });
+
+  it("replays with a sibling tab's rotation stored after the refusal already reached this tab", async () => {
+    // The server refuses our refresh before the winning tab has written its new tokens.
+    refreshStatus = 401;
+    auth.setTokens(aliceExpired, "valid-refresh");
+    const addListener = vi.spyOn(window, "addEventListener");
+    const pending = client.GET("/api/cards");
+    await vi.waitFor(() => expect(refreshRequests()).toHaveLength(1));
+    refreshGate.resolve();
+    await vi.waitFor(() =>
+      expect(addListener.mock.calls.some(([type]) => type === "storage")).toBe(true),
+    );
+    expect(auth.getRefreshToken()).toBe("valid-refresh");
+    localStorage.setItem("receipts_access_token", aliceRotated);
+    localStorage.setItem("receipts_refresh_token", "rotated-refresh");
+    window.dispatchEvent(new Event("storage"));
+
+    const { response } = await pending;
+
+    expect(response.status).toBe(200);
+    expect(businessRequests()).toHaveLength(2);
+    expect(businessRequests()[1].authorization).toBe(`Bearer ${aliceRotated}`);
+    expect(auth.getAccessToken()).toBe(aliceRotated);
+    expect(auth.getRefreshToken()).toBe("rotated-refresh");
+    expect(errorBus.consumeLoginFlash()).toBeNull();
+    expect(window.location.href).toBe("/receipts");
+  });
+
+  it("stops without clearing again or redirecting when another tab signs out during the wait", async () => {
+    refreshStatus = 401;
+    auth.setTokens(aliceExpired, "valid-refresh");
+    const sessionChanges = countSessionChanges();
+    const tokenRefreshes = vi.fn();
+    cleanupListeners.push(auth.addTokenRefreshListener(tokenRefreshes));
+    fakeWaitClock();
+    const storage = storageListenerRegistration();
+    const pending = client.GET("/api/cards").then(
+      (result) => ({ result, error: undefined }),
+      (error: unknown) => ({ result: undefined, error }),
+    );
+    refreshGate.resolve();
+    await storage.registered();
+
+    localStorage.removeItem("receipts_session_id");
+    localStorage.removeItem("receipts_access_token");
+    localStorage.removeItem("receipts_refresh_token");
+    window.dispatchEvent(new Event("storage"));
+    const outcome = await settledWithoutClock(pending);
+
+    // The request belonged to the session that just ended, so it is cancelled.
+    expect(outcome.error).toMatchObject({ name: "AbortError" });
+    // One boundary: the other tab's sign-out. This tab does not clear a second time.
+    expect(sessionChanges).toHaveBeenCalledOnce();
+    expect(tokenRefreshes).not.toHaveBeenCalled();
+    expect(auth.getAccessToken()).toBeNull();
+    expect(auth.getRefreshToken()).toBeNull();
+    expect(businessRequests()).toHaveLength(1);
+    expect(refreshRequests()).toHaveLength(1);
+    expect(errorBus.consumeLoginFlash()).toBeNull();
+    expect(window.location.href).toBe("/receipts");
+  });
+
+  it("does not replay with another user's tokens stored under the same session id during the wait", async () => {
+    refreshStatus = 401;
+    auth.setTokens(aliceExpired, "valid-refresh");
+    const sessionId = localStorage.getItem("receipts_session_id");
+    const sessionChanges = countSessionChanges();
+    const tokenRefreshes = vi.fn();
+    cleanupListeners.push(auth.addTokenRefreshListener(tokenRefreshes));
+    fakeWaitClock();
+    const storage = storageListenerRegistration();
+    const pending = client.GET("/api/cards").then(
+      (result) => ({ result, error: undefined }),
+      (error: unknown) => ({ result: undefined, error }),
+    );
+    refreshGate.resolve();
+    await storage.registered();
+
+    localStorage.setItem("receipts_access_token", malloryAccess);
+    localStorage.setItem("receipts_refresh_token", "mallory-refresh");
+    window.dispatchEvent(new Event("storage"));
+    const outcome = await settledWithoutClock(pending);
+
+    expect(localStorage.getItem("receipts_session_id")).toBe(sessionId);
+    expect(outcome.error).toMatchObject({ name: "AbortError" });
+    expect(businessRequests()).toHaveLength(1);
+    expect(tokenRefreshes).not.toHaveBeenCalled();
+    expect(sessionChanges).toHaveBeenCalledOnce();
+    // Mallory's credentials are neither adopted nor cleared by this tab.
+    expect(auth.getAccessToken()).toBe(malloryAccess);
+    expect(auth.getRefreshToken()).toBe("mallory-refresh");
+    expect(errorBus.consumeLoginFlash()).toBeNull();
+    expect(window.location.href).toBe("/receipts");
+  });
+
+  it.each(["adopt", "refuse"] as const)(
+    "lets two requests and a connection share one refused refresh and %s together",
+    async (ending) => {
+      refreshStatus = 401;
+      auth.setTokens(aliceExpired, "valid-refresh");
+      const sessionVersion = auth.getSessionVersion();
+      const sessionChanges = countSessionChanges();
+      // Note each response as the transport receives it, so the test knows when both
+      // requests' 401s have reached the refresh they share.
+      const nativeFetch = globalThis.fetch;
+      const delivered: number[] = [];
+      vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
+        const response = await nativeFetch(...args);
+        delivered.push(response.status);
+        return response;
+      });
+      fakeWaitClock();
+      const storage = storageListenerRegistration();
+
+      const settle = <T,>(promise: Promise<T>) =>
+        promise.then(
+          (value) => ({ value, error: undefined }),
+          (error: unknown) => ({ value: undefined, error }),
+        );
+      const first = settle(client.GET("/api/cards"));
+      const second = settle(client.GET("/api/cards"));
+      await eventually(() =>
+        expect(delivered.filter((status) => status === 401)).toHaveLength(2),
+      );
+      const connection = settle(
+        refresh.getConnectionAccessToken(
+          sessionVersion,
+          new AbortController().signal,
+        ),
+      );
+      refreshGate.resolve();
+      await storage.registered();
+
+      if (ending === "adopt") {
+        localStorage.setItem("receipts_access_token", aliceRotatedLive);
+        localStorage.setItem("receipts_refresh_token", "rotated-refresh");
+        window.dispatchEvent(new Event("storage"));
+      } else {
+        await vi.advanceTimersByTimeAsync(refresh.SIBLING_ROTATION_WAIT_MS);
+      }
+      const results = await settledWithoutClock(
+        Promise.all([first, second, connection]),
+      );
+
+      expect(refreshRequests()).toHaveLength(1);
+      expect(storage.storageAdds()).toHaveLength(1);
+      if (ending === "adopt") {
+        expect(results.map((r) => r.error)).toEqual([
+          undefined,
+          undefined,
+          undefined,
+        ]);
+        expect(results[0].value?.response.status).toBe(200);
+        expect(results[1].value?.response.status).toBe(200);
+        expect(results[2].value).toBe(aliceRotatedLive);
+        expect(businessRequests()).toHaveLength(4);
+        expect(
+          businessRequests()
+            .slice(2)
+            .map((r) => r.authorization),
+        ).toEqual([`Bearer ${aliceRotatedLive}`, `Bearer ${aliceRotatedLive}`]);
+        expect(sessionChanges).not.toHaveBeenCalled();
+        expect(errorBus.consumeLoginFlash()).toBeNull();
+        expect(window.location.href).toBe("/receipts");
+      } else {
+        // All three see the refusal. The first request to act on it expires the session
+        // once; that cancels the other request, and the connection reports the refusal.
+        expect(results[0].value?.response.status).toBe(401);
+        expect(results[1].error).toMatchObject({ name: "AbortError" });
+        expect(results[2].error).toBeInstanceOf(
+          refresh.ConnectionRefreshRefusedError,
+        );
+        expect(businessRequests()).toHaveLength(2);
+        expect(sessionChanges).toHaveBeenCalledOnce();
+        expect(auth.getAccessToken()).toBeNull();
+        expect(window.location.href).toBe("/login");
+      }
+    },
+  );
 });

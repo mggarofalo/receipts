@@ -28,8 +28,42 @@ function rotatedByAnotherTab(sessionVersion: number, refreshToken: string): bool
   return getSessionVersion() === sessionVersion && current !== null && current !== refreshToken;
 }
 
+/**
+ * How long a refused refresh waits for a sibling tab to store its rotation. The server keeps
+ * one refresh token per user, so when two tabs send the same token it rotates it for one and
+ * refuses the other. The refusal can reach this tab before the winner has written the new
+ * tokens; ending the session then would sign out every tab of a valid session.
+ */
+export const SIBLING_ROTATION_WAIT_MS = 1_500;
+
+/**
+ * Resolves when another tab rotates this session's tokens, when the session changes, or when
+ * the wait runs out. Rotations by other tabs arrive as storage events.
+ */
+function waitForSiblingRotation(sessionVersion: number, refreshToken: string): Promise<void> {
+  return new Promise((resolve) => {
+    const sessionSignal = getSessionSignal();
+    const finish = () => {
+      clearTimeout(timer);
+      window.removeEventListener("storage", check);
+      sessionSignal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const check = () => {
+      if (getSessionVersion() !== sessionVersion || rotatedByAnotherTab(sessionVersion, refreshToken)) {
+        finish();
+      }
+    };
+    const timer = setTimeout(finish, SIBLING_ROTATION_WAIT_MS);
+    window.addEventListener("storage", check);
+    sessionSignal.addEventListener("abort", finish, { once: true });
+    check();
+  });
+}
+
 async function refreshTokens(sessionVersion: number, refreshToken: string): Promise<RefreshOutcome> {
   const outcome = await requestRefresh(sessionVersion, refreshToken);
+  if (outcome === "refused") await waitForSiblingRotation(sessionVersion, refreshToken);
   if (outcome !== "refreshed" && rotatedByAnotherTab(sessionVersion, refreshToken)) {
     notifyTokenRefresh();
     return "refreshed";

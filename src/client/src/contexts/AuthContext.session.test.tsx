@@ -23,6 +23,7 @@ import { ApiKeys } from "@/pages/ApiKeys";
 import { useMyAuthAuditLog } from "@/hooks/useAuthAudit";
 import { clearTokens, getAccessToken, setTokens } from "@/lib/auth";
 import { client } from "@/lib/api-client";
+import { SIBLING_ROTATION_WAIT_MS } from "@/lib/token-refresh";
 import { createAppQueryClient } from "@/lib/query-client";
 import { toast } from "sonner";
 import {
@@ -329,9 +330,19 @@ it("clears the same cache and visible identity when refresh failure expires the 
     configurable: true,
     writable: true,
   });
+  // A refused refresh first waits for a sibling tab's rotation. Fake only that wait's
+  // clock, and run it out once the wait has begun.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const addListener = vi.spyOn(window, "addEventListener");
   try {
     await act(async () => {
-      await client.GET("/api/cards");
+      const request = client.GET("/api/cards");
+      // Poll on the event loop: vi.waitFor would advance the fake clock on every check.
+      while (!addListener.mock.calls.some(([type]) => type === "storage")) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      await vi.advanceTimersByTimeAsync(SIBLING_ROTATION_WAIT_MS);
+      await request;
     });
 
     expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
@@ -340,6 +351,8 @@ it("clears the same cache and visible identity when refresh failure expires the 
     );
     expect(window.location.href).toBe("/login");
   } finally {
+    addListener.mockRestore();
+    vi.useRealTimers();
     Object.defineProperty(window, "location", {
       value: originalLocation,
       configurable: true,
