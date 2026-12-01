@@ -209,14 +209,27 @@ it.each(["description", "item code", "store"] as const)(
 );
 
 it("does not expose or bind candidates before server fingerprint evidence is ready", async () => {
-  let release!: () => void;
-  let started = false;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  server.use(http.post("*/api/receipt-items/normalization-preview", async () => {
-    started = true;
-    await gate;
-    return HttpResponse.json({ sourceFingerprint: "obsolete-fingerprint", sourceAmbiguous: false,
-      excluded: false, candidates: [], total: 0, offset: 0, limit: 10 });
+  // Each source's preview waits on its own gate, so readiness is controlled by
+  // the test rather than by how long the debounce window happens to last.
+  type Gate = { started: boolean; opened: Promise<void>; release: () => void };
+  const gates = new Map<string, Gate>();
+  const gateFor = (source: string): Gate => {
+    let gate = gates.get(source);
+    if (!gate) {
+      let release!: () => void;
+      const opened = new Promise<void>((resolve) => { release = resolve; });
+      gate = { started: false, opened, release };
+      gates.set(source, gate);
+    }
+    return gate;
+  };
+  server.use(http.post("*/api/receipt-items/normalization-preview", async ({ request }) => {
+    const { source } = (await request.json()) as { source: { description: string } };
+    const gate = gateFor(source.description);
+    gate.started = true;
+    await gate.opened;
+    return HttpResponse.json({ sourceFingerprint: `fingerprint-for-${source.description}`,
+      sourceAmbiguous: false, excluded: false, candidates: [], total: 0, offset: 0, limit: 10 });
   }));
   const onChange = vi.fn();
   const user = userEvent.setup({ delay: null });
@@ -224,12 +237,22 @@ it("does not expose or bind candidates before server fingerprint evidence is rea
   const description = screen.getByPlaceholderText("Item description");
   await user.click(description);
   await user.paste(rawDescription);
-  await waitFor(() => expect(started).toBe(true));
+  await waitFor(() => expect(gateFor(rawDescription).started).toBe(true));
   await waitFor(() => expect(requests.length).toBeGreaterThan(0));
   expect(screen.queryByRole("option", { name: /Whole milk 1 gallon/ })).not.toBeInTheDocument();
+
+  // The old source's evidence arrives only after the text has moved on. The new
+  // source's candidates (the mock returns milk for every source) must stay
+  // hidden until the new source's own preview answers.
   fireEvent.change(description, { target: { value: "BREAD #7" } });
-  await act(async () => release());
+  await act(async () => gateFor(rawDescription).release());
+  await waitFor(() => expect(gateFor("BREAD #7").started).toBe(true));
+  await waitFor(() => expect(requests.some((url) => url.includes("BREAD"))).toBe(true));
   expect(screen.queryByRole("option", { name: /Whole milk 1 gallon/ })).not.toBeInTheDocument();
+
+  // Control: the new source's own evidence is what unlocks the option.
+  await act(async () => gateFor("BREAD #7").release());
+  expect(await screen.findByRole("option", { name: /Whole milk 1 gallon/ })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Add Item" }));
   await waitFor(() => expect(onChange).toHaveBeenCalled());
   expect(onChange.mock.calls[0][0][0]).toMatchObject({ description: "BREAD #7" });
