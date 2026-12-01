@@ -27,6 +27,16 @@ public sealed class EntityHubConnections : ILiveConnectionRevoker
 
 	public void Remove(string connectionId) => _connections.TryRemove(connectionId, out _);
 
+	/// <summary>
+	/// Whether <paramref name="connectionId"/> is an open connection that authenticated as
+	/// <paramref name="userId"/>. Requests name their own connection in a header the client controls,
+	/// so the server only trusts a name it can match to a connection it holds (RECEIPTS-1192).
+	/// </summary>
+	public bool IsOpenFor(string connectionId, string? userId) =>
+		userId is not null
+		&& _connections.TryGetValue(connectionId, out EntityHubConnection? connection)
+		&& string.Equals(connection.UserId, userId, StringComparison.Ordinal);
+
 	public void RevokeUser(string userId)
 	{
 		foreach (EntityHubConnection connection in _connections.Values)

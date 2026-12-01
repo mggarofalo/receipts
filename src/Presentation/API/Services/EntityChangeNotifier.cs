@@ -11,6 +11,7 @@ public sealed class EntityChangeNotifier : IEntityChangeNotifier, IDisposable
 {
 	private readonly IHubContext<EntityHub, IEntityHubClient> _hubContext;
 	private readonly IEntityHubAudience _audience;
+	private readonly EntityHubConnections _connections;
 	private readonly IHttpContextAccessor _httpContextAccessor;
 	private readonly ILogger<EntityChangeNotifier> _logger;
 	private readonly ConcurrentDictionary<(string EntityType, string ChangeType, string? UserId, string? AuthMethod, string? ConnectionId, bool SuppressToast), NotificationBucket> _pending = new();
@@ -22,15 +23,16 @@ public sealed class EntityChangeNotifier : IEntityChangeNotifier, IDisposable
 	private readonly SemaphoreSlim _flushGate = new(1, 1);
 	private int _disposed;
 
-	public EntityChangeNotifier(IHubContext<EntityHub, IEntityHubClient> hubContext, IEntityHubAudience audience, IHttpContextAccessor httpContextAccessor, ILogger<EntityChangeNotifier> logger)
-		: this(hubContext, audience, httpContextAccessor, TimeSpan.FromSeconds(1), logger)
+	public EntityChangeNotifier(IHubContext<EntityHub, IEntityHubClient> hubContext, IEntityHubAudience audience, EntityHubConnections connections, IHttpContextAccessor httpContextAccessor, ILogger<EntityChangeNotifier> logger)
+		: this(hubContext, audience, connections, httpContextAccessor, TimeSpan.FromSeconds(1), logger)
 	{
 	}
 
-	internal EntityChangeNotifier(IHubContext<EntityHub, IEntityHubClient> hubContext, IEntityHubAudience audience, IHttpContextAccessor httpContextAccessor, TimeSpan flushInterval, ILogger<EntityChangeNotifier>? logger = null)
+	internal EntityChangeNotifier(IHubContext<EntityHub, IEntityHubClient> hubContext, IEntityHubAudience audience, EntityHubConnections connections, IHttpContextAccessor httpContextAccessor, TimeSpan flushInterval, ILogger<EntityChangeNotifier>? logger = null)
 	{
 		_hubContext = hubContext;
 		_audience = audience;
+		_connections = connections;
 		_httpContextAccessor = httpContextAccessor;
 		_logger = logger ?? NullLogger<EntityChangeNotifier>.Instance;
 		_flushInterval = flushInterval;
@@ -106,9 +108,13 @@ public sealed class EntityChangeNotifier : IEntityChangeNotifier, IDisposable
 			: authType is not null
 				? "jwt"
 				: null;
-		// connectionId is client-supplied and untrusted; spoofing suppresses a toast
-		// but does not affect data integrity or query invalidation.
-		var connectionId = httpContext.Request.Headers["X-SignalR-Connection-Id"].FirstOrDefault();
+		// The header is client-supplied. It is part of the batch key, so an arbitrary value would let
+		// any caller open unbounded buckets between flushes. Keep it only when it names an open hub
+		// connection of the same user; otherwise the change is attributed to the user alone (RECEIPTS-1192).
+		var claimedConnectionId = httpContext.Request.Headers["X-SignalR-Connection-Id"].FirstOrDefault();
+		var connectionId = claimedConnectionId is not null && _connections.IsOpenFor(claimedConnectionId, userId)
+			? claimedConnectionId
+			: null;
 
 		return new NotificationOrigin(userId, authMethod, connectionId);
 	}
