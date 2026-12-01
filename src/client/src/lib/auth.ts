@@ -1,3 +1,5 @@
+import { decodeJwtPayload } from "@/lib/jwt";
+
 const LS_ACCESS_KEY = "receipts_access_token";
 const LS_REFRESH_KEY = "receipts_refresh_token";
 // Written by sign-in and password change, kept by token rotation, removed by
@@ -214,21 +216,21 @@ export interface JwtPayload {
 
 export function parseJwtPayload(token: string): JwtPayload | null {
   try {
-    const parts = token.split(".");
-    if (parts.length !== 3) return null;
-    const payload = JSON.parse(atob(parts[1]));
-    const userId =
+    const payload = decodeJwtPayload(token) as Record<string, unknown> | null;
+    if (!payload || typeof payload !== "object") return null;
+    const text = (value: unknown) => (typeof value === "string" ? value : "");
+    const userId = text(
       payload.sub ??
-      payload[
-        "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier"
-      ] ??
-      "";
-    const email =
+        payload[
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier"
+        ],
+    );
+    const email = text(
       payload.email ??
-      payload[
-        "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress"
-      ] ??
-      "";
+        payload[
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress"
+        ],
+    );
     const roleClaim =
       payload.role ??
       payload["http://schemas.microsoft.com/ws/2008/06/identity/claims/role"];

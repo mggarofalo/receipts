@@ -148,6 +148,25 @@ describe("credentials changed by another tab", () => {
     unsubscribeRefresh();
   });
 
+  it("adopts a rotation whose access token is base64url with - and _", async () => {
+    const session = getSessionVersion();
+    const otherTab = await openOtherTab();
+    // {"sub":"alice","n":10,"name":"Zoë ~?>"}: its encoding contains both - and _.
+    const base64urlAccess =
+      "e30.eyJzdWIiOiJhbGljZSIsIm4iOjEwLCJuYW1lIjoiWm_DqyB-Pz4ifQ.sig";
+
+    otherTab.setRefreshedTokens(
+      otherTab.getSessionVersion(),
+      "alice-refresh",
+      base64urlAccess,
+      "rotated-refresh",
+    );
+    deliverStorageEvent("receipts_refresh_token");
+
+    expect(getSessionVersion()).toBe(session);
+    expect(getAccessToken()).toBe(base64urlAccess);
+  });
+
   it("lets this tab rotate the tokens another tab already rotated", async () => {
     const otherTab = await openOtherTab();
     otherTab.setRefreshedTokens(
