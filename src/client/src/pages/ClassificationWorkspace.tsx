@@ -1,4 +1,4 @@
-import { useMemo, useReducer, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import type { components } from "@/generated/api";
@@ -28,13 +28,12 @@ import {
   canRetryReview,
   canStartDecision,
   decisionInputsLocked,
-  initialSuggestionCardState,
   isDecided,
   retryableDecision,
   retryableReview,
-  suggestionCardReducer,
   type Notice,
 } from "@/lib/suggestion-card-state";
+import { useSuggestionCardMachine } from "@/hooks/useSuggestionCardMachine";
 import { formatCurrency, formatDateTime } from "@/lib/format";
 import { RememberCategoryControl } from "@/components/categories/RememberCategory";
 import { AutomaticClassificationActivity } from "@/components/categories/AutomaticClassificationActivity";
@@ -365,10 +364,7 @@ function SuggestionCard({
   const cache = useQueryClient();
   const [open, setOpen] = useState(initiallyOpen);
   const [offset, setOffset] = useState(0);
-  const [state, dispatch] = useReducer(
-    suggestionCardReducer,
-    initialSuggestionCardState,
-  );
+  const [state, send] = useSuggestionCardMachine();
   const { selected, excludedSelected, choice, decision, review } = state;
   const inputsLocked = decisionInputsLocked(state);
   const reviewLocked = !canChangeReview(state);
@@ -423,8 +419,9 @@ function SuggestionCard({
   const canDismiss = canStartDecision(state, "dismiss");
 
   async function refreshReview() {
-    if (!canRefresh(state)) return;
-    dispatch({ type: "refreshStarted" });
+    // The reducer, not the rendered state, decides: two clicks can land
+    // before a re-render, and only the accepted one may touch the network.
+    if (!send({ type: "refreshStarted" })) return;
     try {
       await cache.refetchQueries(
         {
@@ -437,9 +434,9 @@ function SuggestionCard({
       await eligible.refetch({ throwOnError: true });
       await preference.refetch({ throwOnError: true });
       await taxonomy.refetch({ throwOnError: true });
-      dispatch({ type: "refreshSucceeded" });
+      send({ type: "refreshSucceeded" });
     } catch (error) {
-      dispatch({
+      send({
         type: "refreshFailed",
         text: extractErrorMessage(error) ?? "Could not refresh. Try again.",
       });
@@ -467,11 +464,11 @@ function SuggestionCard({
         ? retry
         : undefined;
     if (!request) return;
-    dispatch({ type: "reviewStarted", request });
+    if (!send({ type: "reviewStarted", request })) return;
     try {
       const result = await saveReviewPreference.mutateAsync(request);
       if (result.error || !result.data) {
-        dispatch({
+        send({
           type: "reviewFailed",
           conflict: result.response.status === 409,
           text:
@@ -491,9 +488,9 @@ function SuggestionCard({
       await cache.invalidateQueries({
         queryKey: queryKeys.categoryAssistanceItems(item.attemptId),
       });
-      dispatch({ type: "reviewSucceeded" });
+      send({ type: "reviewSucceeded" });
     } catch (error) {
-      dispatch({
+      send({
         type: "reviewFailed",
         conflict: false,
         text:
@@ -518,12 +515,12 @@ function SuggestionCard({
               categoryId: selectedChoice!.categoryId,
             },
           });
-    dispatch({ type: "decisionStarted", request });
+    if (!send({ type: "decisionStarted", request })) return;
     let saved: { affectedItemIds: string[]; categoryId?: string | null };
     try {
       const result = await decideSuggestion.mutateAsync(request);
       if (result.error || !result.data) {
-        dispatch({
+        send({
           type: "decisionFailed",
           conflict: result.response.status === 409,
           text:
@@ -534,7 +531,7 @@ function SuggestionCard({
       }
       saved = result.data;
     } catch (error) {
-      dispatch({
+      send({
         type: "decisionFailed",
         conflict: false,
         text:
@@ -544,7 +541,7 @@ function SuggestionCard({
       return;
     }
     // The decision is durable from here; cache refreshes cannot undo it.
-    dispatch({
+    send({
       type: "decisionSucceeded",
       kind: request.kind,
       categoryId: saved.categoryId,
@@ -756,7 +753,7 @@ function SuggestionCard({
                             checked={excludedSelected.includes(id)}
                             disabled={reviewLocked}
                             onChange={(event) =>
-                              dispatch({
+                              send({
                                 type: "excludedSelectionChanged",
                                 excludedSelected: event.target.checked
                                   ? [...excludedSelected, id]
@@ -848,7 +845,7 @@ function SuggestionCard({
                           selected.length >= 100)
                       }
                       onChange={(event) =>
-                        dispatch({
+                        send({
                           type: "selectionChanged",
                           selected: event.target.checked
                             ? [...selected, receiptItem.id]
@@ -891,7 +888,7 @@ function SuggestionCard({
                       variant="outline"
                       disabled={offset === 0 || inputsLocked}
                       onClick={() => {
-                        dispatch({ type: "selectionChanged", selected: [] });
+                        send({ type: "selectionChanged", selected: [] });
                         setOffset(Math.max(0, offset - 100));
                       }}
                     >
@@ -903,7 +900,7 @@ function SuggestionCard({
                         offset + 100 >= eligible.data.total || inputsLocked
                       }
                       onClick={() => {
-                        dispatch({ type: "selectionChanged", selected: [] });
+                        send({ type: "selectionChanged", selected: [] });
                         setOffset(offset + 100);
                       }}
                     >
@@ -921,7 +918,7 @@ function SuggestionCard({
                   suggestions={suggestions}
                   value={selectedChoice}
                   onValueChange={(next) =>
-                    dispatch({ type: "choiceChanged", choice: next })
+                    send({ type: "choiceChanged", choice: next })
                   }
                   loading={taxonomy.isPending}
                   error={taxonomy.isError}
