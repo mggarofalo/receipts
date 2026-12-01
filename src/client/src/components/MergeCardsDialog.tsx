@@ -74,7 +74,9 @@ export function MergeCardsDialog({
 }: MergeCardsDialogProps) {
   const queryClient = useQueryClient();
   const mountedRef = useRef(false);
-  const ownershipRef = useRef({ generation: 0, key: "", open: false, failed: false });
+  // `closes` counts the times the dialog's session ended while mounted. An attempt that
+  // sees it move knows its session was abandoned, even if the dialog has reopened since.
+  const ownershipRef = useRef({ generation: 0, closes: 0, key: "", open: false, failed: false });
 
   // The dialog's lifecycle lives in one reducer (see merge-cards-dialog-state.ts).
   // `latest` mirrors it synchronously because handleSubmit and the cleanup paths
@@ -87,6 +89,25 @@ export function MergeCardsDialog({
     latest.current = mergeCardsDialogReducer(latest.current, action);
     setState(latest.current);
   }, []);
+  // The close reset below sets state during render, where a ref must not be written.
+  // This brings the mirror up to date before any handler or awaited step can read it.
+  useLayoutEffect(() => {
+    latest.current = state;
+  }, [state]);
+
+  // A close the caller drives through `open` resets the inputs while rendering, not in
+  // an effect after the commit, so the closed dialog never renders its old inputs. A
+  // merge in flight keeps going; the reducer only drops the conflict it was resolving.
+  // The created account is not touched here: deleting it is a side effect, and the
+  // layout effect further down does it once nothing in flight can still need it.
+  const [renderedOpen, setRenderedOpen] = useState(open);
+  if (renderedOpen !== open) {
+    setRenderedOpen(open);
+    if (!open) {
+      const reset = mergeCardsDialogReducer(state, { type: "dialogReset" });
+      if (reset !== state) setState(reset);
+    }
+  }
   const { targetMode, targetAccountId, newAccountName, includedCardIds } = state;
   const resolution = conflictResolution(state);
   const conflict = resolution?.conflict ?? null;
@@ -135,30 +156,30 @@ export function MergeCardsDialog({
   }, [dispatch, discardCreatedAccount]);
 
   /**
-   * Ends the dialog's session once it is abandoned — closed by the user, closed by the
-   * caller through the `open` prop, or unmounted: the created account is released and
-   * the dialog goes back to its initial state, so a reopen never shows a conflict
-   * pinned to an account that has just been deleted.
+   * Releases the created account once the dialog is abandoned — closed by the user,
+   * closed by the caller through the `open` prop, or unmounted.
    *
-   * Every way of closing comes through here, so no path can do half of it. A merge in
-   * flight defers both: it may land on the account, so it settles first, and
-   * handleSubmit calls this again when it does.
+   * Every way of closing comes through here, so none can leak the account. A merge in
+   * flight defers the release: it may land on the account, so it settles first, and
+   * handleSubmit releases it when it does. The inputs are reset separately, by whatever
+   * closed the dialog, because a reset is state and the release is a side effect.
    */
-  const abandonIfClosed = useCallback(() => {
+  const releaseIfAbandoned = useCallback(() => {
     if (isMerging(latest.current)) return;
     if (mountedRef.current && ownershipRef.current.open) return;
     releaseCreatedAccount();
-    // An unmounted dialog has no state left to show, but its account still goes.
-    if (mountedRef.current) dispatch({ type: "dialogReset" });
-  }, [dispatch, releaseCreatedAccount]);
+  }, [releaseCreatedAccount]);
 
   function handleOpenChange(next: boolean) {
     if (!next) {
       // Once the merge is dispatched its target must not be deleted by close cleanup.
       if (isMerging(latest.current)) return;
-      ownershipRef.current.generation += 1;
-      ownershipRef.current.open = false;
-      abandonIfClosed();
+      const owner = ownershipRef.current;
+      owner.generation += 1;
+      if (owner.open) owner.closes += 1;
+      owner.open = false;
+      dispatch({ type: "dialogReset" });
+      releaseIfAbandoned();
     }
     onOpenChange(next);
   }
@@ -169,9 +190,9 @@ export function MergeCardsDialog({
     return () => {
       mountedRef.current = false;
       owner.generation += 1;
-      abandonIfClosed();
+      releaseIfAbandoned();
     };
-  }, [abandonIfClosed]);
+  }, [releaseIfAbandoned]);
 
   const accounts = accountsData ?? [];
   // Keyed on accountsData, not the `?? []` above: that fallback builds a fresh array
@@ -302,11 +323,13 @@ export function MergeCardsDialog({
   useLayoutEffect(() => {
     const owner = ownershipRef.current;
     if (owner.key !== inputKey || owner.open !== open) owner.generation += 1;
+    if (owner.open && !open) owner.closes += 1;
     owner.key = inputKey;
     owner.open = open;
     owner.failed = accountsQuery.isError || sourceCardsQuery.isError || previewQuery.isError;
-    if (!open) abandonIfClosed();
-  }, [inputKey, open, accountsQuery.isError, sourceCardsQuery.isError, previewQuery.isError, abandonIfClosed]);
+    // The inputs were already reset during render. Only the account is left to release.
+    if (!open) releaseIfAbandoned();
+  }, [inputKey, open, accountsQuery.isError, sourceCardsQuery.isError, previewQuery.isError, releaseIfAbandoned]);
 
   function includeMissingCards() {
     if (!sourcesReady) return;
@@ -384,6 +407,7 @@ export function MergeCardsDialog({
     event.preventDefault();
     if (isSubmitDisabled || isBusy(latest.current)) return;
     const generation = ownershipRef.current.generation;
+    const closes = ownershipRef.current.closes;
     const stillOwned = () => mountedRef.current && ownershipRef.current.open &&
       ownershipRef.current.generation === generation;
     dispatch({ type: "submitStarted", createsTarget: targetMode === "new" });
@@ -455,7 +479,11 @@ export function MergeCardsDialog({
       dispatch({ type: "attemptEnded" });
       // Navigation can close or unmount the dialog while an attempt is pending. A
       // late-created or failed-merge target is still this dialog's, so it goes now.
-      abandonIfClosed();
+      // That holds even when the caller reopened the dialog before the attempt
+      // settled: the new session never chose this account, and the close already
+      // reset the inputs that pointed at it.
+      if (ownershipRef.current.closes !== closes) releaseCreatedAccount();
+      else releaseIfAbandoned();
     }
   }
 
