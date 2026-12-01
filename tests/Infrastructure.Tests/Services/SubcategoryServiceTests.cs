@@ -34,6 +34,25 @@ public class SubcategoryServiceTests
 		_mockRepository.VerifyAll();
 	}
 
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task UpdateAsync_ReturnsTheRepositoryOutcome(bool repositoryResult)
+	{
+		// Arrange — false means a subcategory was deleted before the update locked it.
+		Domain.Core.Subcategory model = new(Guid.NewGuid(), "Produce", Guid.NewGuid());
+		_mockRepository
+			.Setup(r => r.UpdateAsync(It.Is<List<SubcategoryEntity>>(e => e.Count == 1 && e[0].Id == model.Id), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(repositoryResult);
+
+		// Act
+		bool result = await _service.UpdateAsync([model], CancellationToken.None);
+
+		// Assert
+		result.Should().Be(repositoryResult);
+		_mockRepository.VerifyAll();
+	}
+
 	[Fact]
 	public async Task RestoreAsync_WhenActiveNameConflict_ThrowsDuplicateEntityException_AndDoesNotRestore()
 	{

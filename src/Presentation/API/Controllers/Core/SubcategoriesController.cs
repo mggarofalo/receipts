@@ -115,32 +115,71 @@ public class SubcategoriesController(IMediator mediator, SubcategoryMapper mappe
 
 	[HttpPost(RouteCreate)]
 	[EndpointSummary("Create a single subcategory")]
-	public async Task<Ok<SubcategoryResponse>> CreateSubcategory([FromBody] CreateSubcategoryRequest model, CancellationToken cancellationToken = default)
+	[EndpointDescription("Creates a subcategory. Returns 400 when its category does not exist, and 409 Conflict while its category is in the trash (restore the category first).")]
+	public async Task<Results<Ok<SubcategoryResponse>, BadRequestProblem, ConflictProblem>> CreateSubcategory([FromBody] CreateSubcategoryRequest model, CancellationToken cancellationToken = default)
 	{
 		CreateSubcategoryCommand command = new([mapper.ToDomain(model)]);
-		List<Subcategory> subcategories = await mediator.Send(command, cancellationToken);
+		List<Subcategory> subcategories;
+		try
+		{
+			subcategories = await mediator.Send(command, cancellationToken);
+		}
+		catch (ParentCategoryUnavailableException ex) when (ex.Status == StatusCodes.Status409Conflict)
+		{
+			return ApiProblem.Conflict(ex);
+		}
+		catch (ParentCategoryUnavailableException ex)
+		{
+			return ApiProblem.BadRequest(ex);
+		}
 		await notifier.NotifyCreated(CommittedEntityType.Subcategory, subcategories[0].Id);
 		return TypedResults.Ok(mapper.ToResponse(subcategories[0]));
 	}
 
 	[HttpPost(RouteCreateBatch)]
 	[EndpointSummary("Create subcategories in batch")]
-	public async Task<Ok<List<SubcategoryResponse>>> CreateSubcategories([FromBody] List<CreateSubcategoryRequest> models, CancellationToken cancellationToken = default)
+	[EndpointDescription("Creates subcategories in one transaction. Returns 400 when any category does not exist, and 409 Conflict while any category is in the trash; nothing is created then.")]
+	public async Task<Results<Ok<List<SubcategoryResponse>>, BadRequestProblem, ConflictProblem>> CreateSubcategories([FromBody] List<CreateSubcategoryRequest> models, CancellationToken cancellationToken = default)
 	{
 		CreateSubcategoryCommand command = new([.. models.Select(mapper.ToDomain)]);
-		List<Subcategory> subcategories = await mediator.Send(command, cancellationToken);
+		List<Subcategory> subcategories;
+		try
+		{
+			subcategories = await mediator.Send(command, cancellationToken);
+		}
+		catch (ParentCategoryUnavailableException ex) when (ex.Status == StatusCodes.Status409Conflict)
+		{
+			return ApiProblem.Conflict(ex);
+		}
+		catch (ParentCategoryUnavailableException ex)
+		{
+			return ApiProblem.BadRequest(ex);
+		}
 		await notifier.NotifyBulkChanged(CommittedEntityType.Subcategory, CommittedChangeType.Created, subcategories.Select(s => s.Id));
 		return TypedResults.Ok(subcategories.Select(mapper.ToResponse).ToList());
 	}
 
 	[HttpPut(RouteUpdate)]
 	[EndpointSummary("Update a single subcategory")]
-	public async Task<Results<NoContent, NotFound>> UpdateSubcategory([FromRoute] Guid id, [FromBody] UpdateSubcategoryRequest model, CancellationToken cancellationToken = default)
+	[EndpointDescription("Updates a subcategory. Moving it to a category that does not exist returns 400; moving it to a category in the trash returns 409 Conflict.")]
+	public async Task<Results<NoContent, NotFound, BadRequestProblem, ConflictProblem>> UpdateSubcategory([FromRoute] Guid id, [FromBody] UpdateSubcategoryRequest model, CancellationToken cancellationToken = default)
 	{
 		// Route id is authoritative; ignore any mismatched body id (RECEIPTS-793).
 		model.Id = id;
 		UpdateSubcategoryCommand command = new([mapper.ToDomain(model)]);
-		bool result = await mediator.Send(command, cancellationToken);
+		bool result;
+		try
+		{
+			result = await mediator.Send(command, cancellationToken);
+		}
+		catch (ParentCategoryUnavailableException ex) when (ex.Status == StatusCodes.Status409Conflict)
+		{
+			return ApiProblem.Conflict(ex);
+		}
+		catch (ParentCategoryUnavailableException ex)
+		{
+			return ApiProblem.BadRequest(ex);
+		}
 
 		if (!result)
 		{
@@ -154,10 +193,23 @@ public class SubcategoriesController(IMediator mediator, SubcategoryMapper mappe
 
 	[HttpPut(RouteUpdateBatch)]
 	[EndpointSummary("Update subcategories in batch")]
-	public async Task<Results<NoContent, NotFound>> UpdateSubcategories([FromBody] List<UpdateSubcategoryRequest> models, CancellationToken cancellationToken = default)
+	[EndpointDescription("Updates subcategories in one transaction. Moving any to a category that does not exist returns 400; moving any to a category in the trash returns 409 Conflict; nothing is updated then.")]
+	public async Task<Results<NoContent, NotFound, BadRequestProblem, ConflictProblem>> UpdateSubcategories([FromBody] List<UpdateSubcategoryRequest> models, CancellationToken cancellationToken = default)
 	{
 		UpdateSubcategoryCommand command = new([.. models.Select(mapper.ToDomain)]);
-		bool result = await mediator.Send(command, cancellationToken);
+		bool result;
+		try
+		{
+			result = await mediator.Send(command, cancellationToken);
+		}
+		catch (ParentCategoryUnavailableException ex) when (ex.Status == StatusCodes.Status409Conflict)
+		{
+			return ApiProblem.Conflict(ex);
+		}
+		catch (ParentCategoryUnavailableException ex)
+		{
+			return ApiProblem.BadRequest(ex);
+		}
 
 		if (!result)
 		{

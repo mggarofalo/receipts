@@ -1444,7 +1444,10 @@ export interface paths {
         };
         /** Get a subcategory by ID */
         get: operations["GetSubcategoryById"];
-        /** Update a single subcategory */
+        /**
+         * Update a single subcategory
+         * @description Updates a subcategory. Moving it to a category that does not exist returns 400; moving it to a category in the trash returns 409 Conflict.
+         */
         put: operations["UpdateSubcategory"];
         post?: never;
         /**
@@ -1501,7 +1504,10 @@ export interface paths {
         /** Get all subcategories */
         get: operations["GetAllSubcategories"];
         put?: never;
-        /** Create a single subcategory */
+        /**
+         * Create a single subcategory
+         * @description Creates a subcategory. Returns 400 when its category does not exist, and 409 Conflict while its category is in the trash (restore the category first).
+         */
         post: operations["CreateSubcategory"];
         delete?: never;
         options?: never;
@@ -1517,9 +1523,15 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Update subcategories in batch */
+        /**
+         * Update subcategories in batch
+         * @description Updates subcategories in one transaction. Moving any to a category that does not exist returns 400; moving any to a category in the trash returns 409 Conflict; nothing is updated then.
+         */
         put: operations["UpdateSubcategories"];
-        /** Create subcategories in batch */
+        /**
+         * Create subcategories in batch
+         * @description Creates subcategories in one transaction. Returns 400 when any category does not exist, and 409 Conflict while any category is in the trash; nothing is created then.
+         */
         post: operations["CreateSubcategories"];
         delete?: never;
         options?: never;
@@ -12367,12 +12379,30 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Bad Request — the target category does not exist. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Conflict — the target category is in the trash; restore it first. ProblemDetails extensions include categoryId. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
         };
     };
@@ -12546,6 +12576,24 @@ export interface operations {
                     "application/json": components["schemas"]["SubcategoryResponse"];
                 };
             };
+            /** @description Bad Request — the category does not exist. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — the category is in the trash; restore it first. ProblemDetails extensions include categoryId. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     UpdateSubcategories: {
@@ -12568,12 +12616,30 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Bad Request — a target category does not exist; nothing is updated. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Conflict — a target category is in the trash; nothing is updated. ProblemDetails extensions include categoryId. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
         };
     };
@@ -12597,6 +12663,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubcategoryResponse"][];
+                };
+            };
+            /** @description Bad Request — a category does not exist; nothing is created. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — a category is in the trash; nothing is created. ProblemDetails extensions include categoryId. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };

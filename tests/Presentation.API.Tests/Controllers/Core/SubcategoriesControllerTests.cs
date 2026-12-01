@@ -226,9 +226,9 @@ public class SubcategoriesControllerTests
 
 		CreateSubcategoryRequest controllerInput = SubcategoryDtoGenerator.GenerateCreateRequest();
 
-		Ok<SubcategoryResponse> result = await _controller.CreateSubcategory(controllerInput);
+		Results<Ok<SubcategoryResponse>, BadRequestProblem, ConflictProblem> result = await _controller.CreateSubcategory(controllerInput);
 
-		SubcategoryResponse actualReturn = result.Value!;
+		SubcategoryResponse actualReturn = Assert.IsType<Ok<SubcategoryResponse>>(result.Result).Value!;
 		actualReturn.Should().BeEquivalentTo(expectedReturn);
 	}
 
@@ -262,9 +262,9 @@ public class SubcategoriesControllerTests
 
 		List<CreateSubcategoryRequest> controllerInput = SubcategoryDtoGenerator.GenerateCreateRequestList(2);
 
-		Ok<List<SubcategoryResponse>> result = await _controller.CreateSubcategories(controllerInput);
+		Results<Ok<List<SubcategoryResponse>>, BadRequestProblem, ConflictProblem> result = await _controller.CreateSubcategories(controllerInput);
 
-		List<SubcategoryResponse> actualReturn = result.Value!;
+		List<SubcategoryResponse> actualReturn = Assert.IsType<Ok<List<SubcategoryResponse>>>(result.Result).Value!;
 		actualReturn.Should().BeEquivalentTo(expectedReturn);
 	}
 
@@ -295,7 +295,7 @@ public class SubcategoriesControllerTests
 			It.IsAny<CancellationToken>()))
 			.ReturnsAsync(true);
 
-		Results<NoContent, NotFound> result = await _controller.UpdateSubcategory(controllerInput.Id, controllerInput);
+		Results<NoContent, NotFound, BadRequestProblem, ConflictProblem> result = await _controller.UpdateSubcategory(controllerInput.Id, controllerInput);
 
 		Assert.IsType<NoContent>(result.Result);
 	}
@@ -310,7 +310,7 @@ public class SubcategoriesControllerTests
 			It.IsAny<CancellationToken>()))
 			.ReturnsAsync(false);
 
-		Results<NoContent, NotFound> result = await _controller.UpdateSubcategory(controllerInput.Id, controllerInput);
+		Results<NoContent, NotFound, BadRequestProblem, ConflictProblem> result = await _controller.UpdateSubcategory(controllerInput.Id, controllerInput);
 
 		Assert.IsType<NotFound>(result.Result);
 	}
@@ -342,7 +342,7 @@ public class SubcategoriesControllerTests
 			It.IsAny<CancellationToken>()))
 			.ReturnsAsync(true);
 
-		Results<NoContent, NotFound> result = await _controller.UpdateSubcategories(controllerInput);
+		Results<NoContent, NotFound, BadRequestProblem, ConflictProblem> result = await _controller.UpdateSubcategories(controllerInput);
 
 		Assert.IsType<NoContent>(result.Result);
 	}
@@ -357,7 +357,7 @@ public class SubcategoriesControllerTests
 			It.IsAny<CancellationToken>()))
 			.ReturnsAsync(false);
 
-		Results<NoContent, NotFound> result = await _controller.UpdateSubcategories(controllerInput);
+		Results<NoContent, NotFound, BadRequestProblem, ConflictProblem> result = await _controller.UpdateSubcategories(controllerInput);
 
 		Assert.IsType<NotFound>(result.Result);
 	}
@@ -532,5 +532,161 @@ public class SubcategoriesControllerTests
 		conflict.Value.Detail.Should().Be("Cannot restore — its category 'Groceries' is in the trash. Restore the category first.");
 		conflict.Value.Extensions["categoryId"].Should().Be(categoryId);
 		_notifierMock.Verify(instance => instance.NotifyUpdated(It.IsAny<CommittedEntityType>(), It.IsAny<Guid>()), Times.Never);
+	}
+
+	// ── Parent category unavailable (RECEIPTS-1185) ─────────
+
+	[Fact]
+	public async Task CreateSubcategory_ReturnsConflict_WhenCategoryIsTrashed()
+	{
+		// Arrange
+		Guid categoryId = Guid.NewGuid();
+		ParentCategoryUnavailableException rejection = ParentCategoryUnavailableException.Trashed(categoryId, "Groceries");
+		_mediatorMock.Setup(m => m.Send(It.IsAny<CreateSubcategoryCommand>(), It.IsAny<CancellationToken>()))
+			.ThrowsAsync(rejection);
+
+		// Act
+		Results<Ok<SubcategoryResponse>, BadRequestProblem, ConflictProblem> result =
+			await _controller.CreateSubcategory(SubcategoryDtoGenerator.GenerateCreateRequest());
+
+		// Assert
+		AssertTrashedConflict(result.Result, categoryId);
+		_notifierMock.VerifyNoOtherCalls();
+	}
+
+	[Fact]
+	public async Task CreateSubcategory_ReturnsBadRequest_WhenCategoryIsMissing()
+	{
+		// Arrange
+		Guid categoryId = Guid.NewGuid();
+		_mediatorMock.Setup(m => m.Send(It.IsAny<CreateSubcategoryCommand>(), It.IsAny<CancellationToken>()))
+			.ThrowsAsync(ParentCategoryUnavailableException.Missing(categoryId));
+
+		// Act
+		Results<Ok<SubcategoryResponse>, BadRequestProblem, ConflictProblem> result =
+			await _controller.CreateSubcategory(SubcategoryDtoGenerator.GenerateCreateRequest());
+
+		// Assert
+		AssertMissingBadRequest(result.Result, categoryId);
+		_notifierMock.VerifyNoOtherCalls();
+	}
+
+	[Fact]
+	public async Task CreateSubcategories_ReturnsConflict_WhenACategoryIsTrashed()
+	{
+		// Arrange
+		Guid categoryId = Guid.NewGuid();
+		_mediatorMock.Setup(m => m.Send(It.IsAny<CreateSubcategoryCommand>(), It.IsAny<CancellationToken>()))
+			.ThrowsAsync(ParentCategoryUnavailableException.Trashed(categoryId, "Groceries"));
+
+		// Act
+		Results<Ok<List<SubcategoryResponse>>, BadRequestProblem, ConflictProblem> result =
+			await _controller.CreateSubcategories(SubcategoryDtoGenerator.GenerateCreateRequestList(2));
+
+		// Assert
+		AssertTrashedConflict(result.Result, categoryId);
+		_notifierMock.VerifyNoOtherCalls();
+	}
+
+	[Fact]
+	public async Task CreateSubcategories_ReturnsBadRequest_WhenACategoryIsMissing()
+	{
+		// Arrange
+		Guid categoryId = Guid.NewGuid();
+		_mediatorMock.Setup(m => m.Send(It.IsAny<CreateSubcategoryCommand>(), It.IsAny<CancellationToken>()))
+			.ThrowsAsync(ParentCategoryUnavailableException.Missing(categoryId));
+
+		// Act
+		Results<Ok<List<SubcategoryResponse>>, BadRequestProblem, ConflictProblem> result =
+			await _controller.CreateSubcategories(SubcategoryDtoGenerator.GenerateCreateRequestList(2));
+
+		// Assert
+		AssertMissingBadRequest(result.Result, categoryId);
+		_notifierMock.VerifyNoOtherCalls();
+	}
+
+	[Fact]
+	public async Task UpdateSubcategory_ReturnsConflict_WhenMovedToATrashedCategory()
+	{
+		// Arrange
+		Guid categoryId = Guid.NewGuid();
+		UpdateSubcategoryRequest controllerInput = SubcategoryDtoGenerator.GenerateUpdateRequest();
+		_mediatorMock.Setup(m => m.Send(It.IsAny<UpdateSubcategoryCommand>(), It.IsAny<CancellationToken>()))
+			.ThrowsAsync(ParentCategoryUnavailableException.Trashed(categoryId, "Groceries"));
+
+		// Act
+		Results<NoContent, NotFound, BadRequestProblem, ConflictProblem> result =
+			await _controller.UpdateSubcategory(controllerInput.Id, controllerInput);
+
+		// Assert
+		AssertTrashedConflict(result.Result, categoryId);
+		_notifierMock.VerifyNoOtherCalls();
+	}
+
+	[Fact]
+	public async Task UpdateSubcategory_ReturnsBadRequest_WhenMovedToAMissingCategory()
+	{
+		// Arrange
+		Guid categoryId = Guid.NewGuid();
+		UpdateSubcategoryRequest controllerInput = SubcategoryDtoGenerator.GenerateUpdateRequest();
+		_mediatorMock.Setup(m => m.Send(It.IsAny<UpdateSubcategoryCommand>(), It.IsAny<CancellationToken>()))
+			.ThrowsAsync(ParentCategoryUnavailableException.Missing(categoryId));
+
+		// Act
+		Results<NoContent, NotFound, BadRequestProblem, ConflictProblem> result =
+			await _controller.UpdateSubcategory(controllerInput.Id, controllerInput);
+
+		// Assert
+		AssertMissingBadRequest(result.Result, categoryId);
+		_notifierMock.VerifyNoOtherCalls();
+	}
+
+	[Fact]
+	public async Task UpdateSubcategories_ReturnsConflict_WhenAnyIsMovedToATrashedCategory()
+	{
+		// Arrange
+		Guid categoryId = Guid.NewGuid();
+		_mediatorMock.Setup(m => m.Send(It.IsAny<UpdateSubcategoryCommand>(), It.IsAny<CancellationToken>()))
+			.ThrowsAsync(ParentCategoryUnavailableException.Trashed(categoryId, "Groceries"));
+
+		// Act
+		Results<NoContent, NotFound, BadRequestProblem, ConflictProblem> result =
+			await _controller.UpdateSubcategories(SubcategoryDtoGenerator.GenerateUpdateRequestList(2));
+
+		// Assert
+		AssertTrashedConflict(result.Result, categoryId);
+		_notifierMock.VerifyNoOtherCalls();
+	}
+
+	[Fact]
+	public async Task UpdateSubcategories_ReturnsBadRequest_WhenAnyIsMovedToAMissingCategory()
+	{
+		// Arrange
+		Guid categoryId = Guid.NewGuid();
+		_mediatorMock.Setup(m => m.Send(It.IsAny<UpdateSubcategoryCommand>(), It.IsAny<CancellationToken>()))
+			.ThrowsAsync(ParentCategoryUnavailableException.Missing(categoryId));
+
+		// Act
+		Results<NoContent, NotFound, BadRequestProblem, ConflictProblem> result =
+			await _controller.UpdateSubcategories(SubcategoryDtoGenerator.GenerateUpdateRequestList(2));
+
+		// Assert
+		AssertMissingBadRequest(result.Result, categoryId);
+		_notifierMock.VerifyNoOtherCalls();
+	}
+
+	private static void AssertTrashedConflict(IResult result, Guid categoryId)
+	{
+		ConflictProblem conflict = Assert.IsType<ConflictProblem>(result);
+		conflict.Value!.Status.Should().Be(StatusCodes.Status409Conflict);
+		conflict.Value.Detail.Should().Be("Category 'Groceries' is in the trash. Restore it first, or choose another category.");
+		conflict.Value.Extensions["categoryId"].Should().Be(categoryId);
+	}
+
+	private static void AssertMissingBadRequest(IResult result, Guid categoryId)
+	{
+		BadRequestProblem badRequest = Assert.IsType<BadRequestProblem>(result);
+		badRequest.Value!.Status.Should().Be(StatusCodes.Status400BadRequest);
+		badRequest.Value.Detail.Should().Be($"Category {categoryId} does not exist.");
 	}
 }

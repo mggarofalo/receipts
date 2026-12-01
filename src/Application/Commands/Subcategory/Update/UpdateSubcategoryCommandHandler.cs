@@ -16,7 +16,6 @@ public class UpdateSubcategoryCommandHandler(ISubcategoryService subcategoryServ
 			}
 		}
 
-		await subcategoryService.UpdateAsync([.. request.Subcategories], cancellationToken);
-		return true;
+		return await subcategoryService.UpdateAsync([.. request.Subcategories], cancellationToken);
 	}
 }
