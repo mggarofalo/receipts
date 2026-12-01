@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithQueryClient } from "@/test/test-utils";
 import { mockClient, resetMockClient } from "@/test/mock-api-client";
@@ -71,11 +71,33 @@ const success = (data: unknown) => ({
   error: undefined,
   response: new Response(null, { status: 200 }),
 });
-const failure = (detail: string, status = 503) => ({
-  data: undefined,
-  error: { status, detail },
-  response: new Response(null, { status }),
-});
+/** The RFC 9457 problem document ApiProblem writes, as openapi-fetch delivers it. */
+const problemMeta: Record<number, { title: string; section: string }> = {
+  409: { title: "Conflict", section: "15.5.10" },
+  503: { title: "Service Unavailable", section: "15.6.4" },
+};
+const failure = (
+  detail: string,
+  status = 503,
+  extensions: Record<string, unknown> = {},
+) => {
+  const { title, section } = problemMeta[status];
+  const error = {
+    type: `https://tools.ietf.org/html/rfc9110#section-${section}`,
+    title,
+    status,
+    detail,
+    ...extensions,
+  };
+  return {
+    data: undefined,
+    error,
+    response: new Response(JSON.stringify(error), {
+      status,
+      headers: { "content-type": "application/problem+json" },
+    }),
+  };
+};
 
 beforeEach(() => {
   resetMockClient();
@@ -379,6 +401,210 @@ describe("a failed preview", () => {
     expect(dairy).toBeEnabled();
     expect(dairy).toBeChecked();
     expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+  });
+
+  it("disables every group's disposition buttons while the preview awaits retry", async () => {
+    mockClient.POST.mockResolvedValueOnce(failure("Preview timed out"));
+    await capturePreview();
+    await screen.findByRole("button", { name: "Retry server preview" });
+    expect(
+      screen.getByRole("button", { name: "Discard preview" }),
+    ).toBeEnabled();
+    for (const name of ["Dairy", "Bread"]) {
+      const group = within(screen.getByText(name).closest("li")!);
+      expect(group.getByRole("button", { name: "Later" })).toBeDisabled();
+      expect(group.getByRole("button", { name: "Leave as is" })).toBeDisabled();
+    }
+  });
+
+  it("restores capture and paging when a retryable preview is discarded", async () => {
+    mockClient.POST.mockResolvedValueOnce(failure("Preview timed out"));
+    await capturePreview();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Discard preview" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Capture server preview" }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: "Discard preview" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+    const dairy = screen.getByRole("checkbox", { name: "Select Dairy at Shop" });
+    expect(dairy).toBeEnabled();
+    expect(dairy).toBeChecked();
+  });
+
+  it("refuses to retry a preview whose captured group left the page", async () => {
+    mockClient.POST.mockResolvedValueOnce(failure("Preview timed out"));
+    await capturePreview();
+    await screen.findByRole("button", { name: "Retry server preview" });
+    const original = mockClient.GET.getMockImplementation()!;
+    mockClient.GET.mockImplementation((path: string, options: unknown) =>
+      path === "/api/historical-reclassifications/groups"
+        ? Promise.resolve(
+            success({ items: [row("Bread")], totalGroups: 2, nextOffset: 25 }),
+          )
+        : original(path, options),
+    );
+    const banner = within(
+      screen.getByText(/Preview timed out/).closest("[role=alert]")!,
+    );
+    await userEvent.click(banner.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(screen.queryByText("Dairy")).toBeNull());
+
+    expect(
+      screen.getByText(/changed or left this page, so it cannot be retried/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Retry server preview" }),
+    ).toBeDisabled();
+    // The panel stays so the preview can still be discarded.
+    expect(screen.getByText("Selected groups (0/25)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(
+      screen.getByRole("checkbox", { name: "Select Bread at Shop" }),
+    ).toBeDisabled();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Discard preview" }),
+    );
+    expect(
+      screen.queryByText(/changed or left this page/),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: "Select Bread at Shop" }),
+    ).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+  });
+});
+
+it("replays a disposition that failed on the network and then shows the saved state", async () => {
+  let saved = false;
+  const original = mockClient.GET.getMockImplementation()!;
+  mockClient.GET.mockImplementation((path: string, options: unknown) =>
+    path === "/api/historical-reclassifications/groups" && saved
+      ? Promise.resolve(
+          success({
+            items: [
+              { ...row("Dairy"), disposition: "later", dispositionVersion: 1 },
+              row("Bread"),
+            ],
+            totalGroups: 2,
+            nextOffset: null,
+          }),
+        )
+      : original(path, options),
+  );
+  mockClient.PUT.mockRejectedValueOnce(
+    new TypeError("Failed to fetch"),
+  ).mockImplementationOnce(async () => {
+    saved = true;
+    return success({
+      group: row("Dairy").group,
+      disposition: "later",
+      version: 1,
+      operationId: "saved",
+      updatedAt: "2026-10-26T00:00:00Z",
+    });
+  });
+  renderWithQueryClient(<HistoricalCleanup />);
+  const dairy = within((await screen.findByText("Dairy")).closest("li")!);
+  await userEvent.click(dairy.getByRole("button", { name: "Later" }));
+  await userEvent.click(
+    await dairy.findByRole("button", { name: "Retry Later" }),
+  );
+  expect(
+    await dairy.findByRole("button", { name: "Reopen" }),
+  ).toBeEnabled();
+  expect(
+    dairy.queryByRole("button", { name: "Retry Later" }),
+  ).not.toBeInTheDocument();
+  expect(mockClient.PUT).toHaveBeenCalledTimes(2);
+  expect(mockClient.PUT.mock.calls[1][1].body).toEqual(
+    mockClient.PUT.mock.calls[0][1].body,
+  );
+});
+
+describe("undo against a stale taxonomy", () => {
+  function completedOperation() {
+    const original = mockClient.GET.getMockImplementation()!;
+    let taxonomyReads = 0;
+    mockClient.GET.mockImplementation((path: string, options: unknown) => {
+      if (path === "/api/taxonomy")
+        return Promise.resolve(
+          success({ id: ++taxonomyReads === 1 ? "rev" : "rev-2", nodes: [] }),
+        );
+      if (path === "/api/historical-reclassifications/{id}")
+        return Promise.resolve(success(progress("completed", 0)));
+      if (path === "/api/historical-reclassifications/{id}/summary")
+        return Promise.resolve(success(summary("completed", 0)));
+      return original(path, options);
+    });
+    renderWithQueryClient(<HistoricalCleanup />, {
+      route: "/categories/cleanup?operation=op-1",
+    });
+    return () => taxonomyReads;
+  }
+  const undoBodies = () =>
+    mockClient.POST.mock.calls
+      .filter(([path]) => path === "/api/historical-reclassifications/{id}/undo")
+      .map(([, options]) => options.body);
+
+  async function sendUndo() {
+    await userEvent.type(
+      await screen.findByRole("textbox", { name: "Undo reason" }),
+      "Wrong label",
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Undo next 100 conditionally" }),
+    );
+  }
+
+  it("rebuilds the undo with the current revision after stale-undo-taxonomy", async () => {
+    const taxonomyReads = completedOperation();
+    mockClient.POST.mockResolvedValueOnce(
+      failure("The taxonomy changed before undo started", 409, {
+        code: "stale-undo-taxonomy",
+      }),
+    ).mockResolvedValueOnce(success(progress("undoing", 0)));
+    await sendUndo();
+    expect(
+      await screen.findByText(/taxonomy changed before undo started/),
+    ).toBeInTheDocument();
+    const field = screen.getByRole("textbox", { name: "Undo reason" });
+    expect(field).toBeEnabled();
+    expect(field).toHaveValue("Wrong label");
+    await waitFor(() => expect(taxonomyReads()).toBe(2));
+    // Let the refetched revision reach the page before the next undo reads it.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Undo next 100 conditionally" }),
+    );
+    await waitFor(() => expect(undoBodies()).toHaveLength(2));
+    expect(undoBodies()[0]).toEqual(
+      expect.objectContaining({ taxonomyRevisionId: "rev", reason: "Wrong label" }),
+    );
+    expect(undoBodies()[1]).toEqual(
+      expect.objectContaining({
+        taxonomyRevisionId: "rev-2",
+        reason: "Wrong label",
+      }),
+    );
+  });
+
+  it("keeps the frozen undo after a 409 without that code", async () => {
+    const taxonomyReads = completedOperation();
+    mockClient.POST.mockResolvedValueOnce(
+      failure("Some items changed", 409),
+    );
+    await sendUndo();
+    expect(await screen.findByText(/Some items changed/)).toBeInTheDocument();
+    const field = screen.getByRole("textbox", { name: "Undo reason" });
+    expect(field).toBeDisabled();
+    expect(field).toHaveValue("Wrong label");
+    expect(taxonomyReads()).toBe(1);
   });
 });
 

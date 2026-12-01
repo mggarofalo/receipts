@@ -9,6 +9,8 @@ import {
   itemOffsetFor,
   MAX_SELECTED_GROUPS,
   previewChoices,
+  STALE_UNDO_TAXONOMY,
+  stalePreviewGroups,
   undoReasonFor,
   type CleanupAction,
   type CleanupState,
@@ -87,7 +89,8 @@ const failed = (
   failure: RequestFailure,
   view: string | null = null,
   message = "Failed",
-): CleanupAction => ({ type: "requestFailed", view, message, failure });
+  code?: string,
+): CleanupAction => ({ type: "requestFailed", view, message, failure, code });
 
 const dispositionSent: CleanupAction = {
   type: "dispositionSent",
@@ -325,6 +328,53 @@ describe("preview lifecycle", () => {
   );
 });
 
+describe("previewDiscarded", () => {
+  const discarded: CleanupAction = { type: "previewDiscarded" };
+
+  it("drops the pending preview between attempts and keeps the selection", () => {
+    const state = from(previewing(), failed("retryable"), discarded);
+    expect(state.pendingPreview).toBeUndefined();
+    expect(state.selected).toEqual({ [dairyId]: dairy });
+    // Choices are editable again.
+    expect(from(state, toggled(bread)).selected[breadId]).toBe(bread);
+  });
+
+  it("is a no-op while the preview request is in flight", () => {
+    const state = previewing();
+    expect(from(state, discarded)).toBe(state);
+  });
+
+  it("is a no-op without a pending preview", () => {
+    const state = run(toggled(dairy));
+    expect(from(state, discarded)).toBe(state);
+  });
+});
+
+describe("stalePreviewGroups", () => {
+  const retrying = () => from(previewing(), failed("retryable"));
+
+  it("is empty without a pending preview", () => {
+    expect(stalePreviewGroups(run(toggled(dairy)), [bread])).toEqual([]);
+  });
+
+  it("is empty while every captured group is unchanged on the page", () => {
+    expect(stalePreviewGroups(retrying(), page)).toEqual([]);
+  });
+
+  it("lists a captured group that left the page", () => {
+    expect(stalePreviewGroups(retrying(), [bread])).toEqual([
+      previewIntent.groups[0],
+    ]);
+  });
+
+  it("lists a captured group whose disposition changed since it was selected", () => {
+    const refetched = [{ ...dairy, dispositionVersion: 1 }, bread];
+    expect(stalePreviewGroups(retrying(), refetched)).toEqual([
+      previewIntent.groups[0],
+    ]);
+  });
+});
+
 describe("stepSent", () => {
   it("records the undo intent for its operation", () => {
     const state = run(undoSent);
@@ -352,9 +402,9 @@ describe("stepSent", () => {
     expect(state.error).toBeUndefined();
   });
 
-  // The server accepts only the frozen body once an undo has started, so no failure releases it.
+  // The server accepts only the frozen body once an undo has started, so a failure keeps it.
   it.each<RequestFailure>(["retryable", "conflict", "rejected"])(
-    "keeps the undo intent after a %s failure",
+    "keeps the undo intent after a %s failure without a code",
     (failure) => {
       const state = run(undoSent, failed(failure, "op-1"));
       expect(state.undoIntents["op-1"]).toBe(undoIntent);
@@ -363,6 +413,51 @@ describe("stepSent", () => {
       expect(state.error).toEqual({ view: "op-1", message: "Failed" });
     },
   );
+
+  it.each<RequestFailure>(["conflict", "rejected"])(
+    "releases only that operation's undo intent after a %s failure with stale-undo-taxonomy",
+    (failure) => {
+      const state = run(
+        { ...undoSent, operationId: "op-2" },
+        { type: "requestSettled" },
+        { type: "undoReasonTyped", operationId: "op-1", text: "Draft reason" },
+        undoSent,
+        failed(failure, "op-1", "Stale", STALE_UNDO_TAXONOMY),
+      );
+      expect(state.undoIntents["op-1"]).toBeUndefined();
+      expect(state.undoIntents["op-2"]).toBe(undoIntent);
+      // The field falls back to what was typed, so the undo can be rebuilt.
+      expect(undoReasonFor(state, "op-1")).toBe("Draft reason");
+      expect(state.error).toEqual({ view: "op-1", message: "Stale" });
+    },
+  );
+
+  it("keeps the undo intent after a retryable failure even with stale-undo-taxonomy", () => {
+    const state = run(
+      undoSent,
+      failed("retryable", "op-1", "Timed out", STALE_UNDO_TAXONOMY),
+    );
+    expect(state.undoIntents["op-1"]).toBe(undoIntent);
+  });
+
+  it("keeps the undo intent after a conflict with a different code", () => {
+    const state = run(
+      undoSent,
+      failed("conflict", "op-1", "Moved on", "something-else"),
+    );
+    expect(state.undoIntents["op-1"]).toBe(undoIntent);
+  });
+
+  it("releases no other intent when a disposition conflict carries stale-undo-taxonomy", () => {
+    const before = run(undoSent, { type: "requestSettled" });
+    const state = from(
+      before,
+      dispositionSent,
+      failed("conflict", null, "Odd", STALE_UNDO_TAXONOMY),
+    );
+    expect(state.undoIntents).toBe(before.undoIntents);
+    expect(state.pendingDispositions[dairyId]).toBeUndefined();
+  });
 
   it.each<RequestFailure>(["conflict", "rejected"])(
     "keeps every intent when an apply fails with %s",

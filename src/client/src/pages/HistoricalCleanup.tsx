@@ -3,7 +3,10 @@ import { Link, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import type { components } from "@/generated/api";
 import { queryKeys } from "@/lib/query-invalidation";
-import { extractErrorMessage } from "@/lib/problem-details";
+import {
+  extractErrorMessage,
+  parseProblemDetails,
+} from "@/lib/problem-details";
 import { useCategoryTaxonomy } from "@/hooks/useCategoryTaxonomy";
 import {
   useApplyHistoricalOperation,
@@ -33,6 +36,8 @@ import {
   MAX_SELECTED_GROUPS,
   previewChoices,
   selectedRows as selectedRowsOf,
+  STALE_UNDO_TAXONOMY,
+  stalePreviewGroups,
   undoReasonFor,
   type Disposition,
   type DispositionFilter as Filter,
@@ -56,7 +61,12 @@ const failed = (view: string | null, cause: unknown, suffix = "") => ({
   view,
   message: `${message(cause)}${suffix}`,
   failure: classifyRequestFailure(cause),
+  code: problemCode(cause),
 });
+function problemCode(cause: unknown) {
+  const code = (parseProblemDetails(cause) as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code : undefined;
+}
 
 export function HistoricalCleanup() {
   usePageTitle("Clean up history");
@@ -69,8 +79,8 @@ export function HistoricalCleanup() {
     state;
   const offset = browse.offset;
   const busy = isBusy(state);
-  // A sent preview freezes its page of choices until it is confirmed, retried or rejected.
-  const browseLocked = !!pendingPreview;
+  // A sent preview freezes its page of choices until it is confirmed, rejected or discarded.
+  const previewPending = !!pendingPreview;
   const error = errorFor(state, operationId);
   const itemOffset = itemOffsetFor(state, operationId);
   const undoIntent = operationId ? state.undoIntents[operationId] : undefined;
@@ -100,6 +110,12 @@ export function HistoricalCleanup() {
   const captured = summary.data;
   const paths = revision ? categoryPaths(revision.nodes) : [];
   const choices = previewChoices(state, selectedRows);
+  const stalePreview = stalePreviewGroups(state, visible);
+  const canCapture =
+    !!revision &&
+    !!reason.trim() &&
+    choices.length > 0 &&
+    choices.every((choice) => choice.targetCategoryId !== undefined);
 
   function chooseOperation(id: string | null) {
     setParams((current) => {
@@ -134,16 +150,10 @@ export function HistoricalCleanup() {
     }
   }
   async function preview() {
-    if (
-      !revision ||
-      !reason.trim() ||
-      !choices.length ||
-      choices.some((choice) => choice.targetCategoryId === undefined)
-    )
-      return;
+    if (pendingPreview ? stalePreview.length > 0 : !canCapture) return;
     const intent = pendingPreview ?? {
       operationId: crypto.randomUUID(),
-      taxonomyRevisionId: revision.id,
+      taxonomyRevisionId: revision!.id,
       reason: reason.trim(),
       groups: choices as S["HistoricalGroupChoiceBody"][],
     };
@@ -198,9 +208,14 @@ export function HistoricalCleanup() {
       ]);
       dispatch({ type: "requestSettled" });
     } catch (cause) {
-      dispatch(
-        failed(operationId, cause, " Refresh progress before retrying."),
+      const failure = failed(
+        operationId,
+        cause,
+        " Refresh progress before retrying.",
       );
+      dispatch(failure);
+      // The undo was refused before it froze anything; the next one needs the current revision.
+      if (failure.code === STALE_UNDO_TAXONOMY) void taxonomy.refetch();
     }
   }
 
@@ -225,7 +240,7 @@ export function HistoricalCleanup() {
             size="sm"
             onClick={() => {
               void groups.refetch();
-              void operation.refetch();
+              if (operationId) void operation.refetch();
             }}
           >
             Refresh
@@ -478,7 +493,7 @@ export function HistoricalCleanup() {
                 type="submit"
                 variant="outline"
                 className="self-end"
-                disabled={browseLocked}
+                disabled={previewPending}
               >
                 Search
               </Button>
@@ -487,7 +502,7 @@ export function HistoricalCleanup() {
               State
               <select
                 aria-label="State"
-                disabled={browseLocked}
+                disabled={previewPending}
                 className="block h-9 rounded-md border bg-background px-2"
                 value={browse.state}
                 onChange={(event) =>
@@ -508,7 +523,7 @@ export function HistoricalCleanup() {
               Disposition
               <select
                 aria-label="Disposition"
-                disabled={browseLocked}
+                disabled={previewPending}
                 className="block h-9 rounded-md border bg-background px-2"
                 value={browse.disposition}
                 onChange={(event) =>
@@ -538,7 +553,7 @@ export function HistoricalCleanup() {
               Order groups
               <select
                 aria-label="Order groups"
-                disabled={browseLocked}
+                disabled={previewPending}
                 className="block h-9 max-w-full rounded-md border bg-background px-2"
                 value={browse.sort}
                 onChange={(event) =>
@@ -641,7 +656,7 @@ export function HistoricalCleanup() {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                disabled={busy}
+                                disabled={busy || previewPending}
                                 onClick={() =>
                                   void setDisposition(
                                     row,
@@ -661,7 +676,7 @@ export function HistoricalCleanup() {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                disabled={busy}
+                                disabled={busy || previewPending}
                                 onClick={() => void setDisposition(row, null)}
                               >
                                 Reopen
@@ -671,7 +686,7 @@ export function HistoricalCleanup() {
                                 <Button
                                   size="sm"
                                   variant="outline"
-                                  disabled={busy}
+                                  disabled={busy || previewPending}
                                   onClick={() =>
                                     void setDisposition(row, "later")
                                   }
@@ -681,7 +696,7 @@ export function HistoricalCleanup() {
                                 <Button
                                   size="sm"
                                   variant="outline"
-                                  disabled={busy}
+                                  disabled={busy || previewPending}
                                   onClick={() =>
                                     void setDisposition(row, "leaveAsIs")
                                   }
@@ -700,7 +715,7 @@ export function HistoricalCleanup() {
               <div className="flex gap-2">
                 <Button
                   variant="outline"
-                  disabled={browseLocked || offset === 0}
+                  disabled={previewPending || offset === 0}
                   onClick={() =>
                     dispatch({
                       type: "browseChanged",
@@ -712,7 +727,7 @@ export function HistoricalCleanup() {
                 </Button>
                 <Button
                   variant="outline"
-                  disabled={browseLocked || groups.data.nextOffset === null}
+                  disabled={previewPending || groups.data.nextOffset === null}
                   onClick={() =>
                     dispatch({
                       type: "browseChanged",
@@ -725,7 +740,7 @@ export function HistoricalCleanup() {
               </div>
             </>
           )}
-          {selectedRows.length > 0 && (
+          {(selectedRows.length > 0 || previewPending) && (
             <div className="space-y-3 rounded-lg border p-4">
               <h2 className="font-semibold">
                 Selected groups ({selectedRows.length}/{MAX_SELECTED_GROUPS})
@@ -797,25 +812,42 @@ export function HistoricalCleanup() {
                   }
                 />
               </div>
-              <Button
-                disabled={
-                  busy ||
-                  !revision ||
-                  !reason.trim() ||
-                  choices.some(
-                    (choice) => choice.targetCategoryId === undefined,
-                  )
-                }
-                onClick={() => void preview()}
-              >
-                {pendingPreview
-                  ? "Retry server preview"
-                  : "Capture server preview"}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  disabled={
+                    busy ||
+                    (pendingPreview ? stalePreview.length > 0 : !canCapture)
+                  }
+                  onClick={() => void preview()}
+                >
+                  {pendingPreview
+                    ? "Retry server preview"
+                    : "Capture server preview"}
+                </Button>
+                {pendingPreview && (
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => dispatch({ type: "previewDiscarded" })}
+                  >
+                    Discard preview
+                  </Button>
+                )}
+              </div>
               {pendingPreview && (
                 <p className="text-xs">
                   Retry uses the same operation ID and choices:{" "}
-                  {pendingPreview.operationId}
+                  {pendingPreview.operationId}. If the server did capture it,
+                  it appears under Recent operations even after you discard.
+                </p>
+              )}
+              {stalePreview.length > 0 && (
+                <p role="alert" className="text-sm">
+                  {stalePreview.length === 1
+                    ? "1 group in this preview has"
+                    : `${stalePreview.length} groups in this preview have`}{" "}
+                  changed or left this page, so it cannot be retried as sent.
+                  Discard it and capture a new preview.
                 </p>
               )}
             </div>

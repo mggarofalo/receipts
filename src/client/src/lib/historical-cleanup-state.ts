@@ -15,6 +15,12 @@ export type OperationStep = "apply" | "cancel" | "undo";
 /** The most groups one preview may capture. */
 export const MAX_SELECTED_GROUPS = 25;
 
+/**
+ * The problem `code` the server sends when an undo that has not started yet names a taxonomy
+ * revision that is no longer current. Nothing was frozen, so the undo must be rebuilt.
+ */
+export const STALE_UNDO_TAXONOMY = "stale-undo-taxonomy";
+
 export const groupId = (group: S["HistoricalGroupKey"]) =>
   JSON.stringify(group);
 
@@ -95,6 +101,7 @@ export type CleanupAction =
   | { type: "dispositionSaved"; group: string }
   | { type: "previewSent"; intent: Preview }
   | { type: "previewCaptured" }
+  | { type: "previewDiscarded" }
   | {
       type: "stepSent";
       step: OperationStep;
@@ -106,6 +113,8 @@ export type CleanupAction =
       view: string | null;
       message: string;
       failure: RequestFailure;
+      /** The problem document's machine-readable `code` extension, when it has one. */
+      code?: string;
     }
   | { type: "requestSettled" }
   | { type: "operationOpened" };
@@ -155,7 +164,10 @@ function toggleGroup(
  * succeed: drop the failed request's pending intent and let the next attempt build a fresh one.
  * An uncertain outcome (timeout, network, 5xx) keeps it, so a retry stays idempotent.
  */
-function releaseRejectedIntent(state: CleanupState): CleanupState {
+function releaseRejectedIntent(
+  state: CleanupState,
+  code: string | undefined,
+): CleanupState {
   const request = state.request;
   switch (request.kind) {
     case "disposition":
@@ -165,8 +177,15 @@ function releaseRejectedIntent(state: CleanupState): CleanupState {
       };
     case "preview":
       return { ...state, pendingPreview: undefined };
-    // An undo intent is never released: once the server has frozen an operation's undo it only
-    // accepts that exact body, so a rebuilt one could only fail differently.
+    case "undo":
+      // Once the server has frozen an operation's undo it only accepts that exact body, so the
+      // intent is kept — except when the server says it refused before freezing anything.
+      return code === STALE_UNDO_TAXONOMY
+        ? {
+            ...state,
+            undoIntents: without(state.undoIntents, request.operationId),
+          }
+        : state;
     default:
       return state;
   }
@@ -245,6 +264,11 @@ export function cleanupReducer(
         request: { kind: "preview" },
         error: undefined,
       };
+    case "previewDiscarded":
+      // Only between attempts: a preview in flight settles first.
+      return state.pendingPreview && state.request.kind !== "preview"
+        ? { ...state, pendingPreview: undefined }
+        : state;
     case "previewCaptured":
       return { ...state, pendingPreview: undefined };
     case "stepSent":
@@ -258,7 +282,9 @@ export function cleanupReducer(
       };
     case "requestFailed":
       return {
-        ...(action.failure === "retryable" ? state : releaseRejectedIntent(state)),
+        ...(action.failure === "retryable"
+          ? state
+          : releaseRejectedIntent(state, action.code)),
         request: { kind: "idle" },
         error: { view: action.view, message: action.message },
       };
@@ -284,6 +310,23 @@ export const previewChoices = (state: CleanupState, rows: Group[]) =>
     targetCategoryId: (state.targets[groupId(row.group)] ?? state.bulkTarget)
       ?.categoryId,
   }));
+
+/**
+ * Groups in the pending preview that a retry can no longer stand behind: gone from the visible
+ * page, or with a disposition that changed since they were selected. A retry must resend the
+ * exact body, so while any are listed it is refused and the preview can only be discarded.
+ */
+export const stalePreviewGroups = (state: CleanupState, visible: Group[]) => {
+  if (!state.pendingPreview) return [];
+  const current = new Map(visible.map((row) => [groupId(row.group), row]));
+  return state.pendingPreview.groups.filter(({ group }) => {
+    const id = groupId(group);
+    const row = current.get(id);
+    return (
+      !row || row.dispositionVersion !== state.selected[id]?.dispositionVersion
+    );
+  });
+};
 
 export const itemOffsetFor = (state: CleanupState, operationId: string | null) =>
   operationId && state.itemPage?.operationId === operationId
