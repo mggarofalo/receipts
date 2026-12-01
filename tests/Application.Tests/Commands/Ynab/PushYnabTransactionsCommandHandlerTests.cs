@@ -1103,6 +1103,73 @@ public class PushYnabTransactionsCommandHandlerTests
 			It.IsAny<Guid>(), YnabSyncType.MemoUpdate, otherBudgetId, It.IsAny<CancellationToken>()), Times.Never);
 	}
 
+	[Fact]
+	public async Task Handle_LegacyPendingPushWithAttemptsAndMemoMatch_IsNotSkipped()
+	{
+		SetupHappyPath();
+		SetupMemoRecord(_transactionId, YnabSyncStatus.Synced, "ynab-matched");
+		Guid operationId = Guid.NewGuid();
+		const string legacyError = "This YNAB attempt predates immutable operation tracking.";
+		// A push row from before saved requests: a send was started, so it has an attempt, but
+		// there is no captured operation to read that attempt from.
+		_syncRecordServiceMock.Setup(s => s.GetByTransactionTypeAndBudgetAsync(
+				_transactionId, YnabSyncType.TransactionPush, _budgetId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabSyncRecordDto(operationId, _transactionId, null, _budgetId,
+				_ynabAccountId, YnabSyncType.TransactionPush, YnabSyncStatus.Pending, null, null,
+				DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, AttemptCount: 1));
+		_syncRecordServiceMock.Setup(s => s.GetCapturedPushOperationAsync(
+				_transactionId, _budgetId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync((YnabPushOperation?)null);
+		_syncRecordServiceMock.Setup(s => s.PreparePushOperationAsync(
+				_transactionId, _budgetId, It.IsAny<YnabCreateTransactionRequest>(),
+				It.IsAny<string>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabPushOperation(operationId, YnabSyncStatus.Unknown, null,
+				string.Empty, string.Empty, 1, null, legacyError));
+
+		PushYnabTransactionsResult result = await _handler.Handle(
+			new PushYnabTransactionsCommand(_receiptId), CancellationToken.None);
+
+		// The started send may have reached YNAB, so the memo match must not hide it: the
+		// push prepares the row, which surfaces it as Unknown without sending anything.
+		result.Success.Should().BeFalse();
+		result.OperationStatus.Should().Be(YnabSyncStatus.Unknown);
+		result.Error.Should().Be(legacyError);
+		_syncRecordServiceMock.Verify(s => s.PreparePushOperationAsync(
+			_transactionId, _budgetId, It.IsAny<YnabCreateTransactionRequest>(), It.IsAny<string>(),
+			It.IsAny<CancellationToken>()), Times.Once);
+		_ynabApiClientMock.Verify(s => s.CreateTransactionAsync(
+			It.IsAny<string>(), It.IsAny<YnabCreateTransactionRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task Handle_LegacyPendingPushWithoutAttemptsAndMemoMatch_IsSkipped()
+	{
+		SetupHappyPath();
+		SetupMemoRecord(_transactionId, YnabSyncStatus.Synced, "ynab-matched");
+		// A push row from before saved requests that never started a send.
+		_syncRecordServiceMock.Setup(s => s.GetByTransactionTypeAndBudgetAsync(
+				_transactionId, YnabSyncType.TransactionPush, _budgetId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabSyncRecordDto(Guid.NewGuid(), _transactionId, null, _budgetId,
+				_ynabAccountId, YnabSyncType.TransactionPush, YnabSyncStatus.Pending, null, null,
+				DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, AttemptCount: 0));
+		_syncRecordServiceMock.Setup(s => s.GetCapturedPushOperationAsync(
+				_transactionId, _budgetId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync((YnabPushOperation?)null);
+
+		PushYnabTransactionsResult result = await _handler.Handle(
+			new PushYnabTransactionsCommand(_receiptId), CancellationToken.None);
+
+		// Nothing was ever sent, so the memo match is the only proof and the transaction is skipped.
+		result.Success.Should().BeTrue();
+		result.OperationStatus.Should().Be(YnabSyncStatus.Synced);
+		result.PushedTransactions.Should().BeEmpty();
+		_syncRecordServiceMock.Verify(s => s.PreparePushOperationAsync(
+			It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<YnabCreateTransactionRequest>(), It.IsAny<string>(),
+			It.IsAny<CancellationToken>()), Times.Never);
+		_ynabApiClientMock.Verify(s => s.CreateTransactionAsync(
+			It.IsAny<string>(), It.IsAny<YnabCreateTransactionRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
 	private void SetupMemoRecord(Guid transactionId, YnabSyncStatus status, string? ynabTransactionId, string? budgetId = null)
 	{
 		string recordBudgetId = budgetId ?? _budgetId;

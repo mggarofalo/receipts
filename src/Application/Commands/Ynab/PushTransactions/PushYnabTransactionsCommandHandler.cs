@@ -115,7 +115,7 @@ public class PushYnabTransactionsCommandHandler(
 		HashSet<Guid> alreadyInYnab = transactions
 				.Where(tx => YnabTransactionPresence.IsAlreadyInYnab(
 					existingSyncRecords.GetValueOrDefault(tx.Id)?.SyncStatus,
-					capturedOperations.GetValueOrDefault(tx.Id)?.AttemptCount ?? 0,
+					existingSyncRecords.GetValueOrDefault(tx.Id)?.AttemptCount ?? 0,
 					memoRecords.GetValueOrDefault(tx.Id)?.SyncStatus,
 					memoRecords.GetValueOrDefault(tx.Id)?.YnabTransactionId))
 				.Select(tx => tx.Id)

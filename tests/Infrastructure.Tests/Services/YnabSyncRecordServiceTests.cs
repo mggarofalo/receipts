@@ -344,6 +344,7 @@ public class YnabSyncRecordServiceTests
 			Id = Guid.NewGuid(),
 			LocalTransactionId = transactionId,
 			SyncType = YnabSyncType.TransactionPush,
+			AttemptCount = 3,
 			YnabBudgetId = SelectedBudgetId,
 		};
 		_repositoryMock.Setup(r => r.GetByTransactionTypeAndBudgetAsync(
@@ -356,6 +357,7 @@ public class YnabSyncRecordServiceTests
 		result.Should().NotBeNull();
 		result!.Id.Should().Be(expected.Id);
 		result.YnabBudgetId.Should().Be(SelectedBudgetId);
+		result.AttemptCount.Should().Be(3);
 	}
 
 	[Fact]
@@ -717,6 +719,41 @@ public class YnabSyncRecordServiceTests
 	}
 
 	[Fact]
+	public async Task GetSyncStatusesByReceiptIdsAsync_LegacyPendingPushWithAttemptsAndMemoMatch_ReturnsPending()
+	{
+		// Arrange: a push row from before saved requests that started a send. That send may
+		// have reached YNAB, so the push reconciles it and a memo match must not hide it.
+		List<Guid> receiptIds = [Receipt1];
+		SetupTransactions(receiptIds,
+			Transaction(Receipt1,
+				LegacyPendingPush(attemptCount: 1),
+				Record(YnabSyncStatus.Synced, YnabSyncType.MemoUpdate, "ynab-1")));
+
+		// Act
+		List<ReceiptYnabSyncStatusDto> result = await _service.GetSyncStatusesByReceiptIdsAndBudgetAsync(receiptIds, SelectedBudgetId, CancellationToken.None);
+
+		// Assert
+		result.Should().ContainSingle().Which.SyncStatus.Should().Be(ReceiptSyncStatusValue.Pending);
+	}
+
+	[Fact]
+	public async Task GetSyncStatusesByReceiptIdsAsync_LegacyPendingPushWithoutAttemptsAndMemoMatch_ReturnsSynced()
+	{
+		// Arrange: the same row with no send started; the memo match is proof the push skips it.
+		List<Guid> receiptIds = [Receipt1];
+		SetupTransactions(receiptIds,
+			Transaction(Receipt1,
+				LegacyPendingPush(attemptCount: 0),
+				Record(YnabSyncStatus.Synced, YnabSyncType.MemoUpdate, "ynab-1")));
+
+		// Act
+		List<ReceiptYnabSyncStatusDto> result = await _service.GetSyncStatusesByReceiptIdsAndBudgetAsync(receiptIds, SelectedBudgetId, CancellationToken.None);
+
+		// Assert
+		result.Should().ContainSingle().Which.SyncStatus.Should().Be(ReceiptSyncStatusValue.Synced);
+	}
+
+	[Fact]
 	public async Task GetSyncStatusesByReceiptIdsAsync_PushFailedWithMemoRecord_ReturnsSynced()
 	{
 		// Arrange: the memo record shows the transaction is in YNAB despite the failed push.
@@ -842,6 +879,14 @@ public class YnabSyncRecordServiceTests
 		}
 
 		return new ReceiptTransactionSyncRecords(receiptId, transactionId, records);
+	}
+
+	private static YnabSyncRecordEntity LegacyPendingPush(int attemptCount)
+	{
+		YnabSyncRecordEntity record = Record(YnabSyncStatus.Pending);
+		record.AttemptCount = attemptCount;
+		record.RequestPayloadJson = null;
+		return record;
 	}
 
 	private static YnabSyncRecordEntity Record(

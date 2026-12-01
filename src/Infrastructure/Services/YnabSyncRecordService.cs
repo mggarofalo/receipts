@@ -353,7 +353,8 @@ public class YnabSyncRecordService(
 		entity.SyncedAtUtc,
 		entity.LastError,
 		entity.CreatedAt,
-		entity.UpdatedAt);
+		entity.UpdatedAt,
+		entity.AttemptCount);
 
 	private static YnabPushOperation ToPushOperation(YnabSyncRecordEntity entity)
 	{
