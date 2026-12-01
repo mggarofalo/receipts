@@ -3,7 +3,9 @@ using Application.Models;
 using Infrastructure.Entities.Core;
 using Infrastructure.Extensions;
 using Infrastructure.Interfaces.Repositories;
+using Infrastructure.Utilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Infrastructure.Repositories;
 
@@ -192,10 +194,11 @@ public class TransactionRepository(IDbContextFactory<ApplicationDbContext> conte
 	public async Task<CascadeMutationResult> RestoreAsync(Guid id, CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
-		TransactionEntity? entity = await context.Transactions
-			.IncludeDeleted()
-			.FirstOrDefaultAsync(e => e.Id == id && e.DeletedAt != null, cancellationToken);
-
+		await using IDbContextTransaction? transaction = context.Database.IsRelational()
+			? await context.Database.BeginTransactionAsync(cancellationToken) : null;
+		// Locked before its sync records, the order Empty Trash takes them, so Empty Trash cannot
+		// delete the sync records and then lose the transaction to this restore.
+		TransactionEntity? entity = await TrashRestore.LockTrashedAsync<TransactionEntity>(context, id, cancellationToken);
 		if (entity is null)
 		{
 			return new CascadeMutationResult(false, 0);
@@ -215,6 +218,10 @@ public class TransactionRepository(IDbContextFactory<ApplicationDbContext> conte
 		int syncRecordsChanged = CountRestoredSyncRecords(context);
 
 		await context.SaveChangesAsync(cancellationToken);
+		if (transaction is not null)
+		{
+			await transaction.CommitAsync(cancellationToken);
+		}
 		return new CascadeMutationResult(true, syncRecordsChanged);
 	}
 

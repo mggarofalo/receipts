@@ -3,7 +3,9 @@ using Application.Models;
 using Infrastructure.Entities.Core;
 using Infrastructure.Extensions;
 using Infrastructure.Interfaces.Repositories;
+using Infrastructure.Utilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Infrastructure.Repositories;
 
@@ -159,10 +161,9 @@ public class AdjustmentRepository(IDbContextFactory<ApplicationDbContext> contex
 	public async Task<bool> RestoreAsync(Guid id, CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
-		AdjustmentEntity? entity = await context.Adjustments
-			.IncludeDeleted()
-			.FirstOrDefaultAsync(e => e.Id == id && e.DeletedAt != null, cancellationToken);
-
+		await using IDbContextTransaction? transaction = context.Database.IsRelational()
+			? await context.Database.BeginTransactionAsync(cancellationToken) : null;
+		AdjustmentEntity? entity = await TrashRestore.LockTrashedAsync<AdjustmentEntity>(context, id, cancellationToken);
 		if (entity is null)
 		{
 			return false;
@@ -173,6 +174,10 @@ public class AdjustmentRepository(IDbContextFactory<ApplicationDbContext> contex
 		entity.DeletedByApiKeyId = null;
 		entity.CascadeDeletedByParentId = null;
 		await context.SaveChangesAsync(cancellationToken);
+		if (transaction is not null)
+		{
+			await transaction.CommitAsync(cancellationToken);
+		}
 		return true;
 	}
 }
