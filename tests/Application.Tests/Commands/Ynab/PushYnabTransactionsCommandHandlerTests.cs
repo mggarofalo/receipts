@@ -663,7 +663,7 @@ public class PushYnabTransactionsCommandHandlerTests
 	}
 
 	[Fact]
-	public async Task Handle_UnmappedCategories_ReturnsUnmappedList()
+	public async Task Handle_ItemWithoutEnvelope_FailsNamingTheItem()
 	{
 		Domain.Core.Receipt receipt = new(_receiptId, "Store", DateOnly.FromDateTime(DateTime.Today.AddDays(-1)), new Money(0m));
 		_receiptServiceMock.Setup(s => s.GetByIdAsync(_receiptId, It.IsAny<CancellationToken>())).ReturnsAsync(receipt);
@@ -684,7 +684,7 @@ public class PushYnabTransactionsCommandHandlerTests
 		_budgetSelectionServiceMock.Setup(s => s.GetSelectedBudgetIdAsync(It.IsAny<CancellationToken>()))
 			.ReturnsAsync(_budgetId);
 
-		// Only "Groceries" is mapped, "Gas" is not
+		// "Item" is paid from the linked Groceries envelope; "Gas" has no envelope at all
 		_envelopeMappingServiceMock.Setup(s => s.GetByBudgetIdAsync(_budgetId, It.IsAny<CancellationToken>()))
 			.ReturnsAsync([
 								YnabRecordedCategoryFixture.Mapped("ynab-cat-1", "Groceries", "Food", _budgetId),
@@ -694,9 +694,31 @@ public class PushYnabTransactionsCommandHandlerTests
 			new PushYnabTransactionsCommand(_receiptId), CancellationToken.None);
 
 		result.Success.Should().BeFalse();
-		result.UnmappedCategories.Should().ContainSingle()
-				.Which.Should().StartWith("No envelope (item ").And.EndWith(": Unresolved)");
-		result.Error.Should().Contain("Unmapped");
+		result.Error.Should().Be("Some items have no envelope.");
+		result.ItemsWithoutEnvelope.Should().Equal("Gas");
+		result.UnmappedCategories.Should().BeEmpty();
+	}
+
+	[Fact]
+	public async Task Handle_EnvelopeWithoutYnabCategory_FailsNamingTheEnvelopeOnce()
+	{
+		SetupHappyPath();
+		_receiptItemServiceMock.Setup(s => s.GetByReceiptIdAsync(_receiptId, 0, 10000, It.IsAny<SortParams>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new PagedResult<Domain.Core.ReceiptItem>([
+				YnabRecordedCategoryFixture.Classified(new(Guid.NewGuid(), null, "Apples", 1, new Money(5m), new Money(5m), "Groceries", null)),
+				YnabRecordedCategoryFixture.Classified(new(Guid.NewGuid(), null, "Pears", 1, new Money(5m), new Money(5m), "Groceries", null)),
+			], 2, 0, 10000));
+		// The Groceries envelope is not linked to any YNAB category in this budget.
+		_envelopeMappingServiceMock.Setup(s => s.GetByBudgetIdAsync(_budgetId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync([]);
+
+		PushYnabTransactionsResult result = await _handler.Handle(
+			new PushYnabTransactionsCommand(_receiptId), CancellationToken.None);
+
+		result.Success.Should().BeFalse();
+		result.Error.Should().Be("Unmapped envelopes found.");
+		result.UnmappedCategories.Should().Equal("Groceries");
+		result.ItemsWithoutEnvelope.Should().BeEmpty();
 	}
 
 	[Fact]

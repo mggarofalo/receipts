@@ -63,7 +63,7 @@ public sealed class NormalizationCatalogMemberEntity
 	public Guid SourceRevision { get; set; }
 	public Guid ReceiptRevision { get; set; }
 	public Guid? PreviousTargetId { get; set; }
-	public string PreviousOrigin { get; set; } = "unassigned";
+	public Domain.NormalizedDescriptions.NormalizationOrigin PreviousOrigin { get; set; } = Domain.NormalizedDescriptions.NormalizationOrigin.Unassigned;
 	public Guid? PreviousMappingId { get; set; }
 	public Guid? PreviousAssignmentId { get; set; }
 	public string State { get; set; } = "pending";

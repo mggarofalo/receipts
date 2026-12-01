@@ -33,7 +33,9 @@ public interface INormalizedDescriptionService
 	// heterogeneous raw text, where no automatic rule produces a name anyone would want.
 	// All-or-nothing — an unknown id throws before anything is written.
 	Task<NormalizedDescriptionDetail> SplitAsync(IReadOnlyList<Guid> receiptItemIds, string name, CancellationToken cancellationToken);
-	Task<bool> UpdateStatusAsync(Guid id, NormalizedDescriptionStatus status, CancellationToken cancellationToken);
+	// Moves a row along its lifecycle only when it still has expectedStatus. A row already at status is Unchanged
+	// whatever was expected, so a repeated request succeeds.
+	Task<NormalizedDescriptionStatusChange> UpdateStatusAsync(Guid id, NormalizedDescriptionStatus expectedStatus, NormalizedDescriptionStatus status, CancellationToken cancellationToken);
 
 	// RECEIPTS-876. Sets or clears the display label only — never CanonicalName, never the
 	// embedding — so a rename cannot change which receipt text resolves to this row. Pass null to

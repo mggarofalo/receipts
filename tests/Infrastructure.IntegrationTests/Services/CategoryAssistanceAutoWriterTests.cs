@@ -73,7 +73,7 @@ public sealed partial class CategoryAssistanceAutoWriterTests(PostgresFixture se
 				.SingleAsync(x => x.Actor == seed.Actor && x.OperationId == assignment.OperationId))
 				.AssignmentId.Should().Be(assignment.Id);
 			var attempt = await db.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == seed.Attempt);
-			attempt.State.Should().Be("applied");
+			attempt.State.Should().Be(CategoryAssistanceAttemptState.Applied);
 			attempt.AutoWriteCheckedAt.Should().NotBeNull();
 			var operation = await db.HistoricalOperations.AsNoTracking().SingleAsync();
 			operation.Kind.Should().Be(HistoricalOperationKind.JevSuggestionV1);
@@ -137,7 +137,7 @@ public sealed partial class CategoryAssistanceAutoWriterTests(PostgresFixture se
 		await using (var db = fixture.CreateDbContext())
 		{
 			var attempt = await db.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == seed.Attempt);
-			attempt.State.Should().Be("suggested");
+			attempt.State.Should().Be(CategoryAssistanceAttemptState.Suggested);
 			checkpoint = attempt.AutoWriteCheckedAt;
 			checkpoint.Should().NotBeNull();
 			(await db.HistoricalOperations.CountAsync()).Should().Be(0);
@@ -148,7 +148,7 @@ public sealed partial class CategoryAssistanceAutoWriterTests(PostgresFixture se
 		(await writer.ApplyNextAsync()).Should().BeTrue();
 		await using var verify = fixture.CreateDbContext();
 		var reconsidered = await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == seed.Attempt);
-		reconsidered.State.Should().Be("suggested");
+		reconsidered.State.Should().Be(CategoryAssistanceAttemptState.Suggested);
 		reconsidered.AutoWriteCheckedAt.Should().BeAfter(checkpoint!.Value);
 		(await verify.Classifications.CountAsync(x => x.Source == "jev")).Should().Be(0);
 	}
@@ -162,7 +162,7 @@ public sealed partial class CategoryAssistanceAutoWriterTests(PostgresFixture se
 		(await CurrentAsync(off.Items[0])).Source.Should().Be("legacy_import");
 		await using (var db = fixture.CreateDbContext())
 		{
-			(await db.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == off.Attempt)).State.Should().Be("suggested");
+			(await db.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == off.Attempt)).State.Should().Be(CategoryAssistanceAttemptState.Suggested);
 		}
 
 		await ReplaceDatabaseAsync();
@@ -177,7 +177,7 @@ public sealed partial class CategoryAssistanceAutoWriterTests(PostgresFixture se
 		(await CurrentAsync(later)).Source.Should().Be("legacy_import");
 		(await CurrentAsync(seed.Items[0])).Source.Should().Be("jev", "switching off does not revert earlier writes");
 		await using var verify = fixture.CreateDbContext();
-		(await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == seed.Attempt)).State.Should().Be("suggested");
+		(await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == seed.Attempt)).State.Should().Be(CategoryAssistanceAttemptState.Suggested);
 		(await new CategoryAssistanceReadStore(new Factory(fixture), TimeProvider.System).GetSuggestionAsync(seed.Attempt, default))
 			.Should().NotBeNull();
 	}
@@ -292,7 +292,7 @@ public sealed partial class CategoryAssistanceAutoWriterTests(PostgresFixture se
 		(await writer.ApplyNextAsync()).Should().BeFalse();
 		await using var verify = fixture.CreateDbContext();
 		(await verify.Classifications.CountAsync(x => x.Source == "jev")).Should().Be(2);
-		(await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == seed.Attempt)).State.Should().Be("applied");
+		(await verify.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == seed.Attempt)).State.Should().Be(CategoryAssistanceAttemptState.Applied);
 		(await Historical().ListAutomaticAsync(seed.Actor, 0, 10)).Items.Should().HaveCount(2);
 	}
 
@@ -356,8 +356,8 @@ public sealed partial class CategoryAssistanceAutoWriterTests(PostgresFixture se
 		await using (var db = fixture.CreateDbContext())
 		{
 			(await db.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == seed.Attempt)).Should()
-				.Match<CategoryAssistanceAttemptEntity>(x => x.State == "suggested" && x.AutoWriteCheckedAt == null, "the failed pass rolled back");
-			(await db.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == second)).State.Should().Be("applied");
+				.Match<CategoryAssistanceAttemptEntity>(x => x.State == CategoryAssistanceAttemptState.Suggested && x.AutoWriteCheckedAt == null, "the failed pass rolled back");
+			(await db.CategoryAssistanceAttempts.AsNoTracking().SingleAsync(x => x.Id == second)).State.Should().Be(CategoryAssistanceAttemptState.Applied);
 		}
 
 		// Once the fault clears, the rotation returns to the attempt that failed and then has nothing left to do.
@@ -383,7 +383,7 @@ public sealed partial class CategoryAssistanceAutoWriterTests(PostgresFixture se
 		(await CurrentAsync(soap)).Source.Should().Be("jev");
 		(await writer.ApplyNextAsync()).Should().BeFalse();
 		await using var db = fixture.CreateDbContext();
-		(await db.CategoryAssistanceAttempts.CountAsync(x => (x.Id == seed.Attempt || x.Id == second) && x.State == "applied")).Should().Be(2);
+		(await db.CategoryAssistanceAttempts.CountAsync(x => (x.Id == seed.Attempt || x.Id == second) && x.State == CategoryAssistanceAttemptState.Applied)).Should().Be(2);
 	}
 
 	private sealed class FaultFactory(PostgresFixture fixture, Guid item) : IDbContextFactory<ApplicationDbContext>
@@ -580,11 +580,10 @@ public sealed partial class CategoryAssistanceAutoWriterTests(PostgresFixture se
 				ReceiptId = receiptId,
 				ItemId = itemIds[0],
 				RequestJson = JsonSerializer.Serialize(request),
-				State = "suggested",
 				CreatedAt = DateTimeOffset.UtcNow,
 				CompletedAt = DateTimeOffset.UtcNow,
 				ResultJson = JsonSerializer.Serialize(new CategoryAssistanceCompletion(CategoryAssistanceAttemptOutcome.Suggested, final))
-			});
+			}.InState(CategoryAssistanceAttemptState.Suggested));
 			await db.SaveChangesAsync();
 		}
 		var seed = new Seed(actor, taxonomy, food, bread, household, attemptId, requestId, itemIds);

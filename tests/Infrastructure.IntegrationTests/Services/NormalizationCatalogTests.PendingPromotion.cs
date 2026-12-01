@@ -16,19 +16,19 @@ public sealed partial class NormalizationCatalogTests
 	{
 		await ResetAsync();
 		var consistent = await PendingAsync("Oat milk");
-		await ItemsAsync(new("Store A", "OAT MILK 64OZ", null), 2, "legacy_unknown", consistent.Id);
+		await ItemsAsync(new("Store A", "OAT MILK 64OZ", null), 2, NormalizationOrigin.LegacyUnknown, consistent.Id);
 		var once = await PendingAsync("Rye bread");
-		await ItemsAsync(new("Store A", "RYE BREAD", null), 1, "legacy_unknown", once.Id);
+		await ItemsAsync(new("Store A", "RYE BREAD", null), 1, NormalizationOrigin.LegacyUnknown, once.Id);
 		var active = await CanonicalAsync("Butter");
-		await ItemsAsync(new("Store A", "BUTTER", null), 3, "legacy_unknown", active.Id);
+		await ItemsAsync(new("Store A", "BUTTER", null), 3, NormalizationOrigin.LegacyUnknown, active.Id);
 		// One source key linked to two names: neither is consistent.
 		var shared = await PendingAsync("Cheddar");
 		var rival = await PendingAsync("Sharp cheddar");
-		await ItemsAsync(new("Store B", "CHEDDAR 2LB", "77"), 3, "legacy_unknown", shared.Id);
-		await ItemsAsync(new("Store B", "CHEDDAR 2LB", "77"), 1, "legacy_unknown", rival.Id);
+		await ItemsAsync(new("Store B", "CHEDDAR 2LB", "77"), 3, NormalizationOrigin.LegacyUnknown, shared.Id);
+		await ItemsAsync(new("Store B", "CHEDDAR 2LB", "77"), 1, NormalizationOrigin.LegacyUnknown, rival.Id);
 		// Same letters and digits as an existing name.
 		var collides = await PendingAsync("Butter!");
-		await ItemsAsync(new("Store C", "BUTTER SALTED", null), 2, "legacy_unknown", collides.Id);
+		await ItemsAsync(new("Store C", "BUTTER SALTED", null), 2, NormalizationOrigin.LegacyUnknown, collides.Id);
 
 		var preview = await PromotionService().PreviewAsync(CancellationToken.None);
 
@@ -42,7 +42,7 @@ public sealed partial class NormalizationCatalogTests
 	{
 		await ResetAsync();
 		var trashed = await PendingAsync("Oat milk");
-		var items = await ItemsAsync(new("Store A", "OAT MILK 64OZ", null), 2, "legacy_unknown", trashed.Id);
+		var items = await ItemsAsync(new("Store A", "OAT MILK 64OZ", null), 2, NormalizationOrigin.LegacyUnknown, trashed.Id);
 		await using (var db = fixture.CreateDbContext())
 		{
 			(await db.ReceiptItems.SingleAsync(item => item.Id == items[0])).DeletedAt = DateTimeOffset.UtcNow;
@@ -50,7 +50,7 @@ public sealed partial class NormalizationCatalogTests
 			await db.SaveChangesAsync();
 		}
 		var collides = await PendingAsync("Rye bread");
-		await ItemsAsync(new("Store A", "RYE BREAD", null), 2, "legacy_unknown", collides.Id);
+		await ItemsAsync(new("Store A", "RYE BREAD", null), 2, NormalizationOrigin.LegacyUnknown, collides.Id);
 
 		var preview = await PromotionService().PreviewAsync(CancellationToken.None);
 
@@ -62,10 +62,10 @@ public sealed partial class NormalizationCatalogTests
 	{
 		await ResetAsync();
 		var name = await PendingAsync("Oat milk");
-		await ItemsAsync(new("Store A", "OAT MILK 64OZ", null), 2, "legacy_unknown", name.Id);
+		await ItemsAsync(new("Store A", "OAT MILK 64OZ", null), 2, NormalizationOrigin.LegacyUnknown, name.Id);
 		var stale = await PromotionService().PreviewAsync(CancellationToken.None);
 		var later = await PendingAsync("Rye bread");
-		await ItemsAsync(new("Store A", "RYE BREAD", null), 2, "legacy_unknown", later.Id);
+		await ItemsAsync(new("Store A", "RYE BREAD", null), 2, NormalizationOrigin.LegacyUnknown, later.Id);
 
 		var result = await PromotionService().PromoteAsync(Actor, stale.Fingerprint, CancellationToken.None);
 
@@ -80,7 +80,7 @@ public sealed partial class NormalizationCatalogTests
 	{
 		await ResetAsync();
 		var name = await PendingAsync("Oat milk");
-		var items = await ItemsAsync(new("Store A", "OAT MILK 64OZ", null), 2, "legacy_unknown", name.Id);
+		var items = await ItemsAsync(new("Store A", "OAT MILK 64OZ", null), 2, NormalizationOrigin.LegacyUnknown, name.Id);
 		var chooser = new ReceiptNormalizationCandidatesService(new Factory(fixture), TimeProvider.System);
 		NormalizationSourceKey source = new("Store A", "Oat milk", null);
 		(await chooser.GetCandidatesAsync(Actor, source, CancellationToken.None)).Should().BeEmpty("retrieval offers only Active names");
@@ -110,13 +110,13 @@ public sealed partial class NormalizationCatalogTests
 	{
 		await ResetAsync();
 		var unchanged = await PendingAsync("Oat milk");
-		await ItemsAsync(new("Store A", "OAT MILK 64OZ", null), 2, "legacy_unknown", unchanged.Id);
+		await ItemsAsync(new("Store A", "OAT MILK 64OZ", null), 2, NormalizationOrigin.LegacyUnknown, unchanged.Id);
 		var renamed = await PendingAsync("Rye bread");
-		await ItemsAsync(new("Store A", "RYE BREAD", null), 2, "legacy_unknown", renamed.Id);
+		await ItemsAsync(new("Store A", "RYE BREAD", null), 2, NormalizationOrigin.LegacyUnknown, renamed.Id);
 		var mapped = await PendingAsync("Butter");
-		await ItemsAsync(new("Store A", "BUTTER", null), 2, "legacy_unknown", mapped.Id);
+		await ItemsAsync(new("Store A", "BUTTER", null), 2, NormalizationOrigin.LegacyUnknown, mapped.Id);
 		var merged = await PendingAsync("Eggs");
-		await ItemsAsync(new("Store A", "EGGS 12CT", null), 2, "legacy_unknown", merged.Id);
+		await ItemsAsync(new("Store A", "EGGS 12CT", null), 2, NormalizationOrigin.LegacyUnknown, merged.Id);
 		var preview = await PromotionService().PreviewAsync(CancellationToken.None);
 		var promoted = await PromotionService().PromoteAsync(Actor, preview.Fingerprint, CancellationToken.None);
 		await using (var db = fixture.CreateDbContext())
@@ -158,7 +158,7 @@ public sealed partial class NormalizationCatalogTests
 	{
 		await ResetAsync();
 		var name = await PendingAsync("Oat milk");
-		var items = await ItemsAsync(new("Store A", "OAT MILK 64OZ", null), 2, "legacy_unknown", name.Id);
+		var items = await ItemsAsync(new("Store A", "OAT MILK 64OZ", null), 2, NormalizationOrigin.LegacyUnknown, name.Id);
 		var preview = await PromotionService().PreviewAsync(CancellationToken.None);
 		var promoted = await PromotionService().PromoteAsync(Actor, preview.Fingerprint, CancellationToken.None);
 		await using (var db = fixture.CreateDbContext())
@@ -167,7 +167,9 @@ public sealed partial class NormalizationCatalogTests
 			await using var transaction = await db.Database.BeginTransactionAsync();
 			await db.PrepareReviewEvidenceAsync([items[0]], CancellationToken.None);
 			await db.Database.ExecuteSqlInterpolatedAsync($"""
-				UPDATE receipts."ReceiptItems" SET "NormalizationReviewState" = 'Verified', "ReviewedTargetId" = {name.Id},
+				UPDATE receipts."ReceiptItems" SET "NormalizationReviewState" = 'Verified', "NormalizationReviewReason" = 'purchase_review',
+					"NormalizationReviewDecisionId" = COALESCE("NormalizationAssignmentId", gen_random_uuid()), "ReviewedTargetId" = {name.Id},
+					"ReviewedSourceHash" = COALESCE("NormalizationSourceHash", 'reviewed-source'),
 					"ReviewedBy" = {Actor}, "ReviewedAt" = now() WHERE "Id" = {items[0]};
 				""");
 			await transaction.CommitAsync();

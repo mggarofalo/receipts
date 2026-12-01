@@ -3,12 +3,7 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import "@/test/setup-combobox-polyfills";
-import {
-  EnvelopeBadge,
-  EnvelopeOverrideMenu,
-  OccasionChip,
-  PaidFromSelect,
-} from "./BudgetChoices";
+import { ItemEnvelopeChip, OccasionChip } from "./BudgetChoices";
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture ??= () => false;
@@ -26,73 +21,6 @@ const occasions = [
   { id: "occ-birthday", name: "Birthday", isActive: true },
   { id: "occ-trip", name: "Beach trip", isActive: false },
 ];
-
-describe("PaidFromSelect", () => {
-  it("is hidden when there is no envelope to choose", () => {
-    renderWithProviders(
-      <PaidFromSelect
-        envelopes={[{ id: "env-old", name: "Old budget", isActive: false }]}
-        value={null}
-        onChange={vi.fn()}
-      />,
-    );
-    expect(
-      screen.queryByRole("combobox", { name: "Paid from" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("offers Auto and the active envelopes, and reports a choice", async () => {
-    const user = userEvent.setup();
-    const onChange = vi.fn();
-    renderWithProviders(
-      <PaidFromSelect envelopes={envelopes} value={null} onChange={onChange} />,
-    );
-    const select = screen.getByRole("combobox", { name: "Paid from" });
-    expect(select).toHaveTextContent("Auto");
-
-    await user.click(select);
-    expect(screen.getByRole("option", { name: "Auto" })).toBeVisible();
-    expect(screen.getByRole("option", { name: "Groceries" })).toBeVisible();
-    expect(
-      screen.queryByRole("option", { name: /Old budget/ }),
-    ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("option", { name: "Gifts" }));
-
-    expect(onChange).toHaveBeenCalledWith("env-gifts");
-  });
-
-  it("reports Auto as no envelope", async () => {
-    const user = userEvent.setup();
-    const onChange = vi.fn();
-    renderWithProviders(
-      <PaidFromSelect
-        envelopes={envelopes}
-        value="env-gifts"
-        onChange={onChange}
-      />,
-    );
-    await user.click(screen.getByRole("combobox", { name: "Paid from" }));
-    await user.click(screen.getByRole("option", { name: "Auto" }));
-    expect(onChange).toHaveBeenCalledWith(null);
-  });
-
-  it("keeps a stored archived envelope visible but not choosable", async () => {
-    const user = userEvent.setup();
-    renderWithProviders(
-      <PaidFromSelect
-        envelopes={envelopes}
-        value="env-old"
-        onChange={vi.fn()}
-      />,
-    );
-    const select = screen.getByRole("combobox", { name: "Paid from" });
-    expect(select).toHaveTextContent("Old budget (archived)");
-    await user.click(select);
-    expect(
-      screen.getByRole("option", { name: "Old budget (archived)" }),
-    ).toHaveAttribute("aria-disabled", "true");
-  });
-});
 
 describe("OccasionChip", () => {
   it("is hidden when no occasion is active and none is stored", () => {
@@ -174,112 +102,146 @@ describe("OccasionChip", () => {
   });
 });
 
-describe("EnvelopeBadge", () => {
-  it("shows nothing while the envelope is not known yet", () => {
-    const { container } = renderWithProviders(
-      <EnvelopeBadge
-        envelopes={envelopes}
-        envelopeId={undefined}
-        receiptEnvelopeId="env-groceries"
-      />,
-    );
-    expect(container).toBeEmptyDOMElement();
-  });
+describe("ItemEnvelopeChip", () => {
+  const chip = (name: string) =>
+    screen.getByRole("button", { name: `Envelope for Milk: ${name}` });
 
-  it("shows nothing for an item paid from the receipt's envelope", () => {
-    const { container } = renderWithProviders(
-      <EnvelopeBadge
+  it("names the envelope in effect", () => {
+    renderWithProviders(
+      <ItemEnvelopeChip
         envelopes={envelopes}
         envelopeId="env-groceries"
-        receiptEnvelopeId="env-groceries"
+        override={null}
+        onChange={vi.fn()}
+        itemLabel="Milk"
       />,
     );
-    expect(container).toBeEmptyDOMElement();
+    expect(chip("Groceries")).toHaveTextContent("Groceries");
   });
 
-  it("names a different envelope", () => {
+  it("says so when the item has no envelope", () => {
     renderWithProviders(
-      <EnvelopeBadge
-        envelopes={envelopes}
-        envelopeId="env-gifts"
-        receiptEnvelopeId="env-groceries"
-      />,
-    );
-    expect(screen.getByText("Gifts")).toBeVisible();
-    // Screen readers hear what the badge means, not just a name.
-    expect(screen.getByText("Gifts")).toHaveTextContent("Paid from Gifts");
-  });
-
-  it("marks an item with no envelope", () => {
-    renderWithProviders(
-      <EnvelopeBadge
+      <ItemEnvelopeChip
         envelopes={envelopes}
         envelopeId={null}
-        receiptEnvelopeId={null}
+        override={null}
+        onChange={vi.fn()}
+        itemLabel="Milk"
       />,
     );
-    expect(screen.getByText("No envelope")).toBeVisible();
+    expect(chip("No envelope")).toHaveTextContent("No envelope");
+  });
+
+  it("reads Automatic while the envelope is not known yet", () => {
+    renderWithProviders(
+      <ItemEnvelopeChip
+        envelopes={envelopes}
+        envelopeId={undefined}
+        override={null}
+        onChange={vi.fn()}
+        itemLabel="Milk"
+      />,
+    );
+    expect(chip("Automatic")).toHaveTextContent("Automatic");
   });
 
   it("does not invent a name for an envelope it cannot find", () => {
     renderWithProviders(
-      <EnvelopeBadge
+      <ItemEnvelopeChip
         envelopes={envelopes}
         envelopeId="env-missing"
-        receiptEnvelopeId="env-groceries"
+        override={null}
+        onChange={vi.fn()}
+        itemLabel="Milk"
       />,
     );
-    expect(screen.getByText("Unknown envelope")).toBeVisible();
-    expect(screen.getByText("Unknown envelope")).toHaveTextContent(
-      "Paid from Unknown envelope",
-    );
+    expect(chip("Unknown envelope")).toBeVisible();
   });
-});
 
-describe("EnvelopeOverrideMenu", () => {
-  it("offers Automatic and the active envelopes for the row", async () => {
+  it("offers Automatic and the active envelopes, and reports a choice", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     renderWithProviders(
-      <EnvelopeOverrideMenu
+      <ItemEnvelopeChip
         envelopes={envelopes}
-        value={null}
+        envelopeId="env-groceries"
+        override={null}
         onChange={onChange}
         itemLabel="Milk"
       />,
     );
-    await user.click(
-      screen.getByRole("button", { name: "More actions for Milk" }),
-    );
-    expect(screen.getByText("Paid from")).toBeVisible();
+    await user.click(chip("Groceries"));
+
+    // The item follows its type, so Automatic is checked, not Groceries.
     expect(
-      screen.getByRole("menuitemradio", { name: "Automatic" }),
+      screen.getByRole("menuitemradio", { name: "Automatic (from item type)" }),
     ).toHaveAttribute("aria-checked", "true");
+    expect(
+      screen.getByRole("menuitemradio", { name: "Groceries" }),
+    ).toHaveAttribute("aria-checked", "false");
     expect(
       screen.queryByRole("menuitemradio", { name: "Old budget" }),
     ).not.toBeInTheDocument();
     await user.click(screen.getByRole("menuitemradio", { name: "Gifts" }));
+
+    expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith("env-gifts");
   });
 
-  it("returns an overridden row to automatic", async () => {
+  it("returns an overridden item to automatic", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     renderWithProviders(
-      <EnvelopeOverrideMenu
+      <ItemEnvelopeChip
         envelopes={envelopes}
-        value="env-gifts"
+        envelopeId="env-gifts"
+        override="env-gifts"
         onChange={onChange}
         itemLabel="Milk"
       />,
     );
-    await user.click(
-      screen.getByRole("button", { name: "More actions for Milk" }),
-    );
+    await user.click(chip("Gifts"));
     expect(
       screen.getByRole("menuitemradio", { name: "Gifts" }),
     ).toHaveAttribute("aria-checked", "true");
-    await user.click(screen.getByRole("menuitemradio", { name: "Automatic" }));
+    await user.click(
+      screen.getByRole("menuitemradio", { name: "Automatic (from item type)" }),
+    );
+
     expect(onChange).toHaveBeenCalledWith(null);
+  });
+
+  it("keeps an archived override visible but not choosable", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderWithProviders(
+      <ItemEnvelopeChip
+        envelopes={envelopes}
+        envelopeId="env-old"
+        override="env-old"
+        onChange={onChange}
+        itemLabel="Milk"
+      />,
+    );
+    await user.click(chip("Old budget"));
+
+    const archived = screen.getByRole("menuitemradio", { name: "Old budget" });
+    expect(archived).toHaveAttribute("aria-checked", "true");
+    expect(archived).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitemradio", { name: "Gifts" })).toBeVisible();
+  });
+
+  it("cannot be opened while disabled", () => {
+    renderWithProviders(
+      <ItemEnvelopeChip
+        envelopes={envelopes}
+        envelopeId="env-groceries"
+        override={null}
+        onChange={vi.fn()}
+        itemLabel="Milk"
+        disabled
+      />,
+    );
+    expect(chip("Groceries")).toBeDisabled();
   });
 });

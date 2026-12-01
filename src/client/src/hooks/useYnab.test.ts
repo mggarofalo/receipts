@@ -1240,6 +1240,91 @@ describe("useYnab", () => {
     );
   });
 
+  it("useBulkPushYnabTransactions names items with no envelope before unmapped envelopes", async () => {
+    const bulkResult = {
+      results: [
+        {
+          receiptId: "r1",
+          result: {
+            success: false,
+            operationStatus: "failed" as const,
+            pushedTransactions: [],
+            error: "Some items have no envelope.",
+            unmappedCategories: [],
+            itemsWithoutEnvelope: ["Dish soap", "Batteries"],
+          },
+        },
+        {
+          receiptId: "r2",
+          result: {
+            success: false,
+            operationStatus: "failed" as const,
+            pushedTransactions: [],
+            error:
+              "Some items have no envelope, and some envelopes are not linked to a YNAB category.",
+            unmappedCategories: ["Gas"],
+            itemsWithoutEnvelope: ["Dish soap"],
+          },
+        },
+      ],
+    };
+    (client.POST as Mock).mockResolvedValue({
+      data: bulkResult,
+      error: undefined,
+    });
+
+    const { result } = renderHook(() => useBulkPushYnabTransactions(), {
+      wrapper: createWrapper(),
+    });
+
+    await result.current.mutateAsync(["r1", "r2"]);
+
+    // Distinct item descriptions aggregated across the failed receipts.
+    expect(toast.error).toHaveBeenCalledWith(
+      "Failed to push 2 receipt(s) to YNAB. Items with no envelope: Dish soap, Batteries. Choose an envelope on each item. Unmapped envelopes: Gas. Link their envelopes in YNAB Settings.",
+    );
+  });
+
+  it("useBulkPushYnabTransactions mentions only items with no envelope when every envelope is linked", async () => {
+    (client.POST as Mock).mockResolvedValue({
+      data: {
+        results: [
+          {
+            receiptId: "r1",
+            result: {
+              success: true,
+              operationStatus: "synced" as const,
+              pushedTransactions: [],
+              error: null,
+            },
+          },
+          {
+            receiptId: "r2",
+            result: {
+              success: false,
+              operationStatus: "failed" as const,
+              pushedTransactions: [],
+              error: "Some items have no envelope.",
+              unmappedCategories: [],
+              itemsWithoutEnvelope: ["Dish soap"],
+            },
+          },
+        ],
+      },
+      error: undefined,
+    });
+
+    const { result } = renderHook(() => useBulkPushYnabTransactions(), {
+      wrapper: createWrapper(),
+    });
+
+    await result.current.mutateAsync(["r1", "r2"]);
+
+    expect(toast.warning).toHaveBeenCalledWith(
+      "Pushed 1/2 receipt(s); 1 failed. Items with no envelope: Dish soap. Choose an envelope on each item.",
+    );
+  });
+
   it("useBulkPushYnabTransactions shows a success toast when every receipt succeeds", async () => {
     const bulkResult = {
       results: [

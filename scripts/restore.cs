@@ -121,7 +121,11 @@ static string FenceSql(string ledger, bool unknown)
     string exhaust = unknown
         ? "INSERT INTO category_assistance.\"DailyUsage\" (\"UtcDay\", \"DispatchAttempts\") VALUES ((now() AT TIME ZONE 'UTC')::date, 5000) ON CONFLICT (\"UtcDay\") DO UPDATE SET \"DispatchAttempts\" = GREATEST(category_assistance.\"DailyUsage\".\"DispatchAttempts\", EXCLUDED.\"DispatchAttempts\");"
         : "";
+    // COPY needs the end marker on its own line; a hand-edited ledger may have lost its final newline.
+    if (ledger.Length > 0 && !ledger.EndsWith('\n')) ledger += "\n";
     // Same transition and lock order as CategoryAssistanceRestoreFence.
+    // psql rejects an inline COPY whose rows and end marker differ in newline style. These raw literals take this
+    // file's checkout line endings (CRLF under .gitattributes) and a saved ledger may use either, so emit LF only.
     return $$"""
         BEGIN;
         SELECT 1 FROM taxonomy."Head" WHERE "Id"=1 FOR UPDATE;
@@ -146,9 +150,20 @@ static string FenceSql(string ledger, bool unknown)
         INSERT INTO category_assistance."SettingsAudit" ("Id", "Actor", "PreviousRevision", "Revision", "Before", "After", "RecordedAt")
           SELECT gen_random_uuid(), 'backup_restore', p.previous_revision, c.revision, p.before::text, c.after::text, now() FROM previous p CROSS JOIN changed c;
         UPDATE category_assistance."Connection" SET "Generation"=gen_random_uuid(), "Changing"=true, "ConfigurationFingerprint"='' WHERE "Id"=1;
+        -- The same transition as the portable fence (CategoryAssistanceAttemptEntity.RevokeForRestore): the retire set
+        -- (queued, suggested, abstained) becomes stale and a started dispatch indeterminate. Results are dropped except an
+        -- abstention's, which keeps its reason in the uncategorized-items report. A dump taken before the
+        -- staged-baseline column existed has none to clear; the migration that adds it moves any staged baseline.
+        DO $$ BEGIN
+          IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='category_assistance'
+            AND table_name='Attempts' AND column_name='StagedBaselineJson')
+          THEN EXECUTE 'UPDATE category_assistance."Attempts" SET "StagedBaselineJson"=NULL WHERE "StagedBaselineJson" IS NOT NULL';
+          END IF;
+        END $$;
         UPDATE category_assistance."Attempts" SET "State"=CASE WHEN "State"='dispatching' THEN 'indeterminate' ELSE 'stale' END,
-          "ResultJson"=NULL, "ClaimToken"=NULL, "LeaseExpiresAt"=NULL, "NextEligibleAt"=NULL, "CompletedAt"=now()
-          WHERE "State" IN ('queued', 'dispatching', 'suggested');
+          "ResultJson"=CASE WHEN "State"='abstained' THEN "ResultJson" END,
+          "ClaimToken"=NULL, "LeaseExpiresAt"=NULL, "NextEligibleAt"=NULL, "CompletedAt"=now()
+          WHERE "State" IN ('queued', 'dispatching', 'suggested', 'abstained');
         DO $$ BEGIN
           IF NOT EXISTS (SELECT 1 FROM category_assistance."SettingsAudit" a
             JOIN category_assistance."Settings" s ON a."Revision"=s."Revision"
@@ -156,7 +171,7 @@ static string FenceSql(string ledger, bool unknown)
           THEN RAISE EXCEPTION 'Assistance fence did not record an audit'; END IF;
         END $$;
         COMMIT;
-        """;
+        """.ReplaceLineEndings("\n");
 }
 
 static void Validate(string csv)

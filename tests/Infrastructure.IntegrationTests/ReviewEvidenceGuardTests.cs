@@ -119,7 +119,9 @@ public sealed class ReviewEvidenceGuardTests(PostgresFixture server) : IsolatedP
 
 	private static Task VerifyAsync(ApplicationDbContext db, Guid[] items) =>
 		db.Database.ExecuteSqlInterpolatedAsync($"""
-			UPDATE receipts."ReceiptItems" SET "NormalizationReviewState" = 'Verified', "ReviewedBy" = 'reviewer', "ReviewedAt" = now()
+			UPDATE receipts."ReceiptItems" SET "NormalizationReviewState" = 'Verified', "NormalizationReviewReason" = 'purchase_review',
+				"NormalizationReviewDecisionId" = gen_random_uuid(), "ReviewedTargetId" = gen_random_uuid(), "ReviewedSourceHash" = 'reviewed-source',
+				"ReviewedBy" = 'reviewer', "ReviewedAt" = now()
 			WHERE "Id" = ANY ({items})
 			""");
 

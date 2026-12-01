@@ -165,7 +165,8 @@ public partial class BackupImportService
 				}
 
 				entity.CanonicalName = canonicalName;
-				entity.Status = status;
+				// A snapshot, not a transition: the archive carries its own links and mappings.
+				entity.RestoreStatus(status);
 				entity.CreatedAt = createdAt;
 				if (hasCuration)
 				{

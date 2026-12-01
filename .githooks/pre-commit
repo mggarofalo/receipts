@@ -17,6 +17,26 @@ next_step() {
   echo "[$STEP/$TOTAL] $1"
 }
 
+# --- Scope: decide which blocks the staged paths can affect -----------------
+# See .githooks/precommit-scope.sh for the path rules. PRECOMMIT_ALL=1 forces
+# every block regardless of what is staged.
+# shellcheck source=.githooks/precommit-scope.sh
+. "$(dirname "$0")/precommit-scope.sh"
+
+if [ "${PRECOMMIT_ALL:-}" = "1" ]; then
+  scope_all
+  echo "(PRECOMMIT_ALL=1 — running every block)"
+else
+  # --no-renames lists both sides of a rename, so moving a file out of src/
+  # still runs the checks for src/.
+  scope_paths < <(git diff --cached --name-only --no-renames)
+  echo "(scope: spec=$SPEC backend=$BACKEND frontend=$FRONTEND runner=$RUNNER — PRECOMMIT_ALL=1 runs everything)"
+fi
+
+skip() {
+  echo "  -> skipped: no staged path affects $1"
+}
+
 next_step "Checking prerequisites..."
 if ! dotnet run scripts/worktree-setup.cs -- --check 2>/dev/null; then
   echo "  -> Auto-fixing: running worktree-setup.cs..."
@@ -38,7 +58,7 @@ fi
 
 if [ "${PRECOMMIT_QUICK:-}" != "1" ]; then
   next_step "Linting OpenAPI spec..."
-  npm run lint:spec
+  if [ "$SPEC" = "1" ]; then npm run lint:spec; else skip "the OpenAPI spec"; fi
 fi
 
 next_step "Checking EF migration integrity..."
@@ -66,39 +86,59 @@ if [ "$MISSING" -gt 0 ]; then
 fi
 
 next_step "Checking runner protocol tests when runner files are staged..."
-if [ -n "$(git diff --cached --name-only -- runner/ 2>/dev/null)" ]; then
+if [ "$RUNNER" = "1" ]; then
   # Built-in Node tests use fake runtimes: no SDK install, credentials or network.
   (cd runner && node --test)
 else
-  echo "  -> runner files not staged; skipping"
+  skip "the runner"
 fi
 
 next_step "Checking code formatting..."
-dotnet format Receipts.slnx --verify-no-changes
-
-if [ "${PRECOMMIT_QUICK:-}" != "1" ]; then
-  next_step "Building with warnings-as-errors..."
-  dotnet build Receipts.slnx -p:TreatWarningsAsErrors=true --no-restore
-
-  next_step "Generating the server API contract..."
-  dotnet run scripts/generate-api-contract.cs
-
-  next_step "Checking spec drift..."
-  npm run check:drift
-
-  next_step "Running .NET tests..."
-  dotnet test Receipts.slnx --no-build --verbosity normal --filter "Category!=Integration"
+if [ "$BACKEND" = "1" ]; then
+  dotnet format Receipts.slnx --verify-no-changes
+else
+  skip ".NET code"
 fi
 
-next_step "Checking TypeScript types..."
-(cd src/client && npm run typecheck)
-
-next_step "Linting React client..."
-(cd src/client && npm run lint)
-
 if [ "${PRECOMMIT_QUICK:-}" != "1" ]; then
-  next_step "Running frontend tests (vitest)..."
-  (cd src/client && npm test)
+  if [ "$BACKEND" = "1" ]; then
+    next_step "Building with warnings-as-errors..."
+    dotnet build Receipts.slnx -p:TreatWarningsAsErrors=true --no-restore
+
+    next_step "Generating the server API contract..."
+    dotnet run scripts/generate-api-contract.cs
+
+    next_step "Checking spec drift..."
+    npm run check:drift
+
+    next_step "Running .NET tests..."
+    dotnet test Receipts.slnx --no-build --verbosity normal --filter "Category!=Integration"
+  else
+    for name in "Building with warnings-as-errors..." "Generating the server API contract..." \
+                "Checking spec drift..." "Running .NET tests..."; do
+      next_step "$name"
+      skip ".NET code or the API contract"
+    done
+  fi
+fi
+
+if [ "$FRONTEND" = "1" ]; then
+  next_step "Checking TypeScript types..."
+  (cd src/client && npm run typecheck)
+
+  next_step "Linting React client..."
+  (cd src/client && npm run lint)
+
+  if [ "${PRECOMMIT_QUICK:-}" != "1" ]; then
+    next_step "Running frontend tests (vitest)..."
+    (cd src/client && npm test)
+  fi
+else
+  next_step "Checking TypeScript types..."; skip "the React client"
+  next_step "Linting React client..."; skip "the React client"
+  if [ "${PRECOMMIT_QUICK:-}" != "1" ]; then
+    next_step "Running frontend tests (vitest)..."; skip "the React client"
+  fi
 fi
 
 echo "=== All checks passed ==="

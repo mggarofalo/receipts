@@ -124,7 +124,7 @@ public sealed class CategoryAssistanceReviewPreferenceStore(
 		await RequireActorAndAttemptAsync(db, actor, attemptId, ct, true, true);
 		var attempt = await db.CategoryAssistanceAttempts.AsNoTracking()
 			.SingleAsync(x => x.Id == attemptId, ct);
-		if (attempt.State is not ("suggested" or "abstained"))
+		if (!CategoryAssistanceAttemptLifecycle.Reviewable.Contains(attempt.State))
 		{
 			throw new TaxonomyException(404, "Suggestion does not exist.");
 		}
@@ -208,9 +208,9 @@ public sealed class CategoryAssistanceReviewPreferenceStore(
 		var exists = lockAttempt
 			? await db.CategoryAssistanceAttempts.FromSqlInterpolated(
 				$"SELECT * FROM category_assistance.\"Attempts\" WHERE \"Id\"={attemptId} FOR UPDATE")
-				.AnyAsync(x => allowClosed || x.State == "suggested" || x.State == "abstained", ct)
+				.AnyAsync(x => allowClosed || CategoryAssistanceAttemptLifecycle.Reviewable.Contains(x.State), ct)
 			: await db.CategoryAssistanceAttempts.AnyAsync(x => x.Id == attemptId &&
-				(x.State == "suggested" || x.State == "abstained"), ct);
+				CategoryAssistanceAttemptLifecycle.Reviewable.Contains(x.State), ct);
 		if (!exists)
 		{
 			throw new TaxonomyException(404, "Suggestion does not exist.");

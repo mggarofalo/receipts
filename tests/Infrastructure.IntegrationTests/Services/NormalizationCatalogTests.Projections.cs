@@ -53,12 +53,12 @@ public sealed partial class NormalizationCatalogTests
 		await ResetAsync();
 		var target = await CanonicalAsync("Beef franks");
 		await ItemsAsync(Source, 2);
-		await ItemsAsync(Source, 1, "legacy_unknown", target.Id);
-		await ItemsAsync(Source, 1, "automatic", target.Id);
-		await ItemsAsync(Source, 1, "manual", target.Id);
-		await ItemsAsync(Source, 1, "reviewed", target.Id);
-		await ItemsAsync(Source, 1, "mapped", target.Id);
-		await ItemsAsync(Source, 1, "excluded");
+		await ItemsAsync(Source, 1, NormalizationOrigin.LegacyUnknown, target.Id);
+		await ItemsAsync(Source, 1, NormalizationOrigin.Automatic, target.Id);
+		await ItemsAsync(Source, 1, NormalizationOrigin.Manual, target.Id);
+		await ItemsAsync(Source, 1, NormalizationOrigin.Reviewed, target.Id);
+		await ItemsAsync(Source, 1, NormalizationOrigin.Mapped, target.Id);
+		await ItemsAsync(Source, 1, NormalizationOrigin.Excluded);
 		var deletedItem = await ItemsAsync(Source, 1);
 		var deletedParent = await ItemsAsync(Source, 1);
 		await using (var db = fixture.CreateDbContext())

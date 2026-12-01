@@ -3,6 +3,8 @@ using API.Mapping.Core;
 using Common;
 using Domain;
 using Domain.Core;
+using Review = Domain.NormalizedDescriptions.NormalizationReview;
+using ReviewEvidence = Domain.NormalizedDescriptions.ReviewEvidence;
 
 namespace Presentation.API.Tests.Mapping.Core;
 
@@ -35,6 +37,65 @@ public class ReceiptItemMapperTests
 	{
 		ReceiptItem item = new(Guid.NewGuid(), null, "Item", 1, new Money(1, Currency.USD), new Money(1, Currency.USD), "Legacy", null);
 		Assert.Null(_mapper.ToResponse(item).CurrentClassification);
+	}
+
+	[Fact]
+	public void ToResponse_NeedsReview_FlattensPendingReasonAsWireNameWithoutEvidence()
+	{
+		ReceiptItem item = new(Guid.NewGuid(), null, "Item", 1, new Money(1, Currency.USD), new Money(1, Currency.USD), "", null)
+		{ NormalizationReview = new Review.NeedsReview(Domain.NormalizedDescriptions.NormalizationReviewReason.LegacyUnknown) };
+
+		ReceiptItemResponse actual = _mapper.ToResponse(item);
+
+		Assert.Equal(NormalizationReviewState.NeedsReview, actual.NormalizationReviewState);
+		Assert.Equal("legacy_unknown", actual.NormalizationReviewReason);
+		Assert.Null(actual.NormalizationExclusionReason);
+		Assert.Null(actual.NormalizationReviewDecisionId);
+	}
+
+	[Fact]
+	public void ToResponse_NeverPreparedNeedsReview_SendsNoReason()
+	{
+		ReceiptItem item = new(Guid.NewGuid(), null, "Item", 1, new Money(1, Currency.USD), new Money(1, Currency.USD), "", null);
+
+		ReceiptItemResponse actual = _mapper.ToResponse(item);
+
+		Assert.Equal(NormalizationReviewState.NeedsReview, actual.NormalizationReviewState);
+		Assert.Null(actual.NormalizationReviewReason);
+	}
+
+	[Theory]
+	[InlineData(false, "purchase_review")]
+	[InlineData(true, "approved_mapping")]
+	public void ToResponse_Verified_FlattensAuthorityAndDecisionId(bool byMapping, string expectedReason)
+	{
+		Guid decision = Guid.NewGuid();
+		ReceiptItem item = new(Guid.NewGuid(), null, "Item", 1, new Money(1, Currency.USD), new Money(1, Currency.USD), "", null)
+		{ NormalizationReview = new Review.Verified(Guid.NewGuid(), new ReviewEvidence(decision, "hash", "reviewer", DateTimeOffset.UnixEpoch, byMapping ? Guid.NewGuid() : null)) };
+
+		ReceiptItemResponse actual = _mapper.ToResponse(item);
+
+		Assert.Equal(NormalizationReviewState.Verified, actual.NormalizationReviewState);
+		Assert.Equal(expectedReason, actual.NormalizationReviewReason);
+		Assert.Null(actual.NormalizationExclusionReason);
+		Assert.Equal(decision, actual.NormalizationReviewDecisionId);
+	}
+
+	[Theory]
+	[InlineData(false, "purchase_exclusion")]
+	[InlineData(true, "approved_mapping")]
+	public void ToResponse_Excluded_FlattensExclusionReasonAuthorityAndDecisionId(bool byMapping, string expectedReason)
+	{
+		Guid decision = Guid.NewGuid();
+		ReceiptItem item = new(Guid.NewGuid(), null, "Item", 1, new Money(1, Currency.USD), new Money(1, Currency.USD), "", null)
+		{ NormalizationReview = new Review.Excluded("bag fee", new ReviewEvidence(decision, "hash", "reviewer", DateTimeOffset.UnixEpoch, byMapping ? Guid.NewGuid() : null)) };
+
+		ReceiptItemResponse actual = _mapper.ToResponse(item);
+
+		Assert.Equal(NormalizationReviewState.Excluded, actual.NormalizationReviewState);
+		Assert.Equal(expectedReason, actual.NormalizationReviewReason);
+		Assert.Equal("bag fee", actual.NormalizationExclusionReason);
+		Assert.Equal(decision, actual.NormalizationReviewDecisionId);
 	}
 
 	[Fact]

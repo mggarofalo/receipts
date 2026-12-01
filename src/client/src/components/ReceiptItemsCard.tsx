@@ -5,7 +5,7 @@ import {
   normalizationSourceKey,
   receiptNormalizationSource,
 } from "@/lib/receipt-normalization";
-import { useMemo, useState, useRef } from "react";
+import { useState, useRef } from "react";
 import { ReceiptNormalizationError } from "@/components/ReceiptNormalizationError";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateDomainChange } from "@/lib/query-invalidation";
@@ -41,21 +41,14 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { formatUnitPrice, formatCurrency } from "@/lib/format";
 import { Pencil } from "lucide-react";
 import {
-  EnvelopeBadge,
-  EnvelopeOverrideMenu,
+  ItemEnvelopeChip,
   OccasionChip,
-  PaidFromSelect,
 } from "@/components/envelopes/BudgetChoices";
-import {
-  useEnvelopes,
-  useItemTypeEnvelopeDefaults,
-  useOccasions,
-} from "@/hooks/useEnvelopes";
+import { useEnvelopes, useOccasions } from "@/hooks/useEnvelopes";
 import {
   useSetReceiptBudgetChoices,
   useSetReceiptItemBudgetChoices,
 } from "@/hooks/useBudgetChoices";
-import { previewItemEnvelope, receiptEnvelope } from "@/lib/envelope-display";
 import type { components } from "@/generated/api";
 
 interface ReceiptItem {
@@ -108,28 +101,9 @@ export function ReceiptItemsCard({
   const createReceiptItem = useCreateReceiptItem();
   const { envelopes } = useEnvelopes();
   const { occasions } = useOccasions();
-  const { defaults } = useItemTypeEnvelopeDefaults();
   const setReceiptChoices = useSetReceiptBudgetChoices();
   const setItemChoices = useSetReceiptItemBudgetChoices();
   const choicesBusy = setReceiptChoices.isPending || setItemChoices.isPending;
-  const paidFrom = useMemo(
-    () =>
-      receiptEnvelope(
-        paidFromEnvelopeId,
-        // An override counts as the envelope the item would get automatically.
-        items.map((item) =>
-          item.envelopeSource === "item"
-            ? previewItemEnvelope(
-                { typePath: item.currentClassification?.recordedPath },
-                null,
-                defaults,
-                envelopes,
-              )
-            : item.envelopeId,
-        ),
-      ),
-    [items, paidFromEnvelopeId, defaults, envelopes],
-  );
   const updateReceiptItem = useUpdateReceiptItem();
   const deleteReceiptItems = useDeleteReceiptItems();
 
@@ -231,18 +205,6 @@ export function ReceiptItemsCard({
           <div className="flex items-center justify-between">
             <div className="flex flex-wrap items-center gap-2">
               <CardTitle>Items ({items.length})</CardTitle>
-              <PaidFromSelect
-                envelopes={envelopes}
-                value={paidFromEnvelopeId}
-                disabled={choicesBusy}
-                onChange={(next) =>
-                  setReceiptChoices.mutate({
-                    receiptId,
-                    paidFromEnvelopeId: next,
-                    occasionId,
-                  })
-                }
-              />
               <OccasionChip
                 occasions={occasions}
                 value={occasionId}
@@ -376,10 +338,23 @@ export function ReceiptItemsCard({
                           />
                         )}
                         {item.envelopeSource && (
-                          <EnvelopeBadge
+                          <ItemEnvelopeChip
                             envelopes={envelopes}
                             envelopeId={item.envelopeId ?? null}
-                            receiptEnvelopeId={paidFrom}
+                            override={
+                              item.envelopeSource === "item"
+                                ? (item.envelopeId ?? null)
+                                : null
+                            }
+                            itemLabel={item.description}
+                            disabled={choicesBusy}
+                            onChange={(envelopeId) =>
+                              setItemChoices.mutate({
+                                itemId: item.id,
+                                envelopeId,
+                                occasionId: item.occasionId ?? null,
+                              })
+                            }
                           />
                         )}
                       </TableCell>
@@ -397,23 +372,6 @@ export function ReceiptItemsCard({
                         >
                           <Pencil className="h-4 w-4" />
                         </Button>
-                        <EnvelopeOverrideMenu
-                          envelopes={envelopes}
-                          value={
-                            item.envelopeSource === "item"
-                              ? (item.envelopeId ?? null)
-                              : null
-                          }
-                          itemLabel={item.description}
-                          disabled={choicesBusy}
-                          onChange={(envelopeId) =>
-                            setItemChoices.mutate({
-                              itemId: item.id,
-                              envelopeId,
-                              occasionId: item.occasionId ?? null,
-                            })
-                          }
-                        />
                       </TableCell>
                     </TableRow>
                   ))}

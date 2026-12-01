@@ -683,7 +683,7 @@ public sealed class CategoryAssistanceDecisionStoreTests(PostgresFixture server)
 		preserved.DecisionActor.Should().Be(decision.DecisionActor);
 		preserved.DecisionOperationId.Should().Be(decision.DecisionOperationId);
 		preserved.DecisionJson.Should().Be(decision.DecisionJson);
-		preserved.State.Should().Be("accepted");
+		preserved.State.Should().Be(CategoryAssistanceAttemptState.Accepted);
 	}
 
 	[Fact]
@@ -828,7 +828,6 @@ public sealed class CategoryAssistanceDecisionStoreTests(PostgresFixture server)
 			ItemId = itemId,
 			ItemRevision = itemRevision,
 			AssignmentId = assignmentId,
-			State = "suggested",
 			CreatedAt = DateTimeOffset.UtcNow,
 			CompletedAt = DateTimeOffset.UtcNow,
 			ResultJson = JsonSerializer.Serialize(new CategoryAssistanceCompletion(
@@ -837,7 +836,7 @@ public sealed class CategoryAssistanceDecisionStoreTests(PostgresFixture server)
 					new SuggestionProvenance("jev", CategorySuggestionPolicy.Model,
 						CategorySuggestionPolicy.Version, taxonomy.ToString(), 1, 1), "local_choice",
 					RootCandidates: [new(category.ToString(), 0.9)], LeafCandidates: [new(category.ToString(), 0.9)])))
-		});
+		}.InState(CategoryAssistanceAttemptState.Suggested));
 		db.CategoryAssistanceObservations.Add(new CategoryAssistanceObservationEntity
 		{
 			AttemptId = attemptId,

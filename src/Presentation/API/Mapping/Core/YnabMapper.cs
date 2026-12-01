@@ -194,6 +194,7 @@ public partial class YnabMapper
 				.Select(ToPushedTransactionInfo)
 				.ToList(),
 			UnmappedCategories = source.UnmappedCategories,
+			ItemsWithoutEnvelope = source.ItemsWithoutEnvelope,
 			Error = source.Error,
 		};
 	}
@@ -303,6 +304,7 @@ public partial class YnabMapper
 			CapturedCurrentRevisionId = source.CapturedCurrentRevisionId,
 			ExpectedUnavailableReason = source.ExpectedUnavailableReason,
 			UnmappedCategories = source.UnmappedCategories,
+			ItemsWithoutEnvelope = source.ItemsWithoutEnvelope,
 			TransactionComparisons = source.TransactionComparisons.Select(ToTransactionSplitComparison).ToList(),
 		};
 	}

@@ -82,7 +82,7 @@ public sealed class CategoryAssistanceDecisionStore(IDbContextFactory<Applicatio
 			throw new TaxonomyException(400, "A nonempty operation, taxonomy revision and 1–100 distinct item IDs are required.");
 		}
 
-		return DecideAsync(actor, attemptId, "accepted", request.OperationId,
+		return DecideAsync(actor, attemptId, CategoryAssistanceAttemptState.Accepted, request.OperationId,
 			request.ExpectedTaxonomyRevision, request.ItemIds.Order().ToArray(), request.CategoryId, ct);
 	}
 
@@ -94,10 +94,10 @@ public sealed class CategoryAssistanceDecisionStore(IDbContextFactory<Applicatio
 			throw new TaxonomyException(400, "Operation ID is required.");
 		}
 
-		return DecideAsync(actor, attemptId, "dismissed", operationId, null, [], null, ct);
+		return DecideAsync(actor, attemptId, CategoryAssistanceAttemptState.Dismissed, operationId, null, [], null, ct);
 	}
 
-	private async Task<CategoryAssistanceDecisionResult> DecideAsync(string actor, Guid attemptId, string decision,
+	private async Task<CategoryAssistanceDecisionResult> DecideAsync(string actor, Guid attemptId, CategoryAssistanceAttemptState decision,
 		Guid operationId, Guid? expectedTaxonomy, Guid[] itemIds, Guid? target, CancellationToken ct)
 	{
 		if (string.IsNullOrWhiteSpace(actor) || attemptId == Guid.Empty)
@@ -106,7 +106,7 @@ public sealed class CategoryAssistanceDecisionStore(IDbContextFactory<Applicatio
 		}
 
 		var requestHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-			new { attemptId, decision, operationId, expectedTaxonomy, itemIds, target })));
+			new { attemptId, decision = decision.ToWire(), operationId, expectedTaxonomy, itemIds, target })));
 		await using var db = await factory.CreateDbContextAsync(ct);
 		await using var tx = await db.Database.BeginTransactionAsync(ct);
 		await NormalizationWriteGuard.AcquireWriteGateAsync(db, ct);
@@ -153,18 +153,18 @@ public sealed class CategoryAssistanceDecisionStore(IDbContextFactory<Applicatio
 			attempt.QuestionPolicyVersion != CategorySuggestionPolicy.Version ||
 			attempt.SourceRevision != attempt.ItemRevision ||
 			head.RevisionId != attempt.TaxonomyRevision ||
-			(decision == "accepted" && head.RevisionId != expectedTaxonomy))
+			(decision == CategoryAssistanceAttemptState.Accepted && head.RevisionId != expectedTaxonomy))
 		{
 			throw new TaxonomyException(409, "Suggestion context changed. Refresh before deciding.");
 		}
 
-		if (attempt.State is not ("suggested" or "abstained"))
+		if (!CategoryAssistanceAttemptLifecycle.Reviewable.Contains(attempt.State))
 		{
 			throw new TaxonomyException(409, "Suggestion is no longer available for review.");
 		}
 
 		Guid? category = null;
-		if (decision == "accepted")
+		if (decision == CategoryAssistanceAttemptState.Accepted)
 		{
 			var preference = await db.CategoryAssistanceReviewPreferences.AsNoTracking()
 				.SingleOrDefaultAsync(x => x.Actor == actor && x.AttemptId == attemptId, ct);
@@ -187,7 +187,7 @@ public sealed class CategoryAssistanceDecisionStore(IDbContextFactory<Applicatio
 			{
 				category = target;
 			}
-			else if (attempt.State == "suggested" && Guid.TryParse(suggestion.CategoryId, out var suggested))
+			else if (attempt.State == CategoryAssistanceAttemptState.Suggested && Guid.TryParse(suggestion.CategoryId, out var suggested))
 			{
 				category = suggested;
 			}
@@ -203,7 +203,7 @@ public sealed class CategoryAssistanceDecisionStore(IDbContextFactory<Applicatio
 				throw new TaxonomyException(409, "Selected category is no longer available.");
 			}
 
-			if (attempt.State == "suggested" && target is null)
+			if (attempt.State == CategoryAssistanceAttemptState.Suggested && target is null)
 			{
 				await ValidateSuggestedPathAsync(db, head.RevisionId, suggestion.Path, category.Value, ct);
 			}
@@ -234,11 +234,8 @@ public sealed class CategoryAssistanceDecisionStore(IDbContextFactory<Applicatio
 					classificationOptions.Value.WritesEnabled, clock, ct);
 			}
 		}
-		var result = new CategoryAssistanceDecisionResult(attemptId, decision, itemIds, category);
-		attempt.State = decision;
-		attempt.DecisionActor = actor;
-		attempt.DecisionOperationId = operationId;
-		attempt.DecisionJson = JsonSerializer.Serialize(new SavedDecision(requestHash, result));
+		var result = new CategoryAssistanceDecisionResult(attemptId, decision.ToWire(), itemIds, category);
+		attempt.Decide(decision, actor, operationId, JsonSerializer.Serialize(new SavedDecision(requestHash, result)));
 		await db.SaveChangesAsync(ct);
 		await tx.CommitAsync(ct);
 		return result;

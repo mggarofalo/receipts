@@ -103,7 +103,7 @@ public sealed partial class NormalizationCatalogTests
 			{
 				case "CanonicalName": canonical.CanonicalName = "Changed identity"; break;
 				case "DisplayLabel": canonical.DisplayLabel = "Later label"; break;
-				case "Status": canonical.Status = NormalizedDescriptionStatus.PendingReview; break;
+				case "Status": canonical.RestoreStatus(NormalizedDescriptionStatus.PendingReview); break;
 				case "NearestNeighbourSimilarity": canonical.NearestNeighbourSimilarity = .5; break;
 				case "CreatedAt": canonical.CreatedAt = canonical.CreatedAt.AddDays(1); break;
 				case "aba": canonical.CanonicalName = "Temporary identity"; break;

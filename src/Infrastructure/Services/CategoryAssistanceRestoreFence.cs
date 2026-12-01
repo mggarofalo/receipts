@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Application.Classification;
 using Microsoft.EntityFrameworkCore;
 
 namespace Infrastructure.Services;
@@ -35,17 +36,14 @@ internal static class CategoryAssistanceRestoreFence
 		connection.Changing = true;
 		connection.ConfigurationFingerprint = "";
 
-		// Started calls remain charged. Unsent queued work has no debit.
+		// Started calls remain charged. Unsent queued work has no debit. Abstentions are retired with the rest of
+		// the retire set, so they stop holding pending slots once their generation is gone.
 		foreach (var attempt in await db.CategoryAssistanceAttempts
-					 .Where(x => x.State == "queued" || x.State == "dispatching" || x.State == "suggested")
+					 .Where(x => x.State == CategoryAssistanceAttemptState.Dispatching
+						 || CategoryAssistanceAttemptLifecycle.Retirable.Contains(x.State))
 					 .ToListAsync(ct))
 		{
-			attempt.State = attempt.State == "dispatching" ? "indeterminate" : "stale";
-			attempt.ResultJson = null;
-			attempt.ClaimToken = null;
-			attempt.LeaseExpiresAt = null;
-			attempt.NextEligibleAt = null;
-			attempt.CompletedAt = now;
+			attempt.RevokeForRestore(now);
 		}
 		db.CategoryAssistanceSettingsAudits.Add(new()
 		{

@@ -1,3 +1,4 @@
+using Application.Classification;
 using Application.Normalization;
 using Application.Taxonomy;
 using FluentAssertions;
@@ -53,9 +54,8 @@ public abstract partial class ClassificationTestBase
 			SourceHash = "synthetic",
 			Location = group.Store,
 			Description = group.RawDescription,
-			ItemCodeKey = group.ItemCode ?? "",
-			State = "suggested"
-		};
+			ItemCodeKey = group.ItemCode ?? ""
+		}.InState(CategoryAssistanceAttemptState.Suggested);
 		db.CategoryAssistanceAttempts.Add(attempt);
 		db.CategoryAssistanceReviewPreferences.Add(new()
 		{

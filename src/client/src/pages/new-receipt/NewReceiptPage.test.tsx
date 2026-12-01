@@ -1,6 +1,8 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
+import { taxonomyFixture } from "@/test/taxonomy-fixture";
+import type { CategoryNode, CategoryRevision } from "@/lib/category-paths";
 import { mockMutationResult, mockQueryResult } from "@/test/mock-hooks";
 import "@/test/setup-combobox-polyfills";
 import { NewReceiptPage } from "./NewReceiptPage";
@@ -17,7 +19,7 @@ import type { QueryClient } from "@tanstack/react-query";
 vi.hoisted(() => vi.stubEnv("VITE_API_URL", "http://new-receipt.session.test"));
 afterAll(() => vi.unstubAllEnvs());
 beforeAll(() => {
-  // Radix Select (the "Paid from" control) needs pointer capture in jsdom.
+  // Radix menus (the occasion chip) need pointer capture in jsdom.
   Element.prototype.hasPointerCapture ??= () => false;
   Element.prototype.setPointerCapture ??= () => {};
   Element.prototype.releasePointerCapture ??= () => {};
@@ -33,6 +35,14 @@ vi.mock("@/hooks/useReceipts", () => ({
   useCreateCompleteReceipt: vi.fn(() =>
     mockMutationResult({ mutateAsync: mockCreateCompleteReceiptAsync }),
   ),
+}));
+
+// The tree the save reads to re-pin item types. Only items carrying a category
+// choice make the page ask for it.
+const mockRefetchTaxonomy = vi.fn();
+
+vi.mock("@/hooks/useCategoryTaxonomy", () => ({
+  useRefetchCurrentTaxonomy: vi.fn(() => mockRefetchTaxonomy),
 }));
 
 vi.mock("@/hooks/useLocationHistory", () => ({
@@ -158,14 +168,26 @@ vi.mock("./TransactionsSection", () => ({
   ),
 }));
 
+// The items "Add Categorised Items" hands the page; a test sets them first.
+let categorisedItems: unknown[] = [];
+
 vi.mock("./LineItemsSection", () => ({
   LineItemsSection: ({
+    items,
     onChange,
   }: {
-    items: unknown[];
+    items: { id: string; description: string }[];
     onChange: (data: unknown[]) => void;
   }) => (
     <div data-testid="line-items-section">
+      <ul aria-label="Entered items">
+        {items.map((item) => (
+          <li key={item.id}>{item.description}</li>
+        ))}
+      </ul>
+      <button onClick={() => onChange(categorisedItems)}>
+        Add Categorised Items
+      </button>
       <button
         onClick={() =>
           onChange([
@@ -361,6 +383,7 @@ describe("NewReceiptPage", () => {
     mockBlocker.state = "unblocked";
     lastBlocker = undefined;
     capturedShouldBlock = undefined;
+    categorisedItems = [];
     mockCreateCompleteReceiptAsync.mockResolvedValue({
       receipt: { id: "receipt-123" },
       transactions: [],
@@ -849,15 +872,8 @@ describe("NewReceiptPage", () => {
     expect(screen.queryByText("Review on save")).not.toBeInTheDocument();
   });
 
-  it("sends the receipt's paid-from envelope, occasion and each item's override", async () => {
-    const { useEnvelopes, useOccasions } = await import("@/hooks/useEnvelopes");
-    vi.mocked(useEnvelopes).mockReturnValue({
-      ...mockQueryResult({ isSuccess: true, isLoading: false }),
-      envelopes: [
-        { id: "env-groceries", name: "Groceries", isActive: true },
-        { id: "env-gifts", name: "Gifts", isActive: true },
-      ],
-    });
+  it("sends the receipt's occasion and each item's envelope override, and no receipt-level envelope", async () => {
+    const { useOccasions } = await import("@/hooks/useEnvelopes");
     vi.mocked(useOccasions).mockReturnValue({
       ...mockQueryResult({ isSuccess: true, isLoading: false }),
       occasions: [{ id: "occ-birthday", name: "Birthday", isActive: true }],
@@ -870,8 +886,10 @@ describe("NewReceiptPage", () => {
     const dateInput = screen.getByPlaceholderText("MM/DD/YYYY");
     await user.click(dateInput);
     await user.type(dateInput, "01/15/2024");
-    await user.click(screen.getByRole("combobox", { name: "Paid from" }));
-    await user.click(screen.getByRole("option", { name: "Groceries" }));
+    // Envelopes are chosen on each item; the receipt has no "Paid from".
+    expect(
+      screen.queryByRole("combobox", { name: "Paid from" }),
+    ).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add occasion" }));
     await user.click(screen.getByRole("menuitemradio", { name: "Birthday" }));
     await user.click(screen.getAllByText("Add Transaction")[0]);
@@ -883,10 +901,7 @@ describe("NewReceiptPage", () => {
     await vi.waitFor(() => {
       expect(mockCreateCompleteReceiptAsync).toHaveBeenCalledWith(
         expect.objectContaining({
-          receipt: expect.objectContaining({
-            paidFromEnvelopeId: "env-groceries",
-            occasionId: "occ-birthday",
-          }),
+          receipt: expect.objectContaining({ occasionId: "occ-birthday" }),
           items: [
             expect.objectContaining({
               description: "Gift wrap",
@@ -896,11 +911,136 @@ describe("NewReceiptPage", () => {
         }),
       );
     });
+    expect(
+      mockCreateCompleteReceiptAsync.mock.calls[0][0].receipt,
+    ).not.toHaveProperty("paidFromEnvelopeId");
   });
 
-  // RECEIPTS-1166 — one lifecycle owns submit and discard, so a save in flight
+  // An item type is pinned to the tree it was picked from, and
+  // a category created partway through entry publishes a newer tree.
+  describe("item types picked before the tree changed", () => {
+    const [food, dairy] = taxonomyFixture.nodes;
+    const currentRevisionId = "95000000-0000-4000-8000-0000000000ff";
+    const currentTaxonomy = (nodes: CategoryNode[]): CategoryRevision => ({
+      ...taxonomyFixture,
+      id: currentRevisionId,
+      sequence: 2,
+      nodes,
+    });
+    const dairyItem = (id: string, description: string) => ({
+      id,
+      receiptItemCode: "",
+      description,
+      quantity: 1,
+      unitPrice: 50,
+      // Picked from the fixture tree, which is no longer the current one.
+      categoryChoice: {
+        categoryId: dairy.id,
+        taxonomyRevisionId: taxonomyFixture.id,
+        path: [food, dairy],
+      },
+      categoryOperationId: `operation-${id}`,
+    });
+
+    async function fillAndSubmit(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(screen.getByRole("combobox", { name: /^Location/ }));
+      await user.click(await screen.findByText("Walmart"));
+      const dateInput = screen.getByPlaceholderText("MM/DD/YYYY");
+      await user.click(dateInput);
+      await user.type(dateInput, "01/15/2024");
+      await user.click(screen.getByRole("button", { name: "Add Transaction" }));
+      await user.click(
+        screen.getByRole("button", { name: "Add Categorised Items" }),
+      );
+      await user.click(screen.getByRole("button", { name: "Submit Receipt" }));
+    }
+
+    it("sends each item type pinned to the current tree when its category is unchanged", async () => {
+      categorisedItems = [dairyItem("i1", "Milk")];
+      mockRefetchTaxonomy.mockResolvedValue(
+        currentTaxonomy([
+          food,
+          dairy,
+          { id: "new", name: "Bakery", parentId: food.id, archived: false },
+        ]),
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<NewReceiptPage />);
+      await fillAndSubmit(user);
+
+      await vi.waitFor(() =>
+        expect(mockCreateCompleteReceiptAsync).toHaveBeenCalledTimes(1),
+      );
+      const [request] = mockCreateCompleteReceiptAsync.mock.calls[0];
+      expect(request.items[0].classification).toEqual({
+        categoryId: dairy.id,
+        taxonomyRevisionId: currentRevisionId,
+        expectedAssignmentId: null,
+        operationId: "operation-i1",
+        reason: "Category selected during receipt entry",
+      });
+      expect(mockNavigate).toHaveBeenCalledWith("/receipts/receipt-123");
+    });
+
+    it.each<[string, CategoryNode[]]>([
+      ["renamed", [food, { ...dairy, name: "Milk products" }]],
+      ["archived", [food, { ...dairy, archived: true }]],
+    ])(
+      "keeps the draft and names the items to re-choose when their category was %s",
+      async (_, nodes) => {
+        const { toast } = await import("sonner");
+        categorisedItems = [dairyItem("i1", "Milk"), dairyItem("i2", "Cheese")];
+        mockRefetchTaxonomy.mockResolvedValue(currentTaxonomy(nodes));
+        const user = userEvent.setup();
+        renderWithProviders(<NewReceiptPage />);
+        await fillAndSubmit(user);
+
+        const message =
+          "Categories changed while you were entering this receipt. Choose the item type again for: Milk, Cheese.";
+        await vi.waitFor(() =>
+          expect(toast.error).toHaveBeenCalledWith(message),
+        );
+        expect(
+          document.querySelector("[aria-live='polite'][aria-atomic='true']"),
+        ).toHaveTextContent(message);
+        expect(mockCreateCompleteReceiptAsync).not.toHaveBeenCalled();
+        expect(mockNavigate).not.toHaveBeenCalled();
+        // The draft is still on the page, ready to be corrected and resubmitted.
+        const entered = within(
+          screen.getByRole("list", { name: "Entered items" }),
+        );
+        expect(entered.getByText("Milk")).toBeInTheDocument();
+        expect(entered.getByText("Cheese")).toBeInTheDocument();
+        expect(
+          screen.getByRole("button", { name: "Submit Receipt" }),
+        ).toBeEnabled();
+      },
+    );
+
+    it("does not read the tree when no item carries an item type", async () => {
+      const user = userEvent.setup();
+      renderWithProviders(<NewReceiptPage />);
+      categorisedItems = [
+        {
+          id: "i1",
+          receiptItemCode: "",
+          description: "Milk",
+          quantity: 1,
+          unitPrice: 50,
+        },
+      ];
+      await fillAndSubmit(user);
+
+      await vi.waitFor(() =>
+        expect(mockCreateCompleteReceiptAsync).toHaveBeenCalledTimes(1),
+      );
+      expect(mockRefetchTaxonomy).not.toHaveBeenCalled();
+    });
+  });
+
+  // One lifecycle owns submit and discard, so a save in flight
   // cannot be doubled, discarded, or raced by a blocked navigation.
-  describe("while a save is in flight (RECEIPTS-1166)", () => {
+  describe("while a save is in flight", () => {
     function deferSave() {
       let resolve!: (value: unknown) => void;
       let reject!: (reason: unknown) => void;
@@ -923,7 +1063,6 @@ describe("NewReceiptPage", () => {
     }
 
     async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
-      // By name: an earlier test leaves envelopes mocked, adding "Paid from".
       await user.click(screen.getByRole("combobox", { name: /^Location/ }));
       await user.click(await screen.findByText("Walmart"));
       const dateInput = screen.getByPlaceholderText("MM/DD/YYYY");

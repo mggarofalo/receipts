@@ -1,4 +1,8 @@
-import { classificationChange } from "@/lib/category-paths";
+import {
+  classificationChange,
+  rebaseCategoryChoice,
+} from "@/lib/category-paths";
+import { useRefetchCurrentTaxonomy } from "@/hooks/useCategoryTaxonomy";
 import { RequestFailure } from "@/components/RequestFailure";
 import { ReceiptNormalizationError } from "@/components/ReceiptNormalizationError";
 import {
@@ -25,11 +29,8 @@ import { useForm } from "react-hook-form";
 import { z } from "zod/v4";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { usePageTitle } from "@/hooks/usePageTitle";
-import { useEnvelopes, useOccasions } from "@/hooks/useEnvelopes";
-import {
-  OccasionChip,
-  PaidFromSelect,
-} from "@/components/envelopes/BudgetChoices";
+import { useOccasions } from "@/hooks/useEnvelopes";
+import { OccasionChip } from "@/components/envelopes/BudgetChoices";
 import { useCreateCompleteReceipt } from "@/hooks/useReceipts";
 import { useLocationHistory } from "@/hooks/useLocationHistory";
 import {
@@ -97,11 +98,7 @@ export function NewReceiptPage() {
   const [transactions, setTransactions] = useState<ReceiptTransaction[]>([]);
   const [items, setItems] = useState<ReceiptLineItem[]>([]);
   const [adjustments, setAdjustments] = useState<ReceiptAdjustment[]>([]);
-  const [paidFromEnvelopeId, setPaidFromEnvelopeId] = useState<string | null>(
-    null,
-  );
   const [occasionId, setOccasionId] = useState<string | null>(null);
-  const { envelopes } = useEnvelopes();
   const { occasions } = useOccasions();
   const { phase, getPhase, send } = useNewReceiptLifecycle();
   const [submitErrorSummary, setSubmitErrorSummary] = useState<string | null>(
@@ -117,6 +114,7 @@ export function NewReceiptPage() {
 
   const { mutateAsync: createCompleteReceiptAsync } =
     useCreateCompleteReceipt();
+  const refetchTaxonomy = useRefetchCurrentTaxonomy();
 
   const form = useForm<HeaderFormValues>({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -270,6 +268,32 @@ export function NewReceiptPage() {
     }
 
     try {
+      // Item types are pinned to the tree they were picked from, and a category
+      // created partway through entry publishes a new one. Re-pin each choice
+      // to the current tree so the earlier items are not rejected as stale.
+      const revision = items.some((item) => item.categoryChoice)
+        ? await refetchTaxonomy()
+        : undefined;
+      const choices = new Map(
+        items.map((item) => [
+          item.id,
+          item.categoryChoice && revision
+            ? rebaseCategoryChoice(item.categoryChoice, revision)
+            : item.categoryChoice,
+        ]),
+      );
+      const changed = items.filter(
+        (item) => item.categoryChoice && !choices.get(item.id),
+      );
+      if (changed.length > 0) {
+        const message = `Categories changed while you were entering this receipt. Choose the item type again for: ${changed
+          .map((item) => item.description)
+          .join(", ")}.`;
+        setSubmitErrorSummary(message);
+        toast.error(message);
+        return null;
+      }
+
       addLocation(headerValues.location);
 
       const sessionVersion = getSessionVersion();
@@ -278,7 +302,6 @@ export function NewReceiptPage() {
           location: headerValues.location,
           date: headerValues.date,
           taxAmount: headerValues.taxAmount,
-          paidFromEnvelopeId,
           occasionId,
         },
         transactions: transactions.map((txn) => ({
@@ -294,7 +317,7 @@ export function NewReceiptPage() {
           envelopeId: item.envelopeId ?? null,
           classification: item.categoryOperationId
             ? classificationChange(
-                item.categoryChoice,
+                choices.get(item.id),
                 undefined,
                 item.categoryOperationId,
               )
@@ -334,10 +357,10 @@ export function NewReceiptPage() {
     transactions,
     items,
     adjustments,
-    paidFromEnvelopeId,
     occasionId,
     createCompleteReceiptAsync,
     addLocation,
+    refetchTaxonomy,
   ]);
 
   const handleSubmit = useCallback(async () => {
@@ -469,11 +492,6 @@ export function NewReceiptPage() {
           />
 
           <div className="flex w-full flex-wrap items-center gap-2">
-            <PaidFromSelect
-              envelopes={envelopes}
-              value={paidFromEnvelopeId}
-              onChange={setPaidFromEnvelopeId}
-            />
             <OccasionChip
               occasions={occasions}
               value={occasionId}
@@ -495,7 +513,6 @@ export function NewReceiptPage() {
         items={items}
         onChange={setItems}
         location={location}
-        paidFromEnvelopeId={paidFromEnvelopeId}
       />
 
       <AdjustmentsSection adjustments={adjustments} onChange={setAdjustments} />

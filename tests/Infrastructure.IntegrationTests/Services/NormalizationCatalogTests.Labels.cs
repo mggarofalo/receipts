@@ -12,8 +12,8 @@ public sealed partial class NormalizationCatalogTests
 	{
 		await ResetAsync();
 		var target = await CanonicalAsync("BF FRANKS 8CT");
-		var ids = (await ItemsAsync(Source, 2, "manual", target.Id))
-			.Concat(await ItemsAsync(Source with { Location = "Other store" }, 1, "reviewed", target.Id)).ToArray();
+		var ids = (await ItemsAsync(Source, 2, NormalizationOrigin.Manual, target.Id))
+			.Concat(await ItemsAsync(Source with { Location = "Other store" }, 1, NormalizationOrigin.Reviewed, target.Id)).ToArray();
 		var facts = await FactsAsync(ids);
 		var before = await ReadAsync(ids);
 		int itemAudits = await AuditCountAsync(ids);
@@ -48,12 +48,12 @@ public sealed partial class NormalizationCatalogTests
 	{
 		await ResetAsync();
 		var target = await CanonicalAsync("BF FRANKS");
-		await ItemsAsync(Source, 1, "manual", target.Id);
+		await ItemsAsync(Source, 1, NormalizationOrigin.Manual, target.Id);
 		var service = Service();
 		var review = await service.PreviewLabelAsync(Actor, target.Id, "Beef franks", CancellationToken.None);
 		if (change == "count")
 		{
-			await ItemsAsync(Source, 1, "manual", target.Id);
+			await ItemsAsync(Source, 1, NormalizationOrigin.Manual, target.Id);
 		}
 		else
 		{
@@ -65,7 +65,7 @@ public sealed partial class NormalizationCatalogTests
 			}
 			else
 			{
-				entity.Status = NormalizedDescriptionStatus.Rejected;
+				entity.RestoreStatus(NormalizedDescriptionStatus.Rejected);
 			}
 
 			await db.SaveChangesAsync();

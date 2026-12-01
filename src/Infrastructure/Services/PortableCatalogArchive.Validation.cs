@@ -19,7 +19,7 @@ internal static partial class PortableCatalogArchive
 			&& !string.IsNullOrWhiteSpace(evidence.ReviewedBy) && evidence.ReviewedBy.Length <= 450 && evidence.ReviewedAt is not null
 			&& (evidence.State != NormalizationReviewState.Excluded || (!targetId.HasValue && !string.IsNullOrWhiteSpace(evidence.ExclusionReason)))
 			&& (evidence.State != NormalizationReviewState.Verified || activeTarget), "Purchase review evidence disagrees with source or identity.");
-		if (evidence.Reason == "approved_mapping")
+		if (evidence.Reason == NormalizationReviewReason.ApprovedMapping)
 		{
 			Require(mapping is not null && mapping.Id == assignment.MappingId && mapping.State == "active"
 				&& mapping.Revision == evidence.MappingRevision && mapping.SourceHash == sourceHash && mapping.TargetId == targetId
@@ -27,7 +27,7 @@ internal static partial class PortableCatalogArchive
 		}
 		else
 		{
-			Require(evidence.Reason == (evidence.State == NormalizationReviewState.Excluded ? "purchase_exclusion" : "purchase_review")
+			Require(evidence.Reason == (evidence.State == NormalizationReviewState.Excluded ? NormalizationReviewReason.PurchaseExclusion : NormalizationReviewReason.PurchaseReview)
 				&& evidence.MappingRevision is null, "Review has no recognized authority.");
 		}
 	}
@@ -134,13 +134,13 @@ internal static partial class PortableCatalogArchive
 
 	internal static void ValidateAssignment(Assignment assignment, Guid id, Guid? target, NormalizationSourceKey source, NormalizationSourceMappingEntity? mapping)
 	{
-		Require(assignment.Id == id && Origins.Contains(assignment.Origin, StringComparer.Ordinal)
-			&& (assignment.Origin is "unassigned" or "excluded" or "purchase_excluded" ? !target.HasValue : target.HasValue)
-			&& (assignment.Origin is "mapped" or "excluded" || !assignment.MappingId.HasValue), "Invalid assignment origin.");
-		if (assignment.Origin is "mapped" or "excluded")
+		Require(assignment.Id == id && Enum.IsDefined(assignment.Origin)
+			&& (assignment.Origin is NormalizationOrigin.Unassigned or NormalizationOrigin.Excluded or NormalizationOrigin.PurchaseExcluded ? !target.HasValue : target.HasValue)
+			&& (assignment.Origin is NormalizationOrigin.Mapped or NormalizationOrigin.Excluded || !assignment.MappingId.HasValue), "Invalid assignment origin.");
+		if (assignment.Origin is NormalizationOrigin.Mapped or NormalizationOrigin.Excluded)
 		{
 			Require(mapping is not null && mapping.Id == assignment.MappingId && mapping.TargetId == target && assignment.AssignmentId is not null
-				&& mapping.Exclude == (assignment.Origin == "excluded") && mapping.Location == source.Location
+				&& mapping.Exclude == (assignment.Origin == NormalizationOrigin.Excluded) && mapping.Location == source.Location
 				&& mapping.Description == source.Description && mapping.ItemCode == source.ItemCode, "Assignment disagrees with mapping.");
 		}
 	}

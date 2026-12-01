@@ -1,5 +1,6 @@
 using Application.Interfaces.Services;
 using Application.Normalization;
+using Domain.NormalizedDescriptions;
 using FluentAssertions;
 using Infrastructure.Mapping;
 using Infrastructure.Services;
@@ -17,12 +18,12 @@ public sealed partial class NormalizationCatalogTests
 		await ResetAsync();
 		var old = await CanonicalAsync("Automatic old name");
 		var target = await CanonicalAsync("Proposed replacement");
-		var ids = await ItemsAsync(Source, 1, "automatic", old.Id);
+		var ids = await ItemsAsync(Source, 1, NormalizationOrigin.Automatic, old.Id);
 		using var provider = OfflineProvider();
 		var manual = await new NormalizedDescriptionService(new EntryActorFactory(fixture.CreateOptions(), Actor), new UnavailableEmbeddingService(), new NormalizedDescriptionMapper(), new NullCommittedChangePublisher(), TimeProvider.System)
 			.SplitAsync(ids, "Human chosen identity", CancellationToken.None);
 		var stored = (await ReadAsync(ids)).Single();
-		stored.NormalizationOrigin.Should().Be("reviewed");
+		stored.NormalizationOrigin.Should().Be(NormalizationOrigin.Reviewed);
 		stored.NormalizationReviewState.Should().Be(Domain.NormalizedDescriptions.NormalizationReviewState.Verified);
 		stored.NormalizationAssignmentId.Should().NotBeNull();
 		stored.NormalizedDescriptionId.Should().Be(manual.Description.Id);
@@ -55,7 +56,7 @@ public sealed partial class NormalizationCatalogTests
 		await resolver.ProcessPendingResolutionsAsync(CancellationToken.None);
 		await resolver.ProcessPendingResolutionsAsync(CancellationToken.None);
 
-		(await ReadAsync(future)).Should().OnlyContain(x => x.NormalizedDescriptionId == target.Id && x.NormalizationOrigin == "mapped");
+		(await ReadAsync(future)).Should().OnlyContain(x => x.NormalizedDescriptionId == target.Id && x.NormalizationOrigin == NormalizationOrigin.Mapped);
 		(await ReadAsync(otherStore.Concat(otherCode).ToArray())).Should().OnlyContain(x => x.NormalizedDescriptionId == null);
 		(await FactsAsync(future)).Should().BeEquivalentTo(facts);
 		(await AuditCountAsync(future)).Should().Be(audits, "approved mapping was applied atomically at save; background reconciliation must not repeat its audit");
@@ -105,7 +106,7 @@ public sealed partial class NormalizationCatalogTests
 		await ResetAsync();
 		var target = await CanonicalAsync("Beef franks");
 		var previous = await CanonicalAsync("Old legacy name");
-		var ids = await ItemsAsync(Source, 105, "legacy_unknown", previous.Id);
+		var ids = await ItemsAsync(Source, 105, NormalizationOrigin.LegacyUnknown, previous.Id);
 		var service = Service();
 		var preview = await service.PreviewAsync(Actor, Request(target) with { IncludeLegacyUnknown = true }, CancellationToken.None);
 		await service.ApproveAsync(Actor, preview.Id, preview.Revision, CancellationToken.None);
@@ -120,7 +121,7 @@ public sealed partial class NormalizationCatalogTests
 		var undone = await service.ResumeAsync(Actor, undo.Id, CancellationToken.None);
 		undone.State.Should().Be("undone");
 		undone.Undone.Should().Be(105);
-		(await ReadAsync(ids)).Should().OnlyContain(x => x.NormalizedDescriptionId == previous.Id && x.NormalizationOrigin == "legacy_unknown");
+		(await ReadAsync(ids)).Should().OnlyContain(x => x.NormalizedDescriptionId == previous.Id && x.NormalizationOrigin == NormalizationOrigin.LegacyUnknown);
 		(await AuditCountAsync(ids)).Should().Be(audits + 210, "105 dependent proofs are revoked and 105 original assignments restored exactly once");
 		await using (var verify = fixture.CreateDbContext())
 		{

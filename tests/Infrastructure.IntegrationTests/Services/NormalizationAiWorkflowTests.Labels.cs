@@ -110,7 +110,7 @@ public sealed partial class NormalizationAiWorkflowTests
 		await using var db = fixture.CreateDbContext();
 		var item = await db.ReceiptItems.SingleAsync(x => x.Id == ids[0]);
 		item.NormalizedDescriptionId.Should().Be(target.Id);
-		item.NormalizationOrigin.Should().Be("manual");
+		item.NormalizationOrigin.Should().Be(NormalizationOrigin.Manual);
 		item.Description.Should().Be("Milk");
 		item.Quantity.Should().Be(1.2345m);
 		item.UnitPrice.Should().Be(2.3456m);
@@ -153,7 +153,7 @@ public sealed partial class NormalizationAiWorkflowTests
 		db.NormalizedDescriptions.Add(target);
 		var item = await db.ReceiptItems.SingleAsync(x => x.Id == itemId);
 		item.NormalizedDescriptionId = target.Id;
-		item.NormalizationOrigin = "manual";
+		item.NormalizationOrigin = NormalizationOrigin.Manual;
 		item.NormalizationAssignmentId = Guid.NewGuid();
 		await db.SaveChangesAsync();
 		return target;

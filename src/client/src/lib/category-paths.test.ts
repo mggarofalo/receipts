@@ -3,6 +3,8 @@ import {
   classificationChange,
   categoryPaths,
   currentCategoryChoice,
+  rebaseCategoryChoice,
+  type CategoryChoice,
   type CategoryNode,
   type CategoryRevision,
 } from "./category-paths";
@@ -46,10 +48,7 @@ it("preserves an existing explicit Unclassified assignment when nullable categor
 });
 
 describe("currentCategoryChoice", () => {
-  const revision = (
-    id: string,
-    nodes: CategoryNode[],
-  ): CategoryRevision => ({
+  const revision = (id: string, nodes: CategoryNode[]): CategoryRevision => ({
     id,
     sequence: 1,
     recordedAt: "2026-10-23T00:00:00Z",
@@ -102,5 +101,85 @@ describe("currentCategoryChoice", () => {
     expect(
       currentCategoryChoice(revision("revision-2", [...nodes]), "late"),
     ).toMatchObject({ categoryId: "late", taxonomyRevisionId: "revision-2" });
+  });
+});
+
+describe("rebaseCategoryChoice", () => {
+  const revision = (id: string, nodes: CategoryNode[]): CategoryRevision => ({
+    id,
+    sequence: 1,
+    recordedAt: "2026-10-23T00:00:00Z",
+    actor: "fixture",
+    reason: "fixture",
+    operationId: "op",
+    affectedCount: 0,
+    nodes,
+  });
+  const food: CategoryNode = {
+    id: "food",
+    name: "Food",
+    parentId: null,
+    archived: false,
+  };
+  const fruit: CategoryNode = {
+    id: "fruit",
+    name: "Fruit",
+    parentId: "food",
+    archived: false,
+  };
+  const drinks: CategoryNode = {
+    id: "drinks",
+    name: "Drinks",
+    parentId: null,
+    archived: false,
+  };
+  // Fruit as it was picked from revision-1, under Food.
+  const picked: CategoryChoice = {
+    categoryId: "fruit",
+    taxonomyRevisionId: "revision-1",
+    path: [food, fruit],
+  };
+
+  it("returns the same choice when it is already on the revision", () => {
+    // The tree is deliberately different: nothing is compared on a matching id.
+    expect(rebaseCategoryChoice(picked, revision("revision-1", []))).toBe(
+      picked,
+    );
+  });
+
+  it("re-pins an unchanged category to the newer revision", () => {
+    // A sibling was created, which is what publishes a new revision mid-entry.
+    const current = revision("revision-2", [{ ...food }, { ...fruit }, drinks]);
+    expect(rebaseCategoryChoice(picked, current)).toEqual({
+      categoryId: "fruit",
+      taxonomyRevisionId: "revision-2",
+      path: [food, fruit],
+    });
+  });
+
+  it("re-pins Unclassified, which no tree change can alter", () => {
+    expect(
+      rebaseCategoryChoice(
+        { categoryId: null, taxonomyRevisionId: "revision-1", path: [] },
+        revision("revision-2", [drinks]),
+      ),
+    ).toEqual({ categoryId: null, taxonomyRevisionId: "revision-2", path: [] });
+  });
+
+  it.each<[string, CategoryNode[]]>([
+    ["the category was renamed", [food, { ...fruit, name: "Fresh fruit" }]],
+    ["an ancestor was renamed", [{ ...food, name: "Groceries" }, fruit]],
+    [
+      "the category moved to another parent",
+      [food, drinks, { ...fruit, parentId: "drinks" }],
+    ],
+    ["the category moved to the root", [food, { ...fruit, parentId: null }]],
+    ["the category was archived", [food, { ...fruit, archived: true }]],
+    ["an ancestor was archived", [{ ...food, archived: true }, fruit]],
+    ["the category is no longer in the tree", [food]],
+  ])("returns undefined when %s", (_, nodes) => {
+    expect(
+      rebaseCategoryChoice(picked, revision("revision-2", nodes)),
+    ).toBeUndefined();
   });
 });

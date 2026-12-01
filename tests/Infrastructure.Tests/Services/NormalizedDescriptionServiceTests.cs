@@ -284,10 +284,11 @@ public class NormalizedDescriptionServiceTests
 		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, _committedChangePublisherMock.Object, TimeProvider.System);
 
 		// Act
-		bool changed = await service.UpdateStatusAsync(id, NormalizedDescriptionStatus.Active, CancellationToken.None);
+		NormalizedDescriptionStatusChange change = await service.UpdateStatusAsync(
+			id, NormalizedDescriptionStatus.PendingReview, NormalizedDescriptionStatus.Active, CancellationToken.None);
 
 		// Assert
-		changed.Should().BeTrue();
+		change.Should().Be(new NormalizedDescriptionStatusChange(NormalizedDescriptionStatusChangeOutcome.Changed, NormalizedDescriptionStatus.Active));
 		using ApplicationDbContext verify = _contextFactory.CreateDbContext();
 		NormalizedDescriptionEntity stored = await verify.NormalizedDescriptions.SingleAsync(e => e.Id == id);
 		stored.Status.Should().Be(NormalizedDescriptionStatus.Active);
@@ -298,7 +299,7 @@ public class NormalizedDescriptionServiceTests
 	}
 
 	[Fact]
-	public async Task UpdateStatusAsync_NoChange_ReturnsFalse()
+	public async Task UpdateStatusAsync_AlreadyAtTarget_ReturnsUnchangedEvenWithAStaleExpectedStatus()
 	{
 		// Arrange
 		Guid id = Guid.NewGuid();
@@ -317,13 +318,138 @@ public class NormalizedDescriptionServiceTests
 		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, _committedChangePublisherMock.Object, TimeProvider.System);
 
 		// Act
-		bool changed = await service.UpdateStatusAsync(id, NormalizedDescriptionStatus.Active, CancellationToken.None);
+		// The caller last saw it pending, but someone already approved it. Repeating a request whose
+		// outcome already holds is safe, so this is not a conflict.
+		NormalizedDescriptionStatusChange change = await service.UpdateStatusAsync(
+			id, NormalizedDescriptionStatus.PendingReview, NormalizedDescriptionStatus.Active, CancellationToken.None);
 
 		// Assert
-		changed.Should().BeFalse();
+		change.Should().Be(new NormalizedDescriptionStatusChange(NormalizedDescriptionStatusChangeOutcome.Unchanged, NormalizedDescriptionStatus.Active));
 		_committedChangePublisherMock.Verify(
 			p => p.PublishAsync(It.IsAny<CommittedEntityChange>()),
 			Times.Never);
+	}
+
+	[Fact]
+	public async Task UpdateStatusAsync_UnknownId_ReturnsNotFound()
+	{
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, _committedChangePublisherMock.Object, TimeProvider.System);
+
+		NormalizedDescriptionStatusChange change = await service.UpdateStatusAsync(
+			Guid.NewGuid(), NormalizedDescriptionStatus.PendingReview, NormalizedDescriptionStatus.Active, CancellationToken.None);
+
+		change.Should().Be(new NormalizedDescriptionStatusChange(NormalizedDescriptionStatusChangeOutcome.NotFound, null));
+		_committedChangePublisherMock.Verify(p => p.PublishAsync(It.IsAny<CommittedEntityChange>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task UpdateStatusAsync_StatusChangedSinceRead_ReturnsConflictAndWritesNothing()
+	{
+		// Arrange: one reviewer loaded the row while it was pending; another has since rejected it.
+		Guid id = Guid.NewGuid();
+		Guid itemId = Guid.NewGuid();
+		using (ApplicationDbContext seed = _contextFactory.CreateDbContext())
+		{
+			seed.NormalizedDescriptions.Add(BuildDescription(id, "Gallon of Milk", NormalizedDescriptionStatus.Active));
+			seed.ReceiptItems.Add(BuildReceiptItem(itemId, Guid.NewGuid(), "gallon milk", id));
+			await SaveSeedAsync(seed);
+		}
+
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, _committedChangePublisherMock.Object, TimeProvider.System);
+
+		// Act: the stale reviewer rejects, believing the row is still pending.
+		NormalizedDescriptionStatusChange change = await service.UpdateStatusAsync(
+			id, NormalizedDescriptionStatus.PendingReview, NormalizedDescriptionStatus.Rejected, CancellationToken.None);
+
+		// Assert
+		change.Should().Be(new NormalizedDescriptionStatusChange(NormalizedDescriptionStatusChangeOutcome.StatusConflict, NormalizedDescriptionStatus.Active));
+		using ApplicationDbContext verify = _contextFactory.CreateDbContext();
+		(await verify.NormalizedDescriptions.SingleAsync(e => e.Id == id)).Status.Should().Be(NormalizedDescriptionStatus.Active);
+		(await verify.ReceiptItems.SingleAsync(e => e.Id == itemId)).NormalizedDescriptionId.Should().Be(id);
+		_committedChangePublisherMock.Verify(p => p.PublishAsync(It.IsAny<CommittedEntityChange>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task UpdateStatusAsync_RejectedToPendingReview_ReturnsNotAllowedAndWritesNothing()
+	{
+		Guid id = Guid.NewGuid();
+		using (ApplicationDbContext seed = _contextFactory.CreateDbContext())
+		{
+			seed.NormalizedDescriptions.Add(BuildDescription(id, "MISC 4.99", NormalizedDescriptionStatus.Rejected));
+			await SaveSeedAsync(seed);
+		}
+
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, _committedChangePublisherMock.Object, TimeProvider.System);
+
+		NormalizedDescriptionStatusChange change = await service.UpdateStatusAsync(
+			id, NormalizedDescriptionStatus.Rejected, NormalizedDescriptionStatus.PendingReview, CancellationToken.None);
+
+		change.Should().Be(new NormalizedDescriptionStatusChange(NormalizedDescriptionStatusChangeOutcome.NotAllowed, NormalizedDescriptionStatus.Rejected));
+		using ApplicationDbContext verify = _contextFactory.CreateDbContext();
+		(await verify.NormalizedDescriptions.SingleAsync(e => e.Id == id)).Status.Should().Be(NormalizedDescriptionStatus.Rejected);
+		_committedChangePublisherMock.Verify(p => p.PublishAsync(It.IsAny<CommittedEntityChange>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task UpdateStatusAsync_LeavingActive_RevokesOnlyTheRowsActiveSourceMappings()
+	{
+		// Arrange
+		Guid id = Guid.NewGuid();
+		Guid otherId = Guid.NewGuid();
+		Guid activeMappingId = Guid.NewGuid();
+		Guid alreadyRevokedMappingId = Guid.NewGuid();
+		Guid otherRowMappingId = Guid.NewGuid();
+		Guid alreadyRevokedRevision = Guid.NewGuid();
+		using (ApplicationDbContext seed = _contextFactory.CreateDbContext())
+		{
+			seed.NormalizedDescriptions.AddRange(
+				BuildDescription(id, "Gallon of Milk", NormalizedDescriptionStatus.Active),
+				BuildDescription(otherId, "Dozen Eggs", NormalizedDescriptionStatus.Active));
+			seed.NormalizationSourceMappings.AddRange(
+				new NormalizationSourceMappingEntity { Id = activeMappingId, SourceHash = "a", Location = "Store", Description = "milk", TargetId = id, State = "active" },
+				new NormalizationSourceMappingEntity { Id = alreadyRevokedMappingId, Revision = alreadyRevokedRevision, SourceHash = "b", Location = "Store", Description = "milk gal", TargetId = id, State = "revoked" },
+				new NormalizationSourceMappingEntity { Id = otherRowMappingId, SourceHash = "c", Location = "Store", Description = "eggs", TargetId = otherId, State = "active" });
+			await SaveSeedAsync(seed);
+		}
+
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, _committedChangePublisherMock.Object, TimeProvider.System);
+
+		// Act
+		NormalizedDescriptionStatusChange change = await service.UpdateStatusAsync(
+			id, NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.PendingReview, CancellationToken.None);
+
+		// Assert: a scoped mapping may only point at an Active row.
+		change.Outcome.Should().Be(NormalizedDescriptionStatusChangeOutcome.Changed);
+		using ApplicationDbContext verify = _contextFactory.CreateDbContext();
+		Dictionary<Guid, NormalizationSourceMappingEntity> mappings = await verify.NormalizationSourceMappings.ToDictionaryAsync(m => m.Id);
+		mappings[activeMappingId].State.Should().Be("revoked");
+		mappings[alreadyRevokedMappingId].Revision.Should().Be(alreadyRevokedRevision);
+		mappings[otherRowMappingId].State.Should().Be("active");
+	}
+
+	[Fact]
+	public async Task UpdateStatusAsync_ReinstatingARejectedRow_LeavesItsSourceMappingsAlone()
+	{
+		Guid id = Guid.NewGuid();
+		Guid mappingId = Guid.NewGuid();
+		using (ApplicationDbContext seed = _contextFactory.CreateDbContext())
+		{
+			seed.NormalizedDescriptions.Add(BuildDescription(id, "Gallon of Milk", NormalizedDescriptionStatus.Rejected));
+			seed.NormalizationSourceMappings.Add(
+				new NormalizationSourceMappingEntity { Id = mappingId, SourceHash = "a", Location = "Store", Description = "milk", TargetId = id, State = "revoked" });
+			await SaveSeedAsync(seed);
+		}
+
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, _committedChangePublisherMock.Object, TimeProvider.System);
+
+		NormalizedDescriptionStatusChange change = await service.UpdateStatusAsync(
+			id, NormalizedDescriptionStatus.Rejected, NormalizedDescriptionStatus.Active, CancellationToken.None);
+
+		// Reinstating brings back the text, not the revoked mappings; those need a fresh decision.
+		change.Should().Be(new NormalizedDescriptionStatusChange(NormalizedDescriptionStatusChangeOutcome.Changed, NormalizedDescriptionStatus.Active));
+		using ApplicationDbContext verify = _contextFactory.CreateDbContext();
+		(await verify.NormalizedDescriptions.SingleAsync(e => e.Id == id)).Status.Should().Be(NormalizedDescriptionStatus.Active);
+		(await verify.NormalizationSourceMappings.SingleAsync(m => m.Id == mappingId)).State.Should().Be("revoked");
 	}
 
 	[Fact]
@@ -719,7 +845,10 @@ public class NormalizedDescriptionServiceTests
 
 		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher(), TimeProvider.System);
 
-		await service.UpdateStatusAsync(rejectedId, NormalizedDescriptionStatus.Rejected, CancellationToken.None);
+		NormalizedDescriptionStatusChange change = await service.UpdateStatusAsync(
+			rejectedId, NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.Rejected, CancellationToken.None);
+
+		change.Outcome.Should().Be(NormalizedDescriptionStatusChangeOutcome.Changed);
 
 		using ApplicationDbContext verify = _contextFactory.CreateDbContext();
 		ItemTemplateEntity template = verify.ItemTemplates.IgnoreQueryFilters().Single(t => t.Id == templateId);
@@ -2261,10 +2390,11 @@ public class NormalizedDescriptionServiceTests
 		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher(), TimeProvider.System);
 
 		// Act
-		bool changed = await service.UpdateStatusAsync(descriptionId, NormalizedDescriptionStatus.Rejected, CancellationToken.None);
+		NormalizedDescriptionStatusChange change = await service.UpdateStatusAsync(
+			descriptionId, NormalizedDescriptionStatus.PendingReview, NormalizedDescriptionStatus.Rejected, CancellationToken.None);
 
 		// Assert
-		changed.Should().BeTrue();
+		change.Outcome.Should().Be(NormalizedDescriptionStatusChangeOutcome.Changed);
 
 		using ApplicationDbContext verify = _contextFactory.CreateDbContext();
 

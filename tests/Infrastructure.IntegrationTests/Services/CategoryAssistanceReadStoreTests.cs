@@ -36,7 +36,6 @@ public sealed class CategoryAssistanceReadStoreTests(PostgresFixture fixture) : 
 				Provider = "jev",
 				Model = CategorySuggestionPolicy.Model,
 				QuestionPolicyVersion = "obsolete",
-				State = "suggested",
 				CreatedAt = DateTimeOffset.UtcNow,
 				CompletedAt = DateTimeOffset.UtcNow,
 				ResultJson = JsonSerializer.Serialize(new CategoryAssistanceCompletion(
@@ -44,7 +43,7 @@ public sealed class CategoryAssistanceReadStoreTests(PostgresFixture fixture) : 
 					new CategorySuggestion(category.ToString(), [category.ToString()], null, 0.9, 0.9, 0.9,
 						new SuggestionProvenance("jev", CategorySuggestionPolicy.Model, "obsolete", Guid.NewGuid().ToString(), 1, 1),
 						"local_choice", RootCandidates: [new(category.ToString(), 0.9)], LeafCandidates: [new(category.ToString(), 0.9)])))
-			});
+			}.InState(CategoryAssistanceAttemptState.Suggested));
 			await db.SaveChangesAsync();
 		}
 		var store = new CategoryAssistanceReadStore(new Factory(isolated), TimeProvider.System);
@@ -84,14 +83,13 @@ public sealed class CategoryAssistanceReadStoreTests(PostgresFixture fixture) : 
 					ReceiptRevision = Guid.NewGuid(),
 					ItemId = Guid.NewGuid(),
 					ItemRevision = Guid.NewGuid(),
-					State = "failed",
 					CreatedAt = newest.AddMinutes(-i),
 					CompletedAt = newest.AddMinutes(-i),
 					ResultJson = i == 0 ? "provider-secret-details" :
 								JsonSerializer.Serialize(new CategoryAssistanceCompletion(
 										CategoryAssistanceAttemptOutcome.Failed,
 										Failure: SuggestionFailure.Timeout))
-				});
+				}.InState(CategoryAssistanceAttemptState.Failed));
 			}
 			await db.SaveChangesAsync();
 		}
@@ -131,7 +129,6 @@ public sealed class CategoryAssistanceReadStoreTests(PostgresFixture fixture) : 
 				ReceiptRevision = Guid.NewGuid(),
 				ItemId = Guid.NewGuid(),
 				ItemRevision = Guid.NewGuid(),
-				State = "suggested",
 				CreatedAt = now,
 				CompletedAt = now,
 				ResultJson = JsonSerializer.Serialize(new CategoryAssistanceCompletion(
@@ -141,7 +138,7 @@ public sealed class CategoryAssistanceReadStoreTests(PostgresFixture fixture) : 
 							CategorySuggestionPolicy.Version, Guid.NewGuid().ToString(), 1, 1), "local_choice",
 						RootCandidates: [new(category.ToString(), 0.9), new(otherRoot.ToString(), 0.1)],
 						LeafCandidates: [new(category.ToString(), 0.9)])))
-			});
+			}.InState(CategoryAssistanceAttemptState.Suggested));
 			db.CategoryAssistanceAttempts.Add(new CategoryAssistanceAttemptEntity
 			{
 				Id = failedAttempt,
@@ -161,9 +158,8 @@ public sealed class CategoryAssistanceReadStoreTests(PostgresFixture fixture) : 
 				ReceiptRevision = Guid.NewGuid(),
 				ItemId = Guid.NewGuid(),
 				ItemRevision = Guid.NewGuid(),
-				State = "failed",
 				CreatedAt = now
-			});
+			}.InState(CategoryAssistanceAttemptState.Failed));
 			await db.SaveChangesAsync();
 		}
 		var store = new CategoryAssistanceReadStore(new Factory(fixture), TimeProvider.System);
@@ -235,12 +231,11 @@ public sealed class CategoryAssistanceReadStoreTests(PostgresFixture fixture) : 
 				ReceiptRevision = receiptRevision,
 				ItemId = itemId,
 				ItemRevision = itemRevision,
-				State = "abstained",
 				CreatedAt = DateTimeOffset.UtcNow,
 				CompletedAt = DateTimeOffset.UtcNow,
 				ResultJson = JsonSerializer.Serialize(new CategoryAssistanceCompletion(
 					CategoryAssistanceAttemptOutcome.Abstained, null))
-			});
+			}.InState(CategoryAssistanceAttemptState.Abstained));
 			await db.SaveChangesAsync();
 		}
 		var store = new CategoryAssistanceReadStore(new Factory(fixture), TimeProvider.System);

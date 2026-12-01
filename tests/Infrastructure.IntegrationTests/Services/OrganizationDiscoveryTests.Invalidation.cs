@@ -1,3 +1,4 @@
+using Application.Classification;
 using Application.Taxonomy;
 using FluentAssertions;
 using Infrastructure.Entities.CategoryAssistance;
@@ -128,7 +129,7 @@ public sealed partial class OrganizationDiscoveryTests
 			db.Classifications.Add(new PurchaseClassificationEntity { Id = manualNull, ReceiptItemId = items[0].Id, TaxonomyRevisionId = head.RevisionId, Sequence = 1, Source = "manual", Actor = "synthetic", OperationId = Guid.NewGuid(), RecordedAt = DateTimeOffset.UtcNow });
 			db.CurrentClassifications.Add(new CurrentClassificationEntity { ReceiptItemId = items[0].Id, AssignmentId = manualNull });
 			db.HistoricalGroupDispositions.Add(new HistoricalGroupDispositionEntity { Id = Guid.NewGuid(), Actor = "synthetic", Store = "Test store", RawDescription = items[2].Description, SourceHash = "synthetic", Disposition = HistoricalGroupDisposition.LeaveAsIs, Version = 1, OperationId = Guid.NewGuid(), UpdatedAt = DateTimeOffset.UtcNow });
-			var attempt = new CategoryAssistanceAttemptEntity { Id = Guid.NewGuid(), RequestId = Guid.NewGuid(), SourceHash = "synthetic", Location = "Test store", Description = items[3].Description, RequestScope = Guid.NewGuid(), State = "dismissed" };
+			var attempt = new CategoryAssistanceAttemptEntity { Id = Guid.NewGuid(), RequestId = Guid.NewGuid(), SourceHash = "synthetic", Location = "Test store", Description = items[3].Description, RequestScope = Guid.NewGuid() }.InState(CategoryAssistanceAttemptState.Dismissed);
 			db.CategoryAssistanceAttempts.Add(attempt);
 			db.CategoryAssistanceReviewPreferences.Add(new CategoryAssistanceReviewPreferenceEntity { AttemptId = attempt.Id, Location = attempt.Location, Description = attempt.Description, ItemCodeKey = attempt.ItemCodeKey, Actor = "synthetic", State = "left_as_is", Revision = Guid.NewGuid() });
 			await db.SaveChangesAsync();

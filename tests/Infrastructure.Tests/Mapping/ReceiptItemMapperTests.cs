@@ -55,9 +55,11 @@ public class ReceiptItemMapperTests
 		Assert.Equal(source.Subcategory, actual.Subcategory);
 		Assert.Equal(source.NormalizationRevision, actual.NormalizationRevision);
 		Assert.Equal(source.NormalizedDescriptionId, actual.NormalizedDescriptionId);
-		Assert.Equal(source.NormalizationReviewState, actual.NormalizationReviewState);
-		Assert.Equal(source.NormalizationReviewReason, actual.NormalizationReviewReason);
-		Assert.Equal(source.NormalizationReviewDecisionId, actual.NormalizationReviewDecisionId);
+		Assert.Equal(source.NormalizationReview, actual.NormalizationReview);
+		Assert.Equal(NormalizationReviewState.Verified, actual.NormalizationReview.State);
+		Assert.Equal(NormalizationReviewReason.PurchaseReview, actual.NormalizationReview.Reason);
+		Assert.Equal(source.NormalizationReviewDecisionId, actual.NormalizationReview.Decision?.DecisionId);
+		Assert.Equal(source.ReviewedTargetId, actual.NormalizationReview.ConfirmedTargetId);
 	}
 
 	[Theory]
@@ -91,23 +93,31 @@ public class ReceiptItemMapperTests
 		Assert.StartsWith(ReceiptItem.TotalAmountExceedsTolerance, actual.Message);
 	}
 
-	internal static ReceiptItemEntity HistoricalItem() => new()
+	internal static ReceiptItemEntity HistoricalItem()
 	{
-		Id = Guid.NewGuid(),
-		ReceiptId = Guid.NewGuid(),
-		ReceiptItemCode = "  HIST-001  ",
-		Description = "  RAW historical item  ",
-		Quantity = 1.2345m,
-		UnitPrice = 3.1257m,
-		UnitPriceCurrency = Currency.USD,
-		TotalAmount = 3.62m,
-		TotalAmountCurrency = Currency.USD,
-		Category = "Historical category",
-		Subcategory = "Historical subcategory",
-		NormalizationRevision = Guid.NewGuid(),
-		NormalizedDescriptionId = Guid.NewGuid(),
-		NormalizationReviewState = NormalizationReviewState.NeedsReview,
-		NormalizationReviewReason = "Historical source",
-		NormalizationReviewDecisionId = Guid.NewGuid()
-	};
+		Guid target = Guid.NewGuid();
+		return new()
+		{
+			Id = Guid.NewGuid(),
+			ReceiptId = Guid.NewGuid(),
+			ReceiptItemCode = "  HIST-001  ",
+			Description = "  RAW historical item  ",
+			Quantity = 1.2345m,
+			UnitPrice = 3.1257m,
+			UnitPriceCurrency = Currency.USD,
+			TotalAmount = 3.62m,
+			TotalAmountCurrency = Currency.USD,
+			Category = "Historical category",
+			Subcategory = "Historical subcategory",
+			NormalizationRevision = Guid.NewGuid(),
+			NormalizedDescriptionId = target,
+			NormalizationReviewState = NormalizationReviewState.Verified,
+			NormalizationReviewReason = NormalizationReviewReason.PurchaseReview,
+			NormalizationReviewDecisionId = Guid.NewGuid(),
+			ReviewedTargetId = target,
+			ReviewedSourceHash = "historical-source",
+			ReviewedBy = "historical-reviewer",
+			ReviewedAt = new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.Zero),
+		};
+	}
 }

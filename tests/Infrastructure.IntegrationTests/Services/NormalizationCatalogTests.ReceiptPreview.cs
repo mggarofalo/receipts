@@ -49,8 +49,8 @@ public sealed partial class NormalizationCatalogTests
 		await CanonicalAsync("0 500 product");
 		await using (var db = fixture.CreateDbContext())
 		{
-			(await db.NormalizedDescriptions.SingleAsync(x => x.Id == pending.Id)).Status = NormalizedDescriptionStatus.PendingReview;
-			(await db.NormalizedDescriptions.SingleAsync(x => x.Id == rejected.Id)).Status = NormalizedDescriptionStatus.Rejected;
+			(await db.NormalizedDescriptions.SingleAsync(x => x.Id == pending.Id)).RestoreStatus(NormalizedDescriptionStatus.PendingReview);
+			(await db.NormalizedDescriptions.SingleAsync(x => x.Id == rejected.Id)).RestoreStatus(NormalizedDescriptionStatus.Rejected);
 			await db.SaveChangesAsync();
 		}
 		var service = new ReceiptNormalizationPreviewService(new Factory(fixture));
@@ -80,7 +80,7 @@ public sealed partial class NormalizationCatalogTests
 		var pending = await CanonicalAsync("Chicken breast pending");
 		await using (var db = fixture.CreateDbContext())
 		{
-			(await db.NormalizedDescriptions.SingleAsync(x => x.Id == pending.Id)).Status = NormalizedDescriptionStatus.PendingReview;
+			(await db.NormalizedDescriptions.SingleAsync(x => x.Id == pending.Id)).RestoreStatus(NormalizedDescriptionStatus.PendingReview);
 			await db.SaveChangesAsync();
 		}
 		var service = new ReceiptNormalizationPreviewService(new Factory(fixture));

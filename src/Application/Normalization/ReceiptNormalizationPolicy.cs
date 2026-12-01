@@ -2,7 +2,7 @@ using Domain.NormalizedDescriptions;
 
 namespace Application.Normalization;
 
-public sealed record ReceiptNormalizationDecision(NormalizationReviewState State, string Reason);
+public sealed record ReceiptNormalizationDecision(NormalizationReviewState State, NormalizationReviewReason Reason);
 
 /// <summary>Receipt verification is reviewed evidence, independent of registry or assistance lifecycle.</summary>
 public sealed record ReceiptVerificationFacts(bool SourceCurrent, bool AssignmentCurrent, bool IdentityCurrent,
@@ -47,11 +47,11 @@ public static class ReceiptNormalizationPolicy
 	public static ReceiptNormalizationDecision Decide(ReceiptNormalizationIntentKind? intent, bool approvedMapping, bool mappingExcluded)
 		=> intent switch
 		{
-			ReceiptNormalizationIntentKind.ConfirmExisting or ReceiptNormalizationIntentKind.ConfirmNew => new(NormalizationReviewState.Verified, "purchase_review"),
-			ReceiptNormalizationIntentKind.Exclude => new(NormalizationReviewState.Excluded, "purchase_exclusion"),
-			ReceiptNormalizationIntentKind.Defer => new(NormalizationReviewState.NeedsReview, "deferred"),
-			_ when approvedMapping => new(mappingExcluded ? NormalizationReviewState.Excluded : NormalizationReviewState.Verified, "approved_mapping"),
-			_ => new(NormalizationReviewState.NeedsReview, "unknown_source")
+			ReceiptNormalizationIntentKind.ConfirmExisting or ReceiptNormalizationIntentKind.ConfirmNew => new(NormalizationReviewState.Verified, NormalizationReviewReason.PurchaseReview),
+			ReceiptNormalizationIntentKind.Exclude => new(NormalizationReviewState.Excluded, NormalizationReviewReason.PurchaseExclusion),
+			ReceiptNormalizationIntentKind.Defer => new(NormalizationReviewState.NeedsReview, NormalizationReviewReason.Deferred),
+			_ when approvedMapping => new(mappingExcluded ? NormalizationReviewState.Excluded : NormalizationReviewState.Verified, NormalizationReviewReason.ApprovedMapping),
+			_ => new(NormalizationReviewState.NeedsReview, NormalizationReviewReason.UnknownSource)
 		};
 
 	private static NormalizationCatalogException Error(int status, string code, string detail) => new(status, code, detail);

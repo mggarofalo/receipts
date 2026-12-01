@@ -13,7 +13,7 @@ public sealed partial class NormalizationCatalogTests
 	{
 		await ResetAsync();
 		var target = await CanonicalAsync("Unique canonical needle");
-		var pending = await ItemsAsync(Source, 1, "legacy_unknown", target.Id);
+		var pending = await ItemsAsync(Source, 1, NormalizationOrigin.LegacyUnknown, target.Id);
 		await EntryWriter().CreateAsync(EntryReceipt(), [], [EntryItem(new(
 			ReceiptNormalizationIntentKind.Exclude, Guid.NewGuid(),
 			Application.Normalization.NormalizationCatalogPolicy.Hash(Source), Reason: "Coupon"))], [], CancellationToken.None);
@@ -36,8 +36,8 @@ public sealed partial class NormalizationCatalogTests
 		var service = Service();
 		var preview = await service.PreviewAsync(Actor, Request(target), CancellationToken.None);
 		await service.ApproveAsync(Actor, preview.Id, preview.Revision, CancellationToken.None);
-		var legacy = await ItemsAsync(Source with { Description = "RAW legacy beef" }, 1, "reviewed", target.Id);
-		var deleted = await ItemsAsync(Source with { Description = "RAW deleted beef" }, 1, "legacy_unknown", target.Id);
+		var legacy = await ItemsAsync(Source with { Description = "RAW legacy beef" }, 1, NormalizationOrigin.Reviewed, target.Id);
+		var deleted = await ItemsAsync(Source with { Description = "RAW deleted beef" }, 1, NormalizationOrigin.LegacyUnknown, target.Id);
 		await using (var db = fixture.CreateDbContext())
 		{
 			(await db.ReceiptItems.SingleAsync(x => x.Id == verified[0])).TotalAmount = -2.90m;
@@ -80,7 +80,7 @@ public sealed partial class NormalizationCatalogTests
 			var preview = await service.PreviewAsync(Actor, Request(pair.Target) with { Source = pair.Source }, CancellationToken.None);
 			await service.ApproveAsync(Actor, preview.Id, preview.Revision, CancellationToken.None);
 		}
-		var legacy = await ItemsAsync(Source with { Description = "Legacy raw source" }, 1, "manual", firstTarget.Id);
+		var legacy = await ItemsAsync(Source with { Description = "Legacy raw source" }, 1, NormalizationOrigin.Manual, firstTarget.Id);
 		await EntryWriter().CreateAsync(EntryReceipt(), [], [EntryItem(new(
 			ReceiptNormalizationIntentKind.Exclude, Guid.NewGuid(),
 			Application.Normalization.NormalizationCatalogPolicy.Hash(Source), Reason: "Coupon"))], [], CancellationToken.None);
@@ -115,10 +115,10 @@ public sealed partial class NormalizationCatalogTests
 	{
 		await ResetAsync();
 		var target = await CanonicalAsync("Hidden canonical needle");
-		var ids = await ItemsAsync(Source, 1, "legacy_unknown", target.Id);
+		var ids = await ItemsAsync(Source, 1, NormalizationOrigin.LegacyUnknown, target.Id);
 		await using (var db = fixture.CreateDbContext())
 		{
-			(await db.NormalizedDescriptions.SingleAsync(x => x.Id == target.Id)).Status = status;
+			(await db.NormalizedDescriptions.SingleAsync(x => x.Id == target.Id)).RestoreStatus(status);
 			await db.SaveChangesAsync();
 		}
 		var reader = new PurchaseSearchReader(new Factory(fixture));
@@ -195,12 +195,15 @@ public sealed partial class NormalizationCatalogTests
 			Category = "Food",
 			UnitPriceCurrency = Common.Currency.USD,
 			TotalAmountCurrency = Common.Currency.USD,
-			NormalizationReviewState = state,
 			NormalizedDescription = new() { Id = Guid.NewGuid(), CanonicalName = "Canonical", DisplayLabel = "Visible label", Status = status }
 		};
+		NormalizationReview review = state == NormalizationReviewState.Excluded
+			? new NormalizationReview.Excluded("not a product", new ReviewEvidence(Guid.NewGuid(), "hash", "reviewer", DateTimeOffset.UnixEpoch, null))
+			: new NormalizationReview.NeedsReview(null);
+		entity.RecordReview(review);
 		var mapped = new Infrastructure.Mapping.ReceiptItemMapper().ToDomain(entity);
 		mapped.NormalizedDescriptionName.Should().Be(expected);
-		mapped.NormalizationReviewState.Should().Be(state);
+		mapped.NormalizationReview.Should().Be(review);
 		mapped.Description.Should().Be("Raw purchase");
 	}
 }

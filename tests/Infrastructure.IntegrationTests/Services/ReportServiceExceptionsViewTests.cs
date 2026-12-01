@@ -41,8 +41,8 @@ public class ReportServiceExceptionsViewTests(PostgresFixture server) : Isolated
 					Category = "Uncategorized"
 				});
 			}
-			seed.CategoryAssistanceAttempts.Add(Attempt(directAttempt, direct, "stale", now, leaf));
-			seed.CategoryAssistanceAttempts.Add(Attempt(observedAttempt, Guid.NewGuid(), "suggested", now, leaf));
+			seed.CategoryAssistanceAttempts.Add(Attempt(directAttempt, direct, CategoryAssistanceAttemptState.Stale, now, leaf));
+			seed.CategoryAssistanceAttempts.Add(Attempt(observedAttempt, Guid.NewGuid(), CategoryAssistanceAttemptState.Suggested, now, leaf));
 			seed.CategoryAssistanceObservations.Add(new CategoryAssistanceObservationEntity
 			{
 				AttemptId = observedAttempt,
@@ -73,7 +73,7 @@ public class ReportServiceExceptionsViewTests(PostgresFixture server) : Isolated
 		any.TotalCount.Should().Be(3);
 	}
 
-	private static CategoryAssistanceAttemptEntity Attempt(Guid id, Guid itemId, string state, DateTimeOffset completedAt, Guid leaf) => new()
+	private static CategoryAssistanceAttemptEntity Attempt(Guid id, Guid itemId, CategoryAssistanceAttemptState state, DateTimeOffset completedAt, Guid leaf) => new CategoryAssistanceAttemptEntity
 	{
 		Id = id,
 		RequestId = Guid.NewGuid(),
@@ -86,7 +86,6 @@ public class ReportServiceExceptionsViewTests(PostgresFixture server) : Isolated
 		Model = CategorySuggestionPolicy.Model,
 		QuestionPolicyVersion = CategorySuggestionPolicy.Version,
 		ItemId = itemId,
-		State = state,
 		CreatedAt = completedAt,
 		CompletedAt = completedAt,
 		ResultJson = JsonSerializer.Serialize(new CategoryAssistanceCompletion(
@@ -94,7 +93,7 @@ public class ReportServiceExceptionsViewTests(PostgresFixture server) : Isolated
 			new CategorySuggestion(leaf.ToString(), [leaf.ToString()], null, 0.9, 0.9, 0.9,
 				new SuggestionProvenance("jev", CategorySuggestionPolicy.Model, CategorySuggestionPolicy.Version, Guid.NewGuid().ToString(), 1, 1),
 				"local_choice", LeafCandidates: [new(leaf.ToString(), 0.9)])))
-	};
+	}.InState(state);
 
 	private sealed class FixtureDbContextFactory(PostgresFixture fixture) : IDbContextFactory<ApplicationDbContext>
 	{

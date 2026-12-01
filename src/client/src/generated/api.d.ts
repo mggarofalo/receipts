@@ -1946,9 +1946,18 @@ export interface paths {
         head?: never;
         /**
          * Update the status of a normalized description
-         * @description Flips a NormalizedDescription between Active and PendingReview. Returns
-         *     204 when the status was changed and 404 when the row does not exist or
-         *     already has the requested status. Admin-only.
+         * @description Moves a NormalizedDescription along its lifecycle. Allowed moves:
+         *     `pendingReview` to `active` or `rejected`; `active` to `pendingReview` or
+         *     `rejected`; `rejected` to `active` (reinstate). Moving away from `active`
+         *     revokes the row's source mappings, and rejecting unlinks its receipt items
+         *     and templates. Admin-only.
+         *
+         *     `expectedStatus` is the status the caller last saw. Returns 204 when the
+         *     row moved, or when it already has the requested status (a repeated request
+         *     is safe). Returns 409 when the row's status is no longer `expectedStatus`,
+         *     or when the lifecycle does not allow the move; the problem document's
+         *     `currentStatus` extension carries the row's status. Returns 404 when the
+         *     row does not exist.
          */
         patch: operations["UpdateNormalizedDescriptionStatus"];
         trace?: never;
@@ -6206,6 +6215,12 @@ export interface components {
             canonicalName: string;
         };
         UpdateNormalizedDescriptionStatusRequest: {
+            /**
+             * @description The status the caller last saw. The move applies only while the row still
+             *     has it, so a reviewer cannot silently undo a decision made after they loaded
+             *     the row.
+             */
+            expectedStatus: components["schemas"]["NormalizedDescriptionStatus"];
             status: components["schemas"]["NormalizedDescriptionStatus"];
         };
         LinkItemTemplateRequest: {
@@ -7389,7 +7404,10 @@ export interface components {
             success: boolean;
             pushedTransactions: components["schemas"]["PushedTransactionInfo"][];
             operationStatus: components["schemas"]["YnabSyncRecordResponseSyncStatus"];
+            /** @description Names of envelopes that are not linked to a YNAB category in this budget. */
             unmappedCategories?: null | string[];
+            /** @description Descriptions of items that have no envelope. Fixed on the item, not in the YNAB links. */
+            itemsWithoutEnvelope?: null | string[];
             error?: null | string;
         };
         BulkPushYnabTransactionsRequest: {
@@ -7434,7 +7452,10 @@ export interface components {
             capturedCurrentRevisionId?: null | string;
             canComputeExpected: boolean;
             expectedUnavailableReason?: null | string;
+            /** @description Names of envelopes that are not linked to a YNAB category in this budget. */
             unmappedCategories: string[];
+            /** @description Descriptions of items that have no envelope. Fixed on the item, not in the YNAB links. */
+            itemsWithoutEnvelope?: string[];
             transactionComparisons: components["schemas"]["TransactionSplitComparison"][];
         };
         /** @enum {string} */
@@ -13364,6 +13385,18 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /**
+             * @description The row's status changed since the caller read it, or the move is not
+             *     allowed. `currentStatus` holds the row's status.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
         };
     };

@@ -114,11 +114,12 @@ public class PushYnabTransactionsCommandHandler(
 			List<YnabEnvelopeMappingDto> allMappings = await envelopeMappingService.GetByBudgetIdAsync(budgetId, cancellationToken);
 			Dictionary<Guid, string> envelopeNames = (await envelopeService.GetAllAsync(null, cancellationToken))
 					.ToDictionary(envelope => envelope.Id, envelope => envelope.Name);
-			(categoryToYnabId, List<string> unmapped) =
+			(categoryToYnabId, List<string> unmapped, List<string> itemsWithoutEnvelope) =
 					YnabReceiptMappingResolver.Resolve(items, budgetId, allMappings, envelopeNames);
-			if (unmapped.Count > 0)
+			if (YnabReceiptMappingResolver.Reason(unmapped, itemsWithoutEnvelope) is string reason)
 			{
-				return new PushYnabTransactionsResult(false, [], UnmappedCategories: unmapped, Error: "Unmapped envelopes found.");
+				return new PushYnabTransactionsResult(false, [], UnmappedCategories: unmapped, Error: reason,
+					ItemsWithoutEnvelope: itemsWithoutEnvelope);
 			}
 
 			List<YnabAccountMappingDto> accountMappingsList = await accountMappingService.GetByBudgetIdAsync(budgetId, cancellationToken);

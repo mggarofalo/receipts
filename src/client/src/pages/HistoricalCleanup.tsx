@@ -1,9 +1,12 @@
-import { useMemo, useRef, useState } from "react";
+import { useReducer } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import type { components } from "@/generated/api";
 import { queryKeys } from "@/lib/query-invalidation";
-import { extractErrorMessage } from "@/lib/problem-details";
+import {
+  extractErrorMessage,
+  parseProblemDetails,
+} from "@/lib/problem-details";
 import { useCategoryTaxonomy } from "@/hooks/useCategoryTaxonomy";
 import {
   useApplyHistoricalOperation,
@@ -20,9 +23,28 @@ import {
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { CategoryPathPicker } from "@/components/categories/CategoryPathPicker";
 import { HistoricalAssistance } from "@/components/categories/HistoricalAssistance";
-import type { CategoryChoice } from "@/lib/category-paths";
 import { categoryPaths } from "@/lib/category-paths";
+import { classifyRequestFailure } from "@/lib/request-failure";
 import { formatCurrency } from "@/lib/format";
+import {
+  cleanupReducer,
+  errorFor,
+  groupId,
+  initialCleanupState,
+  isBusy,
+  itemOffsetFor,
+  MAX_SELECTED_GROUPS,
+  previewChoices,
+  selectedRows as selectedRowsOf,
+  STALE_UNDO_TAXONOMY,
+  stalePreviewGroups,
+  undoReasonFor,
+  type Disposition,
+  type DispositionFilter as Filter,
+  type Group,
+  type GroupSort,
+  type OperationStep,
+} from "@/lib/historical-cleanup-state";
 import { historicalOperationPhase } from "@/lib/historical-operation-state";
 import { PageHead } from "@/components/primitives";
 import { Button } from "@/components/ui/button";
@@ -30,46 +52,46 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 type S = components["schemas"];
-type Group = S["HistoricalGroupSummary"];
-type Preview = S["HistoricalPreviewBody"];
-type Disposition = S["HistoricalDispositionRequest"];
 type Progress = S["HistoricalProgress"];
-type Filter = S["HistoricalDispositionFilter"];
-const groupId = (group: S["HistoricalGroupKey"]) => JSON.stringify(group);
+const OPERATION_PARAM = "operation";
 const message = (error: unknown) =>
   extractErrorMessage(error) ?? "Request failed. Try again.";
+const failed = (view: string | null, cause: unknown, suffix = "") => ({
+  type: "requestFailed" as const,
+  view,
+  message: `${message(cause)}${suffix}`,
+  failure: classifyRequestFailure(cause),
+  code: problemCode(cause),
+});
+function problemCode(cause: unknown) {
+  const code = (parseProblemDetails(cause) as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code : undefined;
+}
 
 export function HistoricalCleanup() {
   usePageTitle("Clean up history");
   const cache = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const operationId = params.get("operation");
-  const [search, setSearch] = useState("");
-  const [queryText, setQueryText] = useState("");
-  const [offset, setOffset] = useState(0);
-  const [stateFilter, setStateFilter] = useState("All");
-  const [dispositionFilter, setDispositionFilter] = useState<Filter>("visible");
-  const [sort, setSort] = useState<"mostPurchases" | "largestAmount">(
-    "mostPurchases",
-  );
-  const [selected, setSelected] = useState<Record<string, Group>>({});
-  const [targets, setTargets] = useState<Record<string, CategoryChoice>>({});
-  const [bulkTarget, setBulkTarget] = useState<CategoryChoice>();
-  const [reason, setReason] = useState("");
-  const [undoReason, setUndoReason] = useState("");
-  const [itemOffset, setItemOffset] = useState<number | string>(0);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState("");
-  const [previewIntent, setPreviewIntent] = useState<Preview>();
-  const dispositionIntents = useRef<Record<string, Disposition>>({});
-  const undoIntents = useRef<Record<string, S["HistoricalUndoBody"]>>({});
+  // The URL is the only record of which operation is open, so Back and Forward move between them.
+  const operationId = params.get(OPERATION_PARAM);
+  const [state, dispatch] = useReducer(cleanupReducer, initialCleanupState);
+  const { browse, selected, targets, bulkTarget, reason, pendingPreview } =
+    state;
+  const offset = browse.offset;
+  const busy = isBusy(state);
+  // A sent preview freezes its page of choices until it is confirmed, rejected or discarded.
+  const previewPending = !!pendingPreview;
+  const error = errorFor(state, operationId);
+  const itemOffset = itemOffsetFor(state, operationId);
+  const undoIntent = operationId ? state.undoIntents[operationId] : undefined;
+  const undoReason = operationId ? undoReasonFor(state, operationId) : "";
   const taxonomy = useCategoryTaxonomy();
   const groups = useHistoricalGroups({
     offset,
-    q: queryText,
-    state: stateFilter,
-    disposition: dispositionFilter,
-    sort,
+    q: browse.query,
+    state: browse.state,
+    disposition: browse.disposition,
+    sort: browse.sort,
   });
   const operations = useHistoricalOperations();
   const operation = useHistoricalOperation(operationId);
@@ -81,123 +103,99 @@ export function HistoricalCleanup() {
   const cancelOperation = useCancelHistoricalOperation();
   const undoOperation = useUndoHistoricalOperation();
   const visible = groups.data?.items ?? [];
-  const selectedRows = visible.filter((row) => selected[groupId(row.group)]);
-  const selectedVisible = visible.filter((row) => selected[groupId(row.group)]);
+  const selectedRows = selectedRowsOf(state, visible);
   const allVisibleSelected =
-    visible.length > 0 && selectedVisible.length === visible.length;
+    visible.length > 0 && selectedRows.length === visible.length;
   const revision = taxonomy.data;
   const captured = summary.data;
   const paths = revision ? categoryPaths(revision.nodes) : [];
-  const choices = useMemo(
-    () =>
-      selectedRows.map((row) => ({
-        group: row.group,
-        targetCategoryId: (targets[groupId(row.group)] ?? bulkTarget)
-          ?.categoryId,
-      })),
-    [selectedRows, targets, bulkTarget],
-  );
+  const choices = previewChoices(state, selectedRows);
+  const stalePreview = stalePreviewGroups(state, visible);
+  const canCapture =
+    !!revision &&
+    !!reason.trim() &&
+    choices.length > 0 &&
+    choices.every((choice) => choice.targetCategoryId !== undefined);
 
   function chooseOperation(id: string | null) {
-    setParams(id ? { operation: id } : {});
-    setItemOffset(0);
-    setError("");
-  }
-  function changePage(nextOffset: number) {
-    setSelected({});
-    setTargets({});
-    setBulkTarget(undefined);
-    setOffset(nextOffset);
-  }
-  function toggle(row: Group) {
-    if (previewIntent) return;
-    const id = groupId(row.group);
-    setSelected((current) => {
-      const next = { ...current };
-      if (next[id]) delete next[id];
-      else if (Object.keys(next).length < 25) next[id] = row;
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (id) next.set(OPERATION_PARAM, id);
+      else next.delete(OPERATION_PARAM);
       return next;
     });
-    setPreviewIntent(undefined);
+    dispatch({ type: "operationOpened" });
+  }
+  function toggle(row: Group) {
+    dispatch({ type: "groupToggled", group: row, visible });
   }
   async function setDisposition(row: Group, value: Disposition["disposition"]) {
     const key = groupId(row.group);
-    const intent = dispositionIntents.current[key] ?? {
+    // Preserve this exact request after a timeout; changing the action requires a fresh read.
+    const intent = state.pendingDispositions[key] ?? {
       group: row.group,
       disposition: value,
       expectedVersion: row.dispositionVersion,
       operationId: crypto.randomUUID(),
     };
-    // Preserve this exact request after a timeout; changing the action requires a fresh read.
-    dispositionIntents.current[key] = intent;
-    setBusy(key);
-    setError("");
+    dispatch({ type: "dispositionSent", group: key, intent });
     try {
       const data = await setGroupDisposition.mutateAsync(intent);
       if (!data) throw new Error("Disposition unavailable");
-      delete dispositionIntents.current[key];
-      setSelected((current) => {
-        const next = { ...current };
-        delete next[key];
-        return next;
-      });
+      dispatch({ type: "dispositionSaved", group: key });
       await groups.refetch();
+      dispatch({ type: "requestSettled" });
     } catch (cause) {
-      setError(message(cause));
-    } finally {
-      setBusy("");
+      dispatch(failed(null, cause));
     }
   }
   async function preview() {
-    if (
-      !revision ||
-      !reason.trim() ||
-      !choices.length ||
-      choices.some((choice) => choice.targetCategoryId === undefined)
-    )
-      return;
-    const intent = previewIntent ?? {
+    if (pendingPreview ? stalePreview.length > 0 : !canCapture) return;
+    const intent = pendingPreview ?? {
       operationId: crypto.randomUUID(),
-      taxonomyRevisionId: revision.id,
+      taxonomyRevisionId: revision!.id,
       reason: reason.trim(),
       groups: choices as S["HistoricalGroupChoiceBody"][],
     };
-    setPreviewIntent(intent);
-    setBusy("preview");
-    setError("");
+    dispatch({ type: "previewSent", intent });
     try {
       const data = await previewReclassification.mutateAsync(intent);
       if (!data) throw new Error("Preview unavailable");
-      setPreviewIntent(undefined);
-      chooseOperation(intent.operationId);
-      await cache.invalidateQueries({ queryKey: queryKeys.historicalOperations });
     } catch (cause) {
-      setError(message(cause));
-    } finally {
-      setBusy("");
+      dispatch(failed(null, cause));
+      return;
     }
+    dispatch({ type: "previewCaptured" });
+    dispatch({ type: "requestSettled" });
+    chooseOperation(intent.operationId);
+    void cache.invalidateQueries({ queryKey: queryKeys.historicalOperations });
   }
-  async function advance(action: "apply" | "cancel" | "undo") {
+  async function advance(step: OperationStep) {
     if (!operationId) return;
-    setBusy(action);
-    setError("");
+    let undo: S["HistoricalUndoBody"] | undefined;
+    if (step === "undo") {
+      undo =
+        undoIntent ??
+        (revision && undoReason.trim()
+          ? {
+              taxonomyRevisionId: revision.id,
+              reason: undoReason.trim(),
+              limit: 100,
+            }
+          : undefined);
+      if (!undo) return;
+    }
+    dispatch({ type: "stepSent", step, operationId, undo });
     try {
       let progress: Progress | undefined;
-      if (action === "apply") {
+      if (step === "apply") {
         progress = await applyOperation.mutateAsync(operationId);
-      } else if (action === "cancel") {
+      } else if (step === "cancel") {
         progress = await cancelOperation.mutateAsync(operationId);
       } else {
-        if (!revision || !undoReason.trim()) return;
-        const intent = undoIntents.current[operationId] ?? {
-          taxonomyRevisionId: revision.id,
-          reason: undoReason.trim(),
-          limit: 100,
-        };
-        undoIntents.current[operationId] = intent;
         progress = await undoOperation.mutateAsync({
           id: operationId,
-          body: intent,
+          body: undo!,
         });
       }
       if (!progress) throw new Error("Progress unavailable");
@@ -208,10 +206,16 @@ export function HistoricalCleanup() {
           queryKey: queryKeys.historicalOperationItems(operationId),
         }),
       ]);
+      dispatch({ type: "requestSettled" });
     } catch (cause) {
-      setError(`${message(cause)} Refresh progress before retrying.`);
-    } finally {
-      setBusy("");
+      const failure = failed(
+        operationId,
+        cause,
+        " Refresh progress before retrying.",
+      );
+      dispatch(failure);
+      // The undo was refused before it froze anything; the next one needs the current revision.
+      if (failure.code === STALE_UNDO_TAXONOMY) void taxonomy.refetch();
     }
   }
 
@@ -236,7 +240,7 @@ export function HistoricalCleanup() {
             size="sm"
             onClick={() => {
               void groups.refetch();
-              void operation.refetch();
+              if (operationId) void operation.refetch();
             }}
           >
             Refresh
@@ -361,7 +365,11 @@ export function HistoricalCleanup() {
                       size="sm"
                       disabled={itemOffset === 0}
                       onClick={() =>
-                        setItemOffset(Math.max(0, Number(itemOffset) - 100))
+                        dispatch({
+                          type: "itemPageChanged",
+                          operationId,
+                          offset: Math.max(0, Number(itemOffset) - 100),
+                        })
                       }
                     >
                       Previous items
@@ -370,7 +378,13 @@ export function HistoricalCleanup() {
                       variant="outline"
                       size="sm"
                       disabled={items.data.nextOffset === null}
-                      onClick={() => setItemOffset(items.data!.nextOffset!)}
+                      onClick={() =>
+                        dispatch({
+                          type: "itemPageChanged",
+                          operationId,
+                          offset: items.data!.nextOffset!,
+                        })
+                      }
                     >
                       Next items
                     </Button>
@@ -383,7 +397,7 @@ export function HistoricalCleanup() {
                   <>
                     <Button
                       disabled={
-                        !!busy ||
+                        busy ||
                         !captured ||
                         Number(operation.data.pending) === 0
                       }
@@ -393,7 +407,7 @@ export function HistoricalCleanup() {
                     </Button>
                     <Button
                       variant="outline"
-                      disabled={!!busy}
+                      disabled={busy}
                       onClick={() => void advance("cancel")}
                     >
                       Cancel remaining
@@ -408,17 +422,21 @@ export function HistoricalCleanup() {
                       <Input
                         id="undo-reason"
                         value={undoReason}
-                        onChange={(e) => setUndoReason(e.target.value)}
-                        disabled={!!undoIntents.current[operationId]}
+                        onChange={(e) =>
+                          dispatch({
+                            type: "undoReasonTyped",
+                            operationId,
+                            text: e.target.value,
+                          })
+                        }
+                        disabled={!!undoIntent}
                       />
                     </div>
                     <Button
                       variant="outline"
                       disabled={
-                        !!busy ||
-                        !revision ||
-                        (!undoReason.trim() &&
-                          !undoIntents.current[operationId])
+                        busy ||
+                        (!undoIntent && (!revision || !undoReason.trim()))
                       }
                       onClick={() => void advance("undo")}
                     >
@@ -435,7 +453,7 @@ export function HistoricalCleanup() {
                 )}
                 <Button
                   variant="ghost"
-                  disabled={!!busy}
+                  disabled={busy}
                   onClick={() => {
                     void operation.refetch();
                     void items.refetch();
@@ -455,19 +473,28 @@ export function HistoricalCleanup() {
               className="flex min-w-52 flex-1 gap-2"
               onSubmit={(event) => {
                 event.preventDefault();
-                changePage(0);
-                setQueryText(search);
+                dispatch({
+                  type: "browseChanged",
+                  change: { query: state.searchDraft },
+                });
               }}
             >
               <div className="flex-1">
                 <Label htmlFor="group-search">Search groups</Label>
                 <Input
                   id="group-search"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  value={state.searchDraft}
+                  onChange={(event) =>
+                    dispatch({ type: "searchTyped", text: event.target.value })
+                  }
                 />
               </div>
-              <Button type="submit" variant="outline" className="self-end">
+              <Button
+                type="submit"
+                variant="outline"
+                className="self-end"
+                disabled={previewPending}
+              >
                 Search
               </Button>
             </form>
@@ -475,12 +502,15 @@ export function HistoricalCleanup() {
               State
               <select
                 aria-label="State"
+                disabled={previewPending}
                 className="block h-9 rounded-md border bg-background px-2"
-                value={stateFilter}
-                onChange={(event) => {
-                  changePage(0);
-                  setStateFilter(event.target.value);
-                }}
+                value={browse.state}
+                onChange={(event) =>
+                  dispatch({
+                    type: "browseChanged",
+                    change: { state: event.target.value },
+                  })
+                }
               >
                 {["All", "Conflict", "Broad", "Unresolved", "Unassigned"].map(
                   (value) => (
@@ -493,12 +523,15 @@ export function HistoricalCleanup() {
               Disposition
               <select
                 aria-label="Disposition"
+                disabled={previewPending}
                 className="block h-9 rounded-md border bg-background px-2"
-                value={dispositionFilter}
-                onChange={(event) => {
-                  changePage(0);
-                  setDispositionFilter(event.target.value as Filter);
-                }}
+                value={browse.disposition}
+                onChange={(event) =>
+                  dispatch({
+                    type: "browseChanged",
+                    change: { disposition: event.target.value as Filter },
+                  })
+                }
               >
                 {(["visible", "all", "later", "leaveAsIs"] as Filter[]).map(
                   (value) => (
@@ -520,12 +553,15 @@ export function HistoricalCleanup() {
               Order groups
               <select
                 aria-label="Order groups"
+                disabled={previewPending}
                 className="block h-9 max-w-full rounded-md border bg-background px-2"
-                value={sort}
-                onChange={(event) => {
-                  changePage(0);
-                  setSort(event.target.value as typeof sort);
-                }}
+                value={browse.sort}
+                onChange={(event) =>
+                  dispatch({
+                    type: "browseChanged",
+                    change: { sort: event.target.value as GroupSort },
+                  })
+                }
               >
                 <option value="mostPurchases">Most purchases</option>
                 <option value="largestAmount">Largest amount (USD)</option>
@@ -552,15 +588,9 @@ export function HistoricalCleanup() {
                   <input
                     type="checkbox"
                     checked={allVisibleSelected}
-                    disabled={!!previewIntent}
+                    disabled={!!pendingPreview}
                     onChange={() =>
-                      visible.forEach((row) => {
-                        if (
-                          Boolean(selected[groupId(row.group)]) ===
-                          allVisibleSelected
-                        )
-                          toggle(row);
-                      })
+                      dispatch({ type: "visiblePageToggled", visible })
                     }
                   />{" "}
                   Select visible page
@@ -570,7 +600,7 @@ export function HistoricalCleanup() {
               <ul className="space-y-3">
                 {visible.map((row) => {
                   const id = groupId(row.group);
-                  const pendingDisposition = dispositionIntents.current[id];
+                  const pendingDisposition = state.pendingDispositions[id];
                   return (
                     <li key={id} className="rounded-lg border p-4">
                       <div className="flex items-start gap-3">
@@ -579,8 +609,9 @@ export function HistoricalCleanup() {
                           aria-label={`Select ${row.group.rawDescription} at ${row.group.store}`}
                           checked={!!selected[id]}
                           disabled={
-                            !!previewIntent ||
-                            (!selected[id] && selectedRows.length >= 25)
+                            !!pendingPreview ||
+                            (!selected[id] &&
+                              selectedRows.length >= MAX_SELECTED_GROUPS)
                           }
                           onChange={() => toggle(row)}
                           className="mt-1"
@@ -625,7 +656,7 @@ export function HistoricalCleanup() {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                disabled={!!busy}
+                                disabled={busy || previewPending}
                                 onClick={() =>
                                   void setDisposition(
                                     row,
@@ -645,7 +676,7 @@ export function HistoricalCleanup() {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                disabled={!!busy}
+                                disabled={busy || previewPending}
                                 onClick={() => void setDisposition(row, null)}
                               >
                                 Reopen
@@ -655,7 +686,7 @@ export function HistoricalCleanup() {
                                 <Button
                                   size="sm"
                                   variant="outline"
-                                  disabled={!!busy}
+                                  disabled={busy || previewPending}
                                   onClick={() =>
                                     void setDisposition(row, "later")
                                   }
@@ -665,7 +696,7 @@ export function HistoricalCleanup() {
                                 <Button
                                   size="sm"
                                   variant="outline"
-                                  disabled={!!busy}
+                                  disabled={busy || previewPending}
                                   onClick={() =>
                                     void setDisposition(row, "leaveAsIs")
                                   }
@@ -684,25 +715,35 @@ export function HistoricalCleanup() {
               <div className="flex gap-2">
                 <Button
                   variant="outline"
-                  disabled={offset === 0}
-                  onClick={() => changePage(Math.max(0, offset - 25))}
+                  disabled={previewPending || offset === 0}
+                  onClick={() =>
+                    dispatch({
+                      type: "browseChanged",
+                      change: { offset: Math.max(0, offset - 25) },
+                    })
+                  }
                 >
                   Previous
                 </Button>
                 <Button
                   variant="outline"
-                  disabled={groups.data.nextOffset === null}
-                  onClick={() => changePage(groups.data!.nextOffset!)}
+                  disabled={previewPending || groups.data.nextOffset === null}
+                  onClick={() =>
+                    dispatch({
+                      type: "browseChanged",
+                      change: { offset: groups.data!.nextOffset! },
+                    })
+                  }
                 >
                   Next
                 </Button>
               </div>
             </>
           )}
-          {selectedRows.length > 0 && (
+          {(selectedRows.length > 0 || previewPending) && (
             <div className="space-y-3 rounded-lg border p-4">
               <h2 className="font-semibold">
-                Selected groups ({selectedRows.length}/25)
+                Selected groups ({selectedRows.length}/{MAX_SELECTED_GROUPS})
               </h2>
               <p className="text-sm text-muted-foreground">
                 Only selected groups on this page are included. A bulk category
@@ -714,10 +755,10 @@ export function HistoricalCleanup() {
                   aria-label="Bulk destination"
                   revision={revision}
                   value={bulkTarget}
-                  disabled={!!previewIntent}
-                  onValueChange={(choice) => {
-                    setBulkTarget(choice);
-                  }}
+                  disabled={!!pendingPreview}
+                  onValueChange={(choice) =>
+                    dispatch({ type: "bulkTargetChosen", choice })
+                  }
                   loading={taxonomy.isPending}
                   error={taxonomy.isError}
                 />
@@ -738,13 +779,10 @@ export function HistoricalCleanup() {
                           aria-label={`Destination for ${row.group.rawDescription}`}
                           revision={revision}
                           value={targets[id]}
-                          disabled={!!previewIntent}
-                          onValueChange={(choice) => {
-                            setTargets((current) => ({
-                              ...current,
-                              [id]: choice,
-                            }));
-                          }}
+                          disabled={!!pendingPreview}
+                          onValueChange={(choice) =>
+                            dispatch({ type: "targetChosen", group: id, choice })
+                          }
                           loading={taxonomy.isPending}
                           error={taxonomy.isError}
                         />
@@ -752,7 +790,7 @@ export function HistoricalCleanup() {
                       <Button
                         size="sm"
                         variant="ghost"
-                        disabled={!!previewIntent}
+                        disabled={!!pendingPreview}
                         onClick={() => toggle(row)}
                       >
                         Remove
@@ -768,29 +806,48 @@ export function HistoricalCleanup() {
                 <Input
                   id="cleanup-reason"
                   value={reason}
-                  disabled={!!previewIntent}
-                  onChange={(event) => setReason(event.target.value)}
+                  disabled={!!pendingPreview}
+                  onChange={(event) =>
+                    dispatch({ type: "reasonTyped", text: event.target.value })
+                  }
                 />
               </div>
-              <Button
-                disabled={
-                  !!busy ||
-                  !revision ||
-                  !reason.trim() ||
-                  choices.some(
-                    (choice) => choice.targetCategoryId === undefined,
-                  )
-                }
-                onClick={() => void preview()}
-              >
-                {previewIntent
-                  ? "Retry server preview"
-                  : "Capture server preview"}
-              </Button>
-              {previewIntent && (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  disabled={
+                    busy ||
+                    (pendingPreview ? stalePreview.length > 0 : !canCapture)
+                  }
+                  onClick={() => void preview()}
+                >
+                  {pendingPreview
+                    ? "Retry server preview"
+                    : "Capture server preview"}
+                </Button>
+                {pendingPreview && (
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => dispatch({ type: "previewDiscarded" })}
+                  >
+                    Discard preview
+                  </Button>
+                )}
+              </div>
+              {pendingPreview && (
                 <p className="text-xs">
                   Retry uses the same operation ID and choices:{" "}
-                  {previewIntent.operationId}
+                  {pendingPreview.operationId}. If the server did capture it,
+                  it appears under Recent operations even after you discard.
+                </p>
+              )}
+              {stalePreview.length > 0 && (
+                <p role="alert" className="text-sm">
+                  {stalePreview.length === 1
+                    ? "1 group in this preview has"
+                    : `${stalePreview.length} groups in this preview have`}{" "}
+                  changed or left this page, so it cannot be retried as sent.
+                  Discard it and capture a new preview.
                 </p>
               )}
             </div>
@@ -798,7 +855,7 @@ export function HistoricalCleanup() {
         </section>
       )}
       {!operationId && (
-        <HistoricalAssistance selected={selectedVisible} revisionId={revision?.id} />
+        <HistoricalAssistance selected={selectedRows} revisionId={revision?.id} />
       )}
       <section className="space-y-2">
         <h2 className="text-lg font-semibold">Recent operations</h2>

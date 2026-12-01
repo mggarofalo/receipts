@@ -736,30 +736,32 @@ describe("budget choices", () => {
     },
   ];
 
-  it("saves the receipt's paid-from envelope immediately, keeping its occasion", async () => {
-    const user = userEvent.setup();
+  const chip = (description: string, envelope: string) =>
+    screen.getByRole("button", {
+      name: `Envelope for ${description}: ${envelope}`,
+    });
+
+  it("has no receipt-level envelope control and no row menu", () => {
     renderWithQueryClient(
       <ReceiptItemsCard
         receiptId="receipt-1"
         items={items}
         subtotal={46}
-        paidFromEnvelopeId={null}
+        paidFromEnvelopeId="env-groceries"
         occasionId="occ-birthday"
       />,
     );
 
-    await user.click(screen.getByRole("combobox", { name: "Paid from" }));
-    await user.click(screen.getByRole("option", { name: "Gifts" }));
-
-    expect(budget.setReceipt).toHaveBeenCalledWith({
-      receiptId: "receipt-1",
-      paidFromEnvelopeId: "env-gifts",
-      occasionId: "occ-birthday",
-    });
-    expect(budget.setItem).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("combobox", { name: "Paid from" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Paid from/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^More actions for/ }),
+    ).not.toBeInTheDocument();
   });
 
-  it("saves the receipt's occasion immediately, keeping its paid-from envelope", async () => {
+  it("saves the receipt's occasion immediately, passing its stored envelope through", async () => {
     const user = userEvent.setup();
     renderWithQueryClient(
       <ReceiptItemsCard
@@ -780,90 +782,37 @@ describe("budget choices", () => {
     });
   });
 
-  it("badges only the item paid from a different envelope", () => {
+  it("shows every row's envelope, whatever the receipt's stored envelope", () => {
     renderWithQueryClient(
       <ReceiptItemsCard
         receiptId="receipt-1"
-        items={items}
+        items={[
+          ...items,
+          {
+            ...mockItems[0],
+            id: "item-3",
+            description: "Widget C",
+            envelopeId: null,
+            envelopeSource: "default" as const,
+            occasionId: null,
+          },
+        ]}
         subtotal={46}
         paidFromEnvelopeId="env-groceries"
       />,
     );
     const row = (description: string) =>
       screen.getByText(description).closest("tr") as HTMLElement;
-    expect(within(row("Widget A")).queryByText("Groceries")).toBeNull();
+
+    expect(within(row("Widget A")).getByText("Groceries")).toBeVisible();
     expect(within(row("Widget B")).getByText("Gifts")).toBeVisible();
+    expect(within(row("Widget C")).getByText("No envelope")).toBeVisible();
+    expect(chip("Widget A", "Groceries")).toBeVisible();
+    expect(chip("Widget B", "Gifts")).toBeVisible();
+    expect(chip("Widget C", "No envelope")).toBeVisible();
   });
 
-  describe.each([
-    ["Steak, Bleach, Apples", ["Steak", "Bleach", "Apples"]],
-    ["Apples, Bleach, Steak", ["Apples", "Bleach", "Steak"]],
-  ])("an override in order %s", (_order, descriptions) => {
-    it("does not move the receipt's envelope", () => {
-      budget.envelopes = [
-        { id: "env-groceries", name: "Groceries", isActive: true },
-        { id: "env-cleaning", name: "Cleaning", isActive: true },
-        { id: "env-party", name: "Party", isActive: true },
-      ];
-      // Item types Food and Household default to Groceries and Cleaning.
-      budget.defaults = [
-        {
-          categoryId: "food",
-          envelopeId: "env-groceries",
-          updatedAt: "2026-01-01T00:00:00Z",
-        },
-        {
-          categoryId: "household",
-          envelopeId: "env-cleaning",
-          updatedAt: "2026-01-01T00:00:00Z",
-        },
-      ];
-      const food = { id: "food", name: "Food", archived: false };
-      const household = { id: "household", name: "Household", archived: false };
-      const line = (
-        id: string,
-        description: string,
-        type: typeof food,
-        envelopeId: string,
-        envelopeSource: "default" | "item",
-      ) => ({
-        ...mockItems[0],
-        id,
-        description,
-        currentClassification: {
-          assignmentId: `assignment-${id}`,
-          categoryId: type.id,
-          taxonomyRevisionId: "revision-1",
-          recordedPath: [type],
-        },
-        envelopeId,
-        envelopeSource,
-        occasionId: null,
-      });
-      // Steak is a Food item (automatically Groceries) overridden to Party.
-      const byName = {
-        Steak: line("s", "Steak", food, "env-party", "item"),
-        Bleach: line("b", "Bleach", household, "env-cleaning", "default"),
-        Apples: line("a", "Apples", food, "env-groceries", "default"),
-      } as Record<string, ReturnType<typeof line>>;
-      renderWithQueryClient(
-        <ReceiptItemsCard
-          receiptId="receipt-1"
-          items={descriptions.map((d) => byName[d])}
-          subtotal={63}
-          paidFromEnvelopeId={null}
-        />,
-      );
-      const row = (description: string) =>
-        screen.getByText(description).closest("tr") as HTMLElement;
-
-      expect(within(row("Steak")).getByText("Party")).toBeVisible();
-      expect(within(row("Bleach")).getByText("Cleaning")).toBeVisible();
-      expect(within(row("Apples")).queryByText("Groceries")).toBeNull();
-    });
-  });
-
-  it("overrides one item's envelope from its row menu, keeping the item's occasion", async () => {
+  it("overrides one item's envelope from its chip, keeping the item's occasion", async () => {
     const user = userEvent.setup();
     renderWithQueryClient(
       <ReceiptItemsCard
@@ -874,15 +823,14 @@ describe("budget choices", () => {
       />,
     );
 
-    await user.click(
-      screen.getByRole("button", { name: "More actions for Widget B" }),
-    );
+    await user.click(chip("Widget B", "Gifts"));
     // Widget B's stored override is the checked choice.
     expect(
       screen.getByRole("menuitemradio", { name: "Gifts" }),
     ).toHaveAttribute("aria-checked", "true");
     await user.click(screen.getByRole("menuitemradio", { name: "Groceries" }));
 
+    expect(budget.setItem).toHaveBeenCalledTimes(1);
     expect(budget.setItem).toHaveBeenCalledWith({
       itemId: "item-2",
       envelopeId: "env-groceries",
@@ -891,7 +839,7 @@ describe("budget choices", () => {
     expect(budget.setReceipt).not.toHaveBeenCalled();
   });
 
-  it("shows an item-type envelope as automatic in the row menu", async () => {
+  it("shows an item-type envelope as automatic in the chip's menu", async () => {
     const user = userEvent.setup();
     renderWithQueryClient(
       <ReceiptItemsCard
@@ -902,17 +850,38 @@ describe("budget choices", () => {
       />,
     );
 
-    await user.click(
-      screen.getByRole("button", { name: "More actions for Widget A" }),
-    );
+    await user.click(chip("Widget A", "Groceries"));
     expect(
-      screen.getByRole("menuitemradio", { name: "Automatic" }),
+      screen.getByRole("menuitemradio", { name: "Automatic (from item type)" }),
     ).toHaveAttribute("aria-checked", "true");
     await user.click(screen.getByRole("menuitemradio", { name: "Gifts" }));
     expect(budget.setItem).toHaveBeenCalledWith({
       itemId: "item-1",
       envelopeId: "env-gifts",
       occasionId: null,
+    });
+  });
+
+  it("returns an overridden item to automatic from its chip", async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(
+      <ReceiptItemsCard
+        receiptId="receipt-1"
+        items={items}
+        subtotal={46}
+        paidFromEnvelopeId={null}
+      />,
+    );
+
+    await user.click(chip("Widget B", "Gifts"));
+    await user.click(
+      screen.getByRole("menuitemradio", { name: "Automatic (from item type)" }),
+    );
+
+    expect(budget.setItem).toHaveBeenCalledWith({
+      itemId: "item-2",
+      envelopeId: null,
+      occasionId: "occ-trip",
     });
   });
 });

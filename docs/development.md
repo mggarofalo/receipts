@@ -218,7 +218,7 @@ Examples:
 
 ### `pre-commit` hook
 
-Every `git commit` runs the full quality pipeline automatically:
+Every `git commit` runs the quality pipeline, scoped to what is staged:
 
 0. **Prerequisites** — `dotnet run scripts/worktree-setup.cs -- --check`
 1. **OpenAPI spec lint** — `npx spectral lint openapi/spec.yaml`
@@ -229,12 +229,35 @@ Every `git commit` runs the full quality pipeline automatically:
 6. **Unit tests** — `dotnet test --no-build --filter "Category!=Integration"`
 7. **TypeScript types** — uses the client-pinned compiler
 8. **ESLint** — uses the client-pinned ESLint version
+9. **Frontend tests** — `vitest run`
 
 Both modes also check migration integrity and regenerate staged OpenAPI client types.
 When files under `runner/` are staged, both modes run its built-in Node protocol
 tests. These use fake runtimes and require no SDK installation, credentials, or network.
 
-For faster iteration, quick mode runs prerequisites, format, tsc, and eslint plus those conditional checks:
+**Scoping.** The hook reads `git diff --cached --name-only --no-renames` and runs
+only the blocks those paths can affect. The rules live in
+`.githooks/precommit-scope.sh`; in short:
+
+| Staged path | Spec lint | .NET (format, build, contract, drift, tests) | Client (tsc, eslint, vitest) | Runner tests |
+| --- | :-: | :-: | :-: | :-: |
+| `docs/`, `openspec/`, `.claude/`, `.agents/`, `AGENTS.md`, `CLAUDE.md`, any `README.md`, `LICENSE` | | | | |
+| `src/client/` | | | ✓ | |
+| `src/`, `tests/`, `tools/`, `scripts/`, `Directory.*`, `Receipts.slnx`, `nswag.json`, `.config/` | | ✓ | | |
+| `openapi/`, `.spectral.yaml` | ✓ | ✓ | ✓ | |
+| root `package*.json`, `scripts/*.mjs` | ✓ | ✓ | | |
+| `runner/` | | ✓ | | ✓ |
+| `test-data/` | | ✓ | ✓ | |
+| anything else (`.githooks/`, `.github/`, `.editorconfig`, Docker files, new top-level files) | ✓ | ✓ | ✓ | ✓ |
+
+The hook prints the chosen scope, and each skipped step says why. An unknown path runs
+everything, so add a rule only once you know what reads the path, and cover it in
+`.githooks/precommit-scope.test.sh`. To force every block:
+```bash
+PRECOMMIT_ALL=1 git commit -m "message"
+```
+
+For faster iteration, quick mode runs prerequisites, format, tsc, and eslint plus those conditional checks (still scoped):
 ```bash
 PRECOMMIT_QUICK=1 git commit -m "message"
 ```

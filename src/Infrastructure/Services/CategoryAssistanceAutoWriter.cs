@@ -52,7 +52,7 @@ public sealed class CategoryAssistanceAutoWriter(IDbContextFactory<ApplicationDb
 				return false;
 			}
 
-			var candidates = db.CategoryAssistanceAttempts.Where(a => (a.State == "suggested" || a.State == "applied")
+			var candidates = db.CategoryAssistanceAttempts.Where(a => (a.State == CategoryAssistanceAttemptState.Suggested || a.State == CategoryAssistanceAttemptState.Applied)
 					&& a.QuestionPolicyVersion == CategorySuggestionPolicy.Version && a.SourceRevision == a.ItemRevision
 					&& a.RestoreGeneration == settings.RestoreGeneration && a.SettingsRevision == settings.Revision
 					&& a.TaxonomyRevision == head.RevisionId && a.Provider == settings.Provider && a.Model == settings.Model
@@ -83,7 +83,7 @@ public sealed class CategoryAssistanceAutoWriter(IDbContextFactory<ApplicationDb
 			{
 				// A strong match leaves the review queue (and the pending limit); later saves of the same source attach
 				// to it and are written by a subsequent pass.
-				attempt.State = "applied";
+				attempt.MarkApplied();
 				var eligible = await EligibleAsync(db, attempt, ct);
 				if (eligible.Count > MaximumItemsPerPass)
 				{
@@ -99,11 +99,11 @@ public sealed class CategoryAssistanceAutoWriter(IDbContextFactory<ApplicationDb
 						category, head.RevisionId, decision.Evidence, ct);
 				}
 			}
-			else if (attempt.State == "applied")
+			else if (attempt.State == CategoryAssistanceAttemptState.Applied)
 			{
 				// Automatic writes were switched off, or the thresholds no longer call this strong: later saves of
 				// the source need review like any other suggestion.
-				attempt.State = "suggested";
+				attempt.ReturnToReview();
 			}
 
 			attempt.AutoWriteCheckedAt = checkedAt == DateTimeOffset.MinValue ? null : checkedAt;

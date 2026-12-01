@@ -41,9 +41,9 @@ public sealed partial class NormalizationCatalogTests
 			else if (change == "target-aba")
 			{
 				var identity = await db.NormalizedDescriptions.SingleAsync(value => value.Id == target.Id);
-				identity.Status = NormalizedDescriptionStatus.Rejected;
+				identity.RestoreStatus(NormalizedDescriptionStatus.Rejected);
 				await db.SaveChangesAsync();
-				identity.Status = NormalizedDescriptionStatus.Active;
+				identity.RestoreStatus(NormalizedDescriptionStatus.Active);
 				await db.SaveChangesAsync();
 			}
 			else

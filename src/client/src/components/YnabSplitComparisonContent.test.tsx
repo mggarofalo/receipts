@@ -141,6 +141,38 @@ describe("YnabSplitComparisonContent", () => {
     ).toBeInTheDocument();
     const link = screen.getByRole("link", { name: /YNAB Settings/ });
     expect(link).toHaveAttribute("href", "/settings/ynab");
+    expect(screen.queryByText(/No envelope:/)).not.toBeInTheDocument();
+  });
+
+  it("renders an unavailable state naming the items with no envelope", async () => {
+    const ynab = await import("@/hooks/useYnab");
+    vi.mocked(ynab.useYnabSplitComparison).mockReturnValue(
+      mockQueryResult({
+        isLoading: false,
+        isPending: false,
+        isSuccess: true,
+        data: {
+          canComputeExpected: false,
+          expectedUnavailableReason: "Some items have no envelope.",
+          unmappedCategories: [],
+          itemsWithoutEnvelope: ["Dish soap"],
+          transactionComparisons: [],
+        },
+      }),
+    );
+
+    renderWithProviders(<YnabSplitComparisonContent receiptId="r1" />);
+
+    expect(screen.getByText("Some items have no envelope.")).toBeVisible();
+    expect(
+      screen.getByText(
+        /No envelope: Dish soap\. Choose one from the envelope button under each item.s type\./,
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/Unmapped envelopes:/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /YNAB Settings/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("renders expected-only state when the receipt has not been pushed", async () => {
