@@ -6,6 +6,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { extractErrorMessage } from "@/lib/problem-details";
+import {
+  hasCatalogOperationUndoStarted,
+  isCatalogOperationInProgress,
+  isCatalogOperationPaused,
+  isCatalogOperationStoppable,
+} from "@/lib/normalization-catalog-operation-state";
 
 export function CatalogOperationReview({
   operation,
@@ -20,8 +26,8 @@ export function CatalogOperationReview({
   const [undoRevision, setUndoRevision] = useState<string | null>(null);
   const confirmed = confirmedRevision === operation.revision;
   const confirmUndo = undoRevision === operation.revision;
-  const active = ["applying", "undoing"].includes(operation.state);
-  const paused = ["paused", "undo_paused"].includes(operation.state);
+  const active = isCatalogOperationInProgress(operation.state);
+  const paused = isCatalogOperationPaused(operation.state);
   return (
     <section
       className="space-y-3 rounded-lg border p-4"
@@ -113,9 +119,7 @@ export function CatalogOperationReview({
           Resume operation
         </Button>
       )}
-      {["preview", "applying", "paused", "undoing", "undo_paused"].includes(
-        operation.state,
-      ) && (
+      {isCatalogOperationStoppable(operation.state) && (
         <Button
           variant="outline"
           disabled={operate.isPending}
@@ -125,9 +129,7 @@ export function CatalogOperationReview({
         </Button>
       )}
       {operation.mappingId &&
-        !["undoing", "undo_paused", "undone", "restored"].includes(
-          operation.state,
-        ) && (
+        !hasCatalogOperationUndoStarted(operation.state) && (
           <div className="space-y-2">
             <p>
               Undo revokes this mapping and restores only assignments still

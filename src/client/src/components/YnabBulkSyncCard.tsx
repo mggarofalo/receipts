@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
 import { RequestFailure } from "@/components/RequestFailure";
+import { isUnsettledYnabSyncStatus } from "@/lib/ynab-push-status";
 
 export function YnabBulkSyncCard() {
   const {
@@ -58,10 +59,8 @@ export function YnabBulkSyncCard() {
     pushData?.results?.filter((r) => r.result.operationStatus === "synced")
       .length ?? 0;
   const pushNeedsReview =
-    pushData?.results?.filter(
-      (r) =>
-        r.result.operationStatus === "unknown" ||
-        r.result.operationStatus === "pending",
+    pushData?.results?.filter((r) =>
+      isUnsettledYnabSyncStatus(r.result.operationStatus),
     ).length ?? 0;
   const pushFailed =
     (pushData?.results?.length ?? 0) - pushSucceeded - pushNeedsReview;

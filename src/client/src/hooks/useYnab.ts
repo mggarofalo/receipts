@@ -614,17 +614,10 @@ export function usePushYnabTransactions() {
       return { ...data, receivedAt: Date.now() };
     },
     onSuccess: (data) => {
-      if (
-        data.error &&
-        (data.success ||
-          data.operationStatus === "unknown" ||
-          data.operationStatus === "pending")
-      ) {
+      const unsettled = isUnsettledYnabSyncStatus(data.operationStatus);
+      if (data.error && (data.success || unsettled)) {
         toast.warning(data.error);
-      } else if (
-        data.operationStatus === "unknown" ||
-        data.operationStatus === "pending"
-      ) {
+      } else if (unsettled) {
         toast.warning("YNAB push status needs review before retrying");
       } else if (data.success) {
         toast.success(
@@ -659,10 +652,8 @@ export function useBulkPushYnabTransactions() {
       const succeeded = results.filter(
         (r) => r.result.operationStatus === "synced",
       ).length;
-      const needsReview = results.filter(
-        (r) =>
-          r.result.operationStatus === "unknown" ||
-          r.result.operationStatus === "pending",
+      const needsReview = results.filter((r) =>
+        isUnsettledYnabSyncStatus(r.result.operationStatus),
       ).length;
       const failed = total - succeeded - needsReview;
 

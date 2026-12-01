@@ -11,6 +11,7 @@ import {
 import { AiRunStatus } from "./AiRunStatus";
 import { visibleAiProposals } from "./ai-run-state";
 import { extractErrorMessage } from "@/lib/problem-details";
+import { isAiRunCancellable } from "@/lib/normalization-ai-run-state";
 
 /** Read-only view of a run from the retired per-purchase workflow. */
 export function AiRunReview({ run }: { run: AiRun }) {
@@ -26,7 +27,7 @@ export function AiRunReview({ run }: { run: AiRun }) {
         {proposals.length === 0 ? "Suggestion request" : "Suggestion outcomes"}
       </h2>
       <AiRunStatus run={run} />
-      {["queued", "running", "unknown", "failed"].includes(run.state) && (
+      {isAiRunCancellable(run.state) && (
         <Button
           variant="outline"
           onClick={() => cancel.mutate(run.id)}

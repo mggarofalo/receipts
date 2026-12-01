@@ -15,11 +15,23 @@ export interface PersistedYnabSyncStatus {
   updatedAt?: number;
 }
 
-/** Statuses the server is still settling; a reader should keep asking. */
+// `satisfies` makes this exhaustive: a new server status fails to compile here.
+const unsettledStatuses = {
+  notSynced: false,
+  pending: true,
+  synced: false,
+  failed: false,
+  unknown: true,
+} satisfies Record<ReceiptYnabSyncStatusValue, boolean>;
+
+/**
+ * Statuses the server is still settling; a reader should keep asking, and a push
+ * that ended here needs review before it is retried.
+ */
 export function isUnsettledYnabSyncStatus(
   status: ReceiptYnabSyncStatusValue | undefined,
 ): boolean {
-  return status === "pending" || status === "unknown";
+  return status !== undefined && unsettledStatuses[status];
 }
 
 /**

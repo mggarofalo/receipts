@@ -7,6 +7,10 @@ import { Button } from "@/components/ui/button";
 import { AiRunStatus } from "./AiRunStatus";
 import { visibleAiProposals } from "./ai-run-state";
 import { extractErrorMessage } from "@/lib/problem-details";
+import {
+  isAiRunCancellable,
+  isAiRunRetryable,
+} from "@/lib/normalization-ai-run-state";
 
 type ProposalState = AiRun["proposals"][number]["state"];
 
@@ -147,9 +151,7 @@ export function CatalogAiReview({
           )}
         </article>
       ))}
-      {["queued", "running", "unknown", "failed", "ready"].includes(
-        run.state,
-      ) && (
+      {(isAiRunCancellable(run.state) || run.state === "ready") && (
         <Button
           variant="outline"
           disabled={pending}
@@ -158,7 +160,7 @@ export function CatalogAiReview({
           {run.state === "ready" ? "Discard suggestions" : "Cancel request"}
         </Button>
       )}
-      {["failed", "unknown"].includes(run.state) && (
+      {isAiRunRetryable(run.state) && (
         <>
           <Button
             disabled={pending}
