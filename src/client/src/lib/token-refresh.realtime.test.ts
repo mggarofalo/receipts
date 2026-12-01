@@ -211,17 +211,18 @@ describe("attemptTokenRefresh outcome", () => {
 
   it("adopts tokens another tab of the session rotated while this refresh was refused", async () => {
     refreshStatus = 401;
-    auth.setTokens("stale-access", "refresh");
+    const rotatedAccess = jwt({ sub: "alice", exp: Math.floor(Date.now() / 1000) + 3600 });
+    auth.setTokens(jwt({ sub: "alice" }), "refresh");
     const sessionVersion = auth.getSessionVersion();
     beforeRefreshResponse = () => {
       // Another tab's rotation: new tokens under the same session id.
-      localStorage.setItem("receipts_access_token", refreshedToken);
+      localStorage.setItem("receipts_access_token", rotatedAccess);
       localStorage.setItem("receipts_refresh_token", "rotated-elsewhere");
     };
 
     await expect(refresh.attemptTokenRefresh()).resolves.toBe(true);
     expect(auth.getSessionVersion()).toBe(sessionVersion);
-    expect(auth.getAccessToken()).toBe(refreshedToken);
+    expect(auth.getAccessToken()).toBe(rotatedAccess);
     expect(auth.getRefreshToken()).toBe("rotated-elsewhere");
   });
 

@@ -15,28 +15,49 @@ const sessionChangeListeners = new Set<() => void>();
 interface StoredSession {
   id: string | null;
   refreshToken: string | null;
+  userId: string | null;
 }
 
 function readStoredSession(): StoredSession {
   return {
     id: localStorage.getItem(LS_SESSION_KEY),
     refreshToken: getRefreshToken(),
+    userId: readUserId(getAccessToken()),
   };
 }
 
+// The session version is read on every request, so parse each token once.
+let parsedAccessToken: { token: string | null; userId: string | null } = {
+  token: null,
+  userId: null,
+};
+
+function readUserId(accessToken: string | null): string | null {
+  if (parsedAccessToken.token !== accessToken) {
+    const userId = accessToken ? parseJwtPayload(accessToken)?.userId : null;
+    parsedAccessToken = { token: accessToken, userId: userId || null };
+  }
+  return parsedAccessToken.userId;
+}
+
 function isSameSession(observed: StoredSession, current: StoredSession): boolean {
+  // A different user is always a new session, whatever else was left in place.
+  if (observed.userId !== current.userId) return false;
   if (
     observed.id === current.id &&
     observed.refreshToken === current.refreshToken
   ) {
     return true;
   }
-  // Another tab's rotation replaces the tokens but keeps the session id.
-  // Credentials stored without an id cannot show that, so any change to them
-  // still starts a new session.
+  // Another tab's rotation replaces the tokens but keeps the session id and
+  // the user. Credentials without an id or a readable user cannot show that,
+  // so any change to them still starts a new session. (A client from before
+  // the id existed rewrites tokens without touching it; the user check stops
+  // such a sign-in from being adopted as a rotation.)
   return (
     current.id !== null &&
     observed.id === current.id &&
+    current.userId !== null &&
     observed.refreshToken !== null &&
     current.refreshToken !== null
   );
@@ -164,6 +185,11 @@ export function setRefreshedTokens(
     getRefreshToken() !== expectedRefreshToken
   ) {
     return false;
+  }
+  // Credentials stored before the id existed get one at their first rotation,
+  // so later rotations by other tabs are recognised as this session.
+  if (localStorage.getItem(LS_SESSION_KEY) === null) {
+    localStorage.setItem(LS_SESSION_KEY, newSessionId());
   }
   localStorage.setItem(LS_ACCESS_KEY, accessToken);
   localStorage.setItem(LS_REFRESH_KEY, refreshToken);

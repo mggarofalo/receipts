@@ -100,6 +100,10 @@ describe("token storage", () => {
 });
 
 describe("credentials changed by another tab", () => {
+  // Readable access tokens: the user they name is part of the session.
+  const accessFor = (user: string, n = 1) =>
+    `e30.${btoa(JSON.stringify({ sub: user, n }))}.sig`;
+
   // A fresh module instance shares localStorage but not this tab's in-memory
   // session state, as a second browser tab does.
   async function openOtherTab(): Promise<typeof import("./auth")> {
@@ -113,7 +117,7 @@ describe("credentials changed by another tab", () => {
 
   beforeEach(() => {
     localStorage.clear();
-    setTokens("alice-access", "alice-refresh");
+    setTokens(accessFor("alice"), "alice-refresh");
   });
 
   it("adopts another tab's refresh of the same session without starting a new one", async () => {
@@ -129,7 +133,7 @@ describe("credentials changed by another tab", () => {
       otherTab.setRefreshedTokens(
         otherTab.getSessionVersion(),
         "alice-refresh",
-        "rotated-access",
+        accessFor("alice", 2),
         "rotated-refresh",
       ),
     ).toBe(true);
@@ -139,7 +143,7 @@ describe("credentials changed by another tab", () => {
     expect(signal.aborted).toBe(false);
     expect(sessionChanged).not.toHaveBeenCalled();
     expect(refreshed).toHaveBeenCalledOnce();
-    expect(getAccessToken()).toBe("rotated-access");
+    expect(getAccessToken()).toBe(accessFor("alice", 2));
     unsubscribeSession();
     unsubscribeRefresh();
   });
@@ -149,13 +153,13 @@ describe("credentials changed by another tab", () => {
     otherTab.setRefreshedTokens(
       otherTab.getSessionVersion(),
       "alice-refresh",
-      "rotated-access",
+      accessFor("alice", 2),
       "rotated-refresh",
     );
     const session = getSessionVersion();
 
     expect(
-      setRefreshedTokens(session, "rotated-refresh", "next-access", "next-refresh"),
+      setRefreshedTokens(session, "rotated-refresh", accessFor("alice", 3), "next-refresh"),
     ).toBe(true);
     expect(getSessionVersion()).toBe(session);
   });
@@ -165,11 +169,55 @@ describe("credentials changed by another tab", () => {
     const signal = getSessionSignal();
     const otherTab = await openOtherTab();
 
-    otherTab.setTokens("alice-access-2", "alice-refresh-2");
+    otherTab.setTokens(accessFor("alice", 2), "alice-refresh-2");
     deliverStorageEvent("receipts_refresh_token");
 
     expect(getSessionVersion()).not.toBe(session);
     expect(signal.aborted).toBe(true);
+  });
+
+  it("starts a new session when a client without session ids signs in another user", () => {
+    const session = getSessionVersion();
+
+    // A tab still running the previous client writes tokens and leaves the id.
+    localStorage.setItem("receipts_access_token", accessFor("bob"));
+    deliverStorageEvent("receipts_access_token");
+    localStorage.setItem("receipts_refresh_token", "bob-refresh");
+    deliverStorageEvent("receipts_refresh_token");
+
+    expect(getSessionVersion()).not.toBe(session);
+  });
+
+  it("does not adopt a rotation whose access token names no user", () => {
+    const session = getSessionVersion();
+
+    localStorage.setItem("receipts_access_token", "opaque-access");
+    localStorage.setItem("receipts_refresh_token", "rotated-refresh");
+    deliverStorageEvent("receipts_refresh_token");
+
+    expect(getSessionVersion()).not.toBe(session);
+  });
+
+  it("gives credentials stored without an id one at their first rotation", async () => {
+    localStorage.removeItem("receipts_session_id");
+    const session = getSessionVersion();
+
+    expect(
+      setRefreshedTokens(session, "alice-refresh", accessFor("alice", 2), "rotated-refresh"),
+    ).toBe(true);
+    expect(localStorage.getItem("receipts_session_id")).not.toBeNull();
+    expect(getSessionVersion()).toBe(session);
+
+    const otherTab = await openOtherTab();
+    otherTab.setRefreshedTokens(
+      otherTab.getSessionVersion(),
+      "rotated-refresh",
+      accessFor("alice", 3),
+      "rotated-again",
+    );
+    deliverStorageEvent("receipts_refresh_token");
+
+    expect(getSessionVersion()).toBe(session);
   });
 
   it("starts a new session when another tab signs out", async () => {
