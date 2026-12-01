@@ -274,9 +274,9 @@ public class YnabMemoSyncService(
 				Guid? repairClaim = await syncRecordService.TryClaimMemoUpdateAsync(syncRecord.Id, cancellationToken);
 				if (repairClaim is Guid repairToken)
 				{
-					await CompleteUnderClaimAsync(syncRecord.Id, repairToken, async complete =>
+					await CompleteUnderClaimAsync(syncRecord.Id, repairToken, async claim =>
 					{
-						await complete(YnabSyncStatus.Synced, ynabTransaction.Id, null);
+						await claim.CompleteAsync(YnabSyncStatus.Synced, ynabTransaction.Id, null);
 						return true;
 					});
 				}
@@ -291,15 +291,13 @@ public class YnabMemoSyncService(
 			return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Failed, null, MemoSyncInProgressError, null);
 		}
 
-		return await CompleteUnderClaimAsync(syncRecord.Id, claimToken, complete =>
-			WriteMemoUnderClaimAsync(transaction, receipt, budgetId, ynabTransaction.Id, receiptLink, complete, cancellationToken));
+		return await CompleteUnderClaimAsync(syncRecord.Id, claimToken, claim =>
+			WriteMemoUnderClaimAsync(transaction, receipt, budgetId, ynabTransaction.Id, receiptLink, claim, cancellationToken));
 	}
-
-	private delegate Task MemoCompletion(YnabSyncStatus status, string? ynabTransactionId, string? lastError);
 
 	private async Task<YnabMemoSyncResult> WriteMemoUnderClaimAsync(
 		TransactionEntity transaction, ReceiptEntity receipt, string budgetId, string ynabTransactionId,
-		string receiptLink, MemoCompletion complete, CancellationToken cancellationToken)
+		string receiptLink, MemoClaim claim, CancellationToken cancellationToken)
 	{
 		// Read the destination under the claim. A snapshot taken before the claim can
 		// predate another attempt's PATCH or an edit made in YNAB, and writing a memo
@@ -318,20 +316,20 @@ public class YnabMemoSyncService(
 			logger.LogError(ex, "Failed to read YNAB transaction {YnabTransactionId} before updating its memo", ynabTransactionId);
 			// The match stands even though the memo was not written: keep the binding so a
 			// push never sends this payment to YNAB a second time.
-			await complete(YnabSyncStatus.Failed, ynabTransactionId, ex.Message);
+			await claim.CompleteAsync(YnabSyncStatus.Failed, ynabTransactionId, ex.Message);
 			return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Failed, null, ex.Message, null);
 		}
 
 		if (current is null)
 		{
 			const string notFound = "YNAB transaction not found.";
-			await complete(YnabSyncStatus.Failed, null, notFound);
+			await claim.CompleteAsync(YnabSyncStatus.Failed, null, notFound);
 			return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Failed, null, notFound, null);
 		}
 
 		if (current.Memo is not null && current.Memo.Contains(receiptLink))
 		{
-			await complete(YnabSyncStatus.Synced, current.Id, null);
+			await claim.CompleteAsync(YnabSyncStatus.Synced, current.Id, null);
 			return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.AlreadySynced, current.Id, null, null);
 		}
 
@@ -357,13 +355,13 @@ public class YnabMemoSyncService(
 			logger.LogError(ex, "Failed to update YNAB memo for transaction {YnabTransactionId}", current.Id);
 			// The transaction exists in YNAB; only the memo write failed. Keep the binding so
 			// a push never sends this payment to YNAB a second time.
-			await complete(YnabSyncStatus.Failed, current.Id, ex.Message);
+			await claim.CompleteAsync(YnabSyncStatus.Failed, current.Id, ex.Message);
 			return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Failed, null, ex.Message, null);
 		}
 
 		// YNAB already holds the link, so the sync succeeded even if recording it fails;
 		// the next attempt then finds the link and repairs the local record.
-		await complete(YnabSyncStatus.Synced, current.Id, null);
+		await claim.CompleteAsync(YnabSyncStatus.Synced, current.Id, null);
 		return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Synced, current.Id, null, null);
 	}
 
@@ -374,16 +372,33 @@ public class YnabMemoSyncService(
 	/// lease. A failed completion or release write is logged and never replaces the attempt's
 	/// own outcome: the remote state is authoritative and the next attempt repairs the record.
 	/// </summary>
-	private async Task<T> CompleteUnderClaimAsync<T>(Guid syncRecordId, Guid claimToken, Func<MemoCompletion, Task<T>> work)
+	private async Task<T> CompleteUnderClaimAsync<T>(Guid syncRecordId, Guid claimToken, Func<MemoClaim, Task<T>> work)
 	{
-		bool settled = false;
-		async Task Complete(YnabSyncStatus status, string? ynabTransactionId, string? lastError)
+		MemoClaim claim = new(syncRecordService, logger, syncRecordId, claimToken);
+		try
+		{
+			return await work(claim);
+		}
+		finally
+		{
+			await claim.ReleaseIfUnsettledAsync();
+		}
+	}
+
+	/// <summary>
+	/// One attempt's claim on a memo record. Recording an outcome releases the claim.
+	/// </summary>
+	private sealed class MemoClaim(IYnabSyncRecordService syncRecordService, ILogger logger, Guid syncRecordId, Guid claimToken)
+	{
+		private bool _settled;
+
+		public async Task CompleteAsync(YnabSyncStatus status, string? ynabTransactionId, string? lastError)
 		{
 			try
 			{
 				await syncRecordService.CompleteMemoUpdateAsync(
 					syncRecordId, claimToken, status, ynabTransactionId, lastError, CancellationToken.None);
-				settled = true;
+				_settled = true;
 			}
 			catch (Exception ex)
 			{
@@ -391,22 +406,20 @@ public class YnabMemoSyncService(
 			}
 		}
 
-		try
+		public async Task ReleaseIfUnsettledAsync()
 		{
-			return await work(Complete);
-		}
-		finally
-		{
-			if (!settled)
+			if (_settled)
 			{
-				try
-				{
-					await syncRecordService.ReleaseMemoUpdateClaimAsync(syncRecordId, claimToken);
-				}
-				catch (Exception ex)
-				{
-					logger.LogWarning(ex, "Failed to release memo sync claim on record {SyncRecordId}; it lapses with its lease", syncRecordId);
-				}
+				return;
+			}
+
+			try
+			{
+				await syncRecordService.ReleaseMemoUpdateClaimAsync(syncRecordId, claimToken);
+			}
+			catch (Exception ex)
+			{
+				logger.LogWarning(ex, "Failed to release memo sync claim on record {SyncRecordId}; it lapses with its lease", syncRecordId);
 			}
 		}
 	}
