@@ -1,5 +1,8 @@
 const LS_ACCESS_KEY = "receipts_access_token";
 const LS_REFRESH_KEY = "receipts_refresh_token";
+// Written by sign-in and password change, kept by token rotation, removed by
+// sign-out. It lets another tab tell a rotation apart from a new session.
+const LS_SESSION_KEY = "receipts_session_id";
 
 // Login, logout and password changes invalidate work from the previous session.
 // Rotating tokens within the same session keeps its version unchanged.
@@ -10,15 +13,39 @@ const sessionChangeListeners = new Set<() => void>();
 
 /** The stored credentials that decide which session this tab belongs to. */
 interface StoredSession {
+  id: string | null;
   refreshToken: string | null;
 }
 
 function readStoredSession(): StoredSession {
-  return { refreshToken: getRefreshToken() };
+  return {
+    id: localStorage.getItem(LS_SESSION_KEY),
+    refreshToken: getRefreshToken(),
+  };
 }
 
 function isSameSession(observed: StoredSession, current: StoredSession): boolean {
-  return observed.refreshToken === current.refreshToken;
+  if (
+    observed.id === current.id &&
+    observed.refreshToken === current.refreshToken
+  ) {
+    return true;
+  }
+  // Another tab's rotation replaces the tokens but keeps the session id.
+  // Credentials stored without an id cannot show that, so any change to them
+  // still starts a new session.
+  return (
+    current.id !== null &&
+    observed.id === current.id &&
+    observed.refreshToken !== null &&
+    current.refreshToken !== null
+  );
+}
+
+// Identifies a session, not a user; it is no secret, so it needs no CSPRNG
+// (crypto.randomUUID is also missing outside secure contexts).
+function newSessionId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
 function advanceSession(): void {
@@ -60,9 +87,13 @@ export function synchronizeStoredSession(event: StorageEvent): void {
   if (
     event.key === null ||
     event.key === LS_ACCESS_KEY ||
-    event.key === LS_REFRESH_KEY
+    event.key === LS_REFRESH_KEY ||
+    event.key === LS_SESSION_KEY
   ) {
-    getSessionVersion();
+    const before = sessionVersion;
+    // A new session notifies its own listeners. Otherwise another tab rotated
+    // this session's tokens: publish the claims they carry, as a local refresh does.
+    if (getSessionVersion() === before) notifyTokenRefresh();
   }
 }
 
@@ -114,6 +145,8 @@ export function getRefreshToken(): string | null {
 }
 
 export function setTokens(accessToken: string, refreshToken: string): void {
+  // The id goes first, so another tab never pairs new tokens with the old id.
+  localStorage.setItem(LS_SESSION_KEY, newSessionId());
   localStorage.setItem(LS_ACCESS_KEY, accessToken);
   localStorage.setItem(LS_REFRESH_KEY, refreshToken);
   observedSession = readStoredSession();
@@ -139,6 +172,7 @@ export function setRefreshedTokens(
 }
 
 export function clearTokens(): void {
+  localStorage.removeItem(LS_SESSION_KEY);
   localStorage.removeItem(LS_ACCESS_KEY);
   localStorage.removeItem(LS_REFRESH_KEY);
   observedSession = readStoredSession();

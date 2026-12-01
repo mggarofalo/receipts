@@ -514,6 +514,8 @@ describe("authenticated replay over native HTTP", () => {
       (error: unknown) => ({ result: undefined, error }),
     );
     await vi.waitFor(() => expect(refreshRequests()).toHaveLength(1));
+    // Another tab's sign-in writes a new session id before its tokens.
+    localStorage.setItem("receipts_session_id", "bob-session");
     localStorage.setItem("receipts_access_token", "bob-access");
     localStorage.setItem("receipts_refresh_token", "bob-refresh");
     refreshGate.resolve();
@@ -524,6 +526,25 @@ describe("authenticated replay over native HTTP", () => {
     expect(auth.getAccessToken()).toBe("bob-access");
     expect(auth.getRefreshToken()).toBe("bob-refresh");
     expect(businessRequests()).toHaveLength(1);
+    expect(errorBus.consumeLoginFlash()).toBeNull();
+    expect(window.location.href).toBe("/receipts");
+  });
+
+  it("replays with the tokens another tab of the session rotated while this refresh lost the race", async () => {
+    // The other tab spent the shared refresh token first, so the server refuses ours.
+    refreshStatus = 401;
+    const pending = client.GET("/api/cards");
+    await vi.waitFor(() => expect(refreshRequests()).toHaveLength(1));
+    localStorage.setItem("receipts_access_token", "rotated-access");
+    localStorage.setItem("receipts_refresh_token", "rotated-refresh");
+    refreshGate.resolve();
+
+    const { response } = await pending;
+
+    expect(response.status).toBe(200);
+    expect(businessRequests()).toHaveLength(2);
+    expect(businessRequests()[1].authorization).toBe("Bearer rotated-access");
+    expect(auth.getRefreshToken()).toBe("rotated-refresh");
     expect(errorBus.consumeLoginFlash()).toBeNull();
     expect(window.location.href).toBe("/receipts");
   });

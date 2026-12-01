@@ -269,6 +269,8 @@ it("publishes an external identity replacement with fresh data and local state",
   await showAlice();
 
   await act(async () => {
+    // Another tab's sign-in writes a new session id before its tokens.
+    localStorage.setItem("receipts_session_id", "bob-session");
     localStorage.setItem("receipts_access_token", token("Bob"));
     localStorage.setItem("receipts_refresh_token", "Bob-refresh");
     window.dispatchEvent(
@@ -285,6 +287,31 @@ it("publishes an external identity replacement with fresh data and local state",
   expect(screen.getByLabelText("Draft owner")).toHaveTextContent("Bob draft");
   await screen.findByText("Bob private key");
   expect(getAccessToken()).toBe(token("Bob"));
+});
+
+it("keeps local state and cached data when another tab refreshes the same session", async () => {
+  await showAlice();
+  const clientsBefore = sessionClients.length;
+  // A remount replaces these nodes; a kept session reuses them.
+  const draft = screen.getByLabelText("Draft owner");
+
+  await act(async () => {
+    // Another tab's rotation replaces the tokens and keeps the session id.
+    localStorage.setItem("receipts_access_token", token("Alice") + "2");
+    localStorage.setItem("receipts_refresh_token", "Alice-refresh-2");
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "receipts_refresh_token",
+        oldValue: "Alice-refresh",
+        newValue: "Alice-refresh-2",
+      }),
+    );
+  });
+
+  expect(screen.getByLabelText("Current user")).toHaveTextContent("Alice");
+  expect(screen.getByLabelText("Draft owner")).toBe(draft);
+  expect(screen.getByText("Alice private key")).toBeInTheDocument();
+  expect(sessionClients).toHaveLength(clientsBefore);
 });
 
 it("clears the same cache and visible identity when refresh failure expires the session", async () => {

@@ -3,6 +3,9 @@ import {
   getAccessToken,
   getRefreshToken,
   getSessionVersion,
+  getSessionSignal,
+  addSessionChangeListener,
+  synchronizeStoredSession,
   setTokens,
   setRefreshedTokens,
   clearTokens,
@@ -93,6 +96,130 @@ describe("token storage", () => {
 
     expect(getAccessToken()).toBe("other-access");
     expect(getRefreshToken()).toBe("other-refresh");
+  });
+});
+
+describe("credentials changed by another tab", () => {
+  // A fresh module instance shares localStorage but not this tab's in-memory
+  // session state, as a second browser tab does.
+  async function openOtherTab(): Promise<typeof import("./auth")> {
+    vi.resetModules();
+    return import("./auth");
+  }
+
+  function deliverStorageEvent(key: string | null) {
+    synchronizeStoredSession(new StorageEvent("storage", { key }));
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    setTokens("alice-access", "alice-refresh");
+  });
+
+  it("adopts another tab's refresh of the same session without starting a new one", async () => {
+    const session = getSessionVersion();
+    const signal = getSessionSignal();
+    const sessionChanged = vi.fn();
+    const refreshed = vi.fn();
+    const unsubscribeSession = addSessionChangeListener(sessionChanged);
+    const unsubscribeRefresh = addTokenRefreshListener(refreshed);
+    const otherTab = await openOtherTab();
+
+    expect(
+      otherTab.setRefreshedTokens(
+        otherTab.getSessionVersion(),
+        "alice-refresh",
+        "rotated-access",
+        "rotated-refresh",
+      ),
+    ).toBe(true);
+    deliverStorageEvent("receipts_refresh_token");
+
+    expect(getSessionVersion()).toBe(session);
+    expect(signal.aborted).toBe(false);
+    expect(sessionChanged).not.toHaveBeenCalled();
+    expect(refreshed).toHaveBeenCalledOnce();
+    expect(getAccessToken()).toBe("rotated-access");
+    unsubscribeSession();
+    unsubscribeRefresh();
+  });
+
+  it("lets this tab rotate the tokens another tab already rotated", async () => {
+    const otherTab = await openOtherTab();
+    otherTab.setRefreshedTokens(
+      otherTab.getSessionVersion(),
+      "alice-refresh",
+      "rotated-access",
+      "rotated-refresh",
+    );
+    const session = getSessionVersion();
+
+    expect(
+      setRefreshedTokens(session, "rotated-refresh", "next-access", "next-refresh"),
+    ).toBe(true);
+    expect(getSessionVersion()).toBe(session);
+  });
+
+  it("starts a new session when another tab signs in, even as the same user", async () => {
+    const session = getSessionVersion();
+    const signal = getSessionSignal();
+    const otherTab = await openOtherTab();
+
+    otherTab.setTokens("alice-access-2", "alice-refresh-2");
+    deliverStorageEvent("receipts_refresh_token");
+
+    expect(getSessionVersion()).not.toBe(session);
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("starts a new session when another tab signs out", async () => {
+    const session = getSessionVersion();
+    const otherTab = await openOtherTab();
+
+    otherTab.clearTokens();
+    deliverStorageEvent("receipts_refresh_token");
+
+    expect(getSessionVersion()).not.toBe(session);
+  });
+
+  it("starts a new session when another tab clears all storage", () => {
+    const session = getSessionVersion();
+
+    localStorage.clear();
+    deliverStorageEvent(null);
+
+    expect(getSessionVersion()).not.toBe(session);
+  });
+
+  it("starts a new session when tokens change but the session id is removed", () => {
+    const session = getSessionVersion();
+
+    localStorage.removeItem("receipts_session_id");
+    localStorage.setItem("receipts_refresh_token", "rotated-refresh");
+    deliverStorageEvent("receipts_session_id");
+
+    expect(getSessionVersion()).not.toBe(session);
+  });
+
+  it("treats any change to credentials stored without a session id as a new session", () => {
+    localStorage.removeItem("receipts_session_id");
+    const session = getSessionVersion();
+
+    localStorage.setItem("receipts_refresh_token", "rotated-refresh");
+    deliverStorageEvent("receipts_refresh_token");
+
+    expect(getSessionVersion()).not.toBe(session);
+  });
+
+  it("ignores storage events for unrelated keys", () => {
+    const refreshed = vi.fn();
+    const unsubscribe = addTokenRefreshListener(refreshed);
+
+    localStorage.setItem("theme", "dark");
+    deliverStorageEvent("theme");
+
+    expect(refreshed).not.toHaveBeenCalled();
+    unsubscribe();
   });
 });
 

@@ -18,7 +18,25 @@ interface PendingRefresh {
 
 let pendingRefresh: PendingRefresh | null = null;
 
+/**
+ * Another tab of this session may rotate the token while this tab's refresh is in flight.
+ * The server then refuses the token this tab sent, but the session already holds new ones.
+ */
+function rotatedByAnotherTab(sessionVersion: number, refreshToken: string): boolean {
+  const current = getRefreshToken();
+  return getSessionVersion() === sessionVersion && current !== null && current !== refreshToken;
+}
+
 async function refreshTokens(sessionVersion: number, refreshToken: string): Promise<RefreshOutcome> {
+  const outcome = await requestRefresh(sessionVersion, refreshToken);
+  if (outcome !== "refreshed" && rotatedByAnotherTab(sessionVersion, refreshToken)) {
+    notifyTokenRefresh();
+    return "refreshed";
+  }
+  return outcome;
+}
+
+async function requestRefresh(sessionVersion: number, refreshToken: string): Promise<RefreshOutcome> {
   try {
     const res = await fetch(apiUrl("/api/auth/refresh"), {
       method: "POST",
