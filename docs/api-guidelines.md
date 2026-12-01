@@ -28,6 +28,18 @@ query contracts, OAuth literals, metadata labels, currency codes, diagnostic
 strings, audit values, persistence, or arbitrary strings that resemble enums.
 Generated request DTOs retain case-insensitive and numeric enum input behavior.
 
+When an application layer carries a state as its wire string (for example the
+normalization AI run, proposal and catalog-operation lifecycles, or the ChatGPT
+sign-in ceremony), declare the enum in the spec and convert at the controller
+with `WireEnum.Parse<TGeneratedEnum>` (`src/Presentation/API/Mapping/WireEnum.cs`).
+It reads the generated `EnumMember` literals and throws on a name the spec does
+not declare, so an undeclared state fails on the server instead of reaching a
+client whose types say it cannot exist. `WireEnumTests` pins the run, proposal
+and catalog-operation enums to their lifecycle's wire names, so those cannot
+drift apart. Sign-in has no application enum, so its test compares against a
+written list; a new sign-in state must be added to the spec, or `WireEnum`
+rejects it at runtime.
+
 ## Validation Ownership
 
 Schema-expressible constraints belong in `openapi/spec.yaml`. Generated DTO DataAnnotations enforce them through MVC model validation; for example, receipt location length is 1–200 characters. Keep whitespace-only rejection in API FluentValidation validators. Date admission uses the shared `AdmissionDatePolicy`: API validators reject invalid transport requests early, while application command validators enforce the same boundary for every Mediator caller. Do not duplicate a generated length limit in a handwritten validator.

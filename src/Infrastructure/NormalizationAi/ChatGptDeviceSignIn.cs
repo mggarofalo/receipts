@@ -34,10 +34,10 @@ public sealed class ChatGptDeviceSignIn(IChatGptRunner runner, IServiceScopeFact
 		{
 			ObjectDisposedException.ThrowIf(disposed, this);
 			if (current is { Work.IsCompleted: false })
-			{ return new(current.Snapshot.Id, "busy"); }
+			{ return new(current.Snapshot.Id, ChatGptSignInStates.Busy); }
 			ChatGptOperatorLease lease;
 			try { lease = ChatGptOperatorLease.Acquire(runnerOptions.Value); }
-			catch (ChatGptRunnerException) { return new(Guid.Empty, "busy"); }
+			catch (ChatGptRunnerException) { return new(Guid.Empty, ChatGptSignInStates.Busy); }
 			current?.Cancellation.Dispose();
 			Attempt attempt = new();
 			current = attempt;
@@ -49,7 +49,7 @@ public sealed class ChatGptDeviceSignIn(IChatGptRunner runner, IServiceScopeFact
 	public ChatGptSignInAttempt Get(string actor, Guid attemptId)
 	{
 		RequireOwner(actor);
-		lock (gate) { return current?.Snapshot.Id == attemptId ? current.Snapshot : new(attemptId, "restart"); }
+		lock (gate) { return current?.Snapshot.Id == attemptId ? current.Snapshot : new(attemptId, ChatGptSignInStates.Restart); }
 	}
 
 	public async Task<ChatGptSignInAttempt> CancelAsync(string actor, Guid attemptId, CancellationToken cancellationToken)
@@ -58,7 +58,7 @@ public sealed class ChatGptDeviceSignIn(IChatGptRunner runner, IServiceScopeFact
 		Task work;
 		lock (gate)
 		{
-			if (current?.Snapshot.Id != attemptId) { return new(attemptId, "restart"); }
+			if (current?.Snapshot.Id != attemptId) { return new(attemptId, ChatGptSignInStates.Restart); }
 			current.Cancellation.Cancel();
 			work = current.Work;
 		}
@@ -95,7 +95,7 @@ public sealed class ChatGptDeviceSignIn(IChatGptRunner runner, IServiceScopeFact
 						if (code.ExpiresInSeconds is not > 0) { throw new ChatGptRunnerException("invalid_device_code"); }
 						lock (gate)
 						{
-							attempt.Snapshot = new(attempt.Snapshot.Id, "waiting", code.Url, code.Code,
+							attempt.Snapshot = new(attempt.Snapshot.Id, ChatGptSignInStates.Waiting, code.Url, code.Code,
 							clock.GetUtcNow().AddSeconds(code.ExpiresInSeconds.Value));
 						}
 					}, attempt.Cancellation.Token);
@@ -108,20 +108,20 @@ public sealed class ChatGptDeviceSignIn(IChatGptRunner runner, IServiceScopeFact
 					if (succeeded) { await service.BindConnectionChangeAsync(generation, consentingOwner, completion.Token); }
 					else { await service.CompleteConnectionChangeAsync(generation, completion.Token); }
 				}
-				SetTerminal(attempt, "success");
+				SetTerminal(attempt, ChatGptSignInStates.Success);
 			}
-			catch (OperationCanceledException) when (attempt.Cancellation.IsCancellationRequested) { SetTerminal(attempt, "cancelled"); }
+			catch (OperationCanceledException) when (attempt.Cancellation.IsCancellationRequested) { SetTerminal(attempt, ChatGptSignInStates.Cancelled); }
 			catch (ChatGptRunnerException error)
 			{
 				SetTerminal(attempt, error.Code switch
 				{
-					"device_expired" => "expired",
-					"device_rejected" => "rejected",
-					"busy" or "operator_busy" => "busy",
-					_ => "reconnect"
+					"device_expired" => ChatGptSignInStates.Expired,
+					"device_rejected" => ChatGptSignInStates.Rejected,
+					"busy" or "operator_busy" => ChatGptSignInStates.Busy,
+					_ => ChatGptSignInStates.Reconnect
 				});
 			}
-			catch (Exception) { SetTerminal(attempt, "reconnect"); }
+			catch (Exception) { SetTerminal(attempt, ChatGptSignInStates.Reconnect); }
 		}
 	}
 
@@ -150,7 +150,7 @@ public sealed class ChatGptDeviceSignIn(IChatGptRunner runner, IServiceScopeFact
 
 	private sealed class Attempt
 	{
-		public ChatGptSignInAttempt Snapshot { get; set; } = new(Guid.NewGuid(), "starting");
+		public ChatGptSignInAttempt Snapshot { get; set; } = new(Guid.NewGuid(), ChatGptSignInStates.Starting);
 		public CancellationTokenSource Cancellation { get; } = new();
 		public Task Work { get; set; } = Task.CompletedTask;
 	}

@@ -100,7 +100,7 @@ it.each([
   "restart",
   "reconnect",
   "busy",
-])("has terminal guidance with no code or URL for %s", (terminal) => {
+] as const)("has terminal guidance with no code or URL for %s", (terminal) => {
   state({ snapshot: { id: "test-id", state: terminal } });
   render(<ChatGptSignIn connected={false} />);
   expect(screen.getByRole("status")).toBeVisible();

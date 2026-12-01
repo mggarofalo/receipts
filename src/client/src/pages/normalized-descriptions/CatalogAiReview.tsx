@@ -8,6 +8,26 @@ import { AiRunStatus } from "./AiRunStatus";
 import { visibleAiProposals } from "./ai-run-state";
 import { extractErrorMessage } from "@/lib/problem-details";
 
+type ProposalState = AiRun["proposals"][number]["state"];
+
+const proposalStateNotes: Record<
+  ProposalState,
+  (labelOnly: boolean) => string
+> = {
+  pending: () => "Awaiting review.",
+  applied: (labelOnly) =>
+    labelOnly
+      ? "Display name approved; purchase assignments unchanged."
+      : "Approved as suggested.",
+  overridden: (labelOnly) =>
+    labelOnly
+      ? "Display name approved with edits; purchase assignments unchanged."
+      : "Reviewed with a different decision. See historical operations for the approved mapping.",
+  abstained: () => "The model abstained; manual source review is available.",
+  no_change: () => "Completed without changing the display name.",
+  discarded: () => "Discarded without changes.",
+};
+
 export function CatalogAiReview({
   run,
   onReview,
@@ -94,19 +114,7 @@ export function CatalogAiReview({
             </p>
           )}
           <p className="text-sm text-muted-foreground">
-            {proposal.state === "no_change"
-              ? "Completed without changing the display name."
-              : proposal.state === "overridden"
-                ? proposal.labelOnly
-                  ? "Display name approved with edits; purchase assignments unchanged."
-                  : "Reviewed with a different decision. See historical operations for the approved mapping."
-                : proposal.state === "applied"
-                  ? proposal.labelOnly
-                    ? "Display name approved; purchase assignments unchanged."
-                    : "Approved as suggested."
-                  : proposal.state === "abstained"
-                    ? "The model abstained; manual source review is available."
-                    : `Review state: ${proposal.state}`}
+            {proposalStateNotes[proposal.state](proposal.labelOnly === true)}
           </p>
           {proposal.source && !proposal.labelOnly && (
             <Button
@@ -150,7 +158,7 @@ export function CatalogAiReview({
           {run.state === "ready" ? "Discard suggestions" : "Cancel request"}
         </Button>
       )}
-      {["failed", "unknown", "interrupted"].includes(run.state) && (
+      {["failed", "unknown"].includes(run.state) && (
         <>
           <Button
             disabled={pending}

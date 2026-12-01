@@ -5063,12 +5063,17 @@ export interface components {
             /** Format: date-time */
             approvedAt: string;
         };
+        /**
+         * @description preview, applying, paused, undoing and undo_paused have work open; completed, cancelled, undone and restored are settled.
+         * @enum {string}
+         */
+        NormalizationCatalogOperationResponseState: "preview" | "applying" | "paused" | "undoing" | "undo_paused" | "completed" | "cancelled" | "undone" | "restored";
         NormalizationCatalogOperationResponse: {
             /** Format: uuid */
             id: string;
             /** Format: uuid */
             revision: string;
-            state: string;
+            state: components["schemas"]["NormalizationCatalogOperationResponseState"];
             source: components["schemas"]["NormalizationSourceKey"];
             /** Format: uuid */
             mappingId?: string | null;
@@ -5140,11 +5145,15 @@ export interface components {
             /** @description Explicit attestation that the authenticated owner owns and authorizes use of this ChatGPT plan. */
             ownerConsent: boolean;
         };
+        /**
+         * @description starting and waiting are in progress, and only waiting carries ceremony values. success, cancelled, expired, rejected and reconnect end the attempt; busy means another connection operation holds the runner; restart means the server no longer knows this attempt. Terminal states contain no ceremony values.
+         * @enum {string}
+         */
+        ChatGptSignInResponseState: "starting" | "waiting" | "success" | "cancelled" | "expired" | "rejected" | "busy" | "reconnect" | "restart";
         ChatGptSignInResponse: {
             /** Format: uuid */
             id: string;
-            /** @description starting, waiting, success, cancelled, expired, rejected, busy, reconnect or restart. Terminal states contain no ceremony values. */
-            state: string;
+            state: components["schemas"]["ChatGptSignInResponseState"];
             /** @description Temporary URL; never log, cache or send to telemetry. */
             verificationUrl?: string | null;
             /** @description Temporary code; never log, cache or send to telemetry. */
@@ -5174,6 +5183,11 @@ export interface components {
             /** Format: int64 */
             cacheWrite: number;
         };
+        /**
+         * @description discarded was written only by the retired per-purchase apply; saved runs may still carry it.
+         * @enum {string}
+         */
+        NormalizationAiProposalResponseState: "pending" | "applied" | "overridden" | "abstained" | "no_change" | "discarded";
         NormalizationAiProposalResponse: {
             /** Format: uuid */
             id: string;
@@ -5186,7 +5200,7 @@ export interface components {
             canonicalName?: string | null;
             displayLabel?: string | null;
             reason?: string | null;
-            state: string;
+            state: components["schemas"]["NormalizationAiProposalResponseState"];
             source?: components["schemas"]["NormalizationSourceKey"] | null;
             /** Format: uuid */
             targetRevision?: string | null;
@@ -5194,6 +5208,8 @@ export interface components {
             labelOnly?: boolean;
             suggestedDisplayLabel?: string | null;
         };
+        /** @enum {string} */
+        NormalizationAiRunResponseState: "queued" | "running" | "ready" | "unknown" | "failed" | "cancelled" | "applied" | "expired";
         NormalizationAiRunResponse: {
             /** Format: uuid */
             id: string;
@@ -5201,7 +5217,7 @@ export interface components {
             revision: string;
             /** Format: uuid */
             clientRequestId: string;
-            state: string;
+            state: components["schemas"]["NormalizationAiRunResponseState"];
             model: string;
             /** Format: date-time */
             createdAt: string;

@@ -253,6 +253,48 @@ public class ChatGptConnectionHttpTests
 		ceremony.VerifyNoOtherCalls();
 	}
 
+	[Fact]
+	public async Task PollingWaitingAttemptCarriesCeremonyValues()
+	{
+		Guid id = Guid.NewGuid();
+		DateTimeOffset expiresAt = new(2026, 11, 30, 12, 15, 0, TimeSpan.Zero);
+		var ceremony = new Mock<IChatGptDeviceSignIn>(MockBehavior.Strict);
+		ceremony.Setup(x => x.Get("owner", id)).Returns(new ChatGptSignInAttempt(id, "waiting",
+			"https://auth.openai.com/codex/device", "TEST-CODE", expiresAt));
+		await using var app = await Start(ceremony);
+		using var client = app.GetTestClient();
+		client.DefaultRequestHeaders.Add("Test-Role", "Admin");
+		using var response = await client.GetAsync(Root + "sign-in/" + id);
+		response.StatusCode.Should().Be(HttpStatusCode.OK);
+		using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+		body.RootElement.GetProperty("id").GetGuid().Should().Be(id);
+		body.RootElement.GetProperty("state").GetString().Should().Be("waiting");
+		body.RootElement.GetProperty("verificationUrl").GetString().Should().Be("https://auth.openai.com/codex/device");
+		body.RootElement.GetProperty("userCode").GetString().Should().Be("TEST-CODE");
+		body.RootElement.GetProperty("localExpiresAt").GetDateTimeOffset().Should().Be(expiresAt);
+		ceremony.VerifyAll();
+		ceremony.VerifyNoOtherCalls();
+	}
+
+	[Fact]
+	public async Task UndeclaredAttemptStateNeverReachesTheWire()
+	{
+		Guid id = Guid.NewGuid();
+		var ceremony = new Mock<IChatGptDeviceSignIn>(MockBehavior.Strict);
+		ceremony.Setup(x => x.Get("owner", id)).Returns(new ChatGptSignInAttempt(id, "PRIVATE-STATE",
+			"https://auth.openai.com/codex/device", "PRIVATE-CODE", DateTimeOffset.UtcNow));
+		await using var app = await Start(ceremony);
+		using var client = app.GetTestClient();
+		client.DefaultRequestHeaders.Add("Test-Role", "Admin");
+		// The test host has no exception handler, so TestServer rethrows the unhandled contract failure to the caller
+		// (a 500 in production) instead of rewriting it as an unavailable-provider problem.
+		Func<Task> act = () => client.GetAsync(Root + "sign-in/" + id);
+		(await act.Should().ThrowAsync<InvalidOperationException>())
+			.WithMessage($"*{nameof(global::API.Generated.Dtos.ChatGptSignInResponseState)}*");
+		ceremony.VerifyAll();
+		ceremony.VerifyNoOtherCalls();
+	}
+
 	private static async Task<WebApplication> Start(Mock<IChatGptDeviceSignIn> service, Action<IServiceCollection>? configure = null)
 	{
 		var builder = WebApplication.CreateBuilder();

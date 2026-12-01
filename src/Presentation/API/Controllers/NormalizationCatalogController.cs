@@ -1,6 +1,7 @@
 using API.Authentication;
 using API.Generated.Dtos;
 using API.Http;
+using API.Mapping;
 using Application.Normalization;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Authorization;
@@ -207,7 +208,7 @@ public class NormalizationCatalogController(INormalizationCatalogService service
 	{
 		Id = value.Id,
 		Revision = value.Revision,
-		State = value.State,
+		State = WireEnum.Parse<NormalizationCatalogOperationResponseState>(value.State),
 		Source = Map(value.Source),
 		MappingId = value.MappingId,
 		TargetId = value.TargetId,

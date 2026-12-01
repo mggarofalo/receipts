@@ -30,7 +30,7 @@ const proposal = {
   reason: "Same product evidence.",
   source,
   includeLegacyUnknown: true,
-};
+} satisfies AiRun["proposals"][number];
 const run = {
   id: "50000000-0000-0000-0000-000000000001",
   revision: "60000000-0000-0000-0000-000000000001",
@@ -280,7 +280,7 @@ it("shows a human override honestly and prevents replaying the original model de
   ).toBeDisabled();
 });
 
-it.each(["queued", "running", "failed", "unknown"])(
+it.each(["queued", "running", "failed", "unknown"] as const)(
   "hides unvalidated catalog proposals for %s",
   (state) => {
     render(
@@ -297,7 +297,7 @@ it.each(["queued", "running", "failed", "unknown"])(
   },
 );
 
-it.each(["applied", "overridden", "no_change"])(
+it.each(["applied", "overridden", "no_change"] as const)(
   "preserves %s evidence after discarding a partially reviewed run",
   async (state) => {
     const reviewed = { ...proposal, state };
@@ -342,3 +342,35 @@ it.each(["applied", "overridden", "no_change"])(
     ).toBeDisabled();
   },
 );
+
+it("labels an expired run as Expired", () => {
+  render(
+    <CatalogAiReview
+      run={{ ...run, state: "expired" }}
+      onReview={vi.fn()}
+      onRetried={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole("status")).toHaveTextContent("Expired");
+});
+
+it("describes a pending proposal as awaiting review", () => {
+  render(<CatalogAiReview run={run} onReview={vi.fn()} onRetried={vi.fn()} />);
+  expect(screen.getByText("Awaiting review.")).toBeInTheDocument();
+  expect(screen.queryByText(/Review state:/)).not.toBeInTheDocument();
+});
+
+it("describes a discarded proposal without exposing the raw state", () => {
+  render(
+    <CatalogAiReview
+      run={{ ...run, proposals: [{ ...proposal, state: "discarded" }] }}
+      onReview={vi.fn()}
+      onRetried={vi.fn()}
+    />,
+  );
+  expect(
+    screen.getByRole("heading", { name: source.description }),
+  ).toBeVisible();
+  expect(screen.getByText("Discarded without changes.")).toBeInTheDocument();
+  expect(screen.queryByText(/Review state:/)).not.toBeInTheDocument();
+});
