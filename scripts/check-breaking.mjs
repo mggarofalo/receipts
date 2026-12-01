@@ -18,8 +18,9 @@
  * - Property type changes
  * - Property format changes
  * - New required fields in request schemas (Create*Request, Update*Request)
- * - Changed $ref targets (a $ref to a scalar enum schema is read through:
- *   its type, format and values are compared instead of its name)
+ * - Changed $ref targets (a $ref to a scalar schema, such as a string enum,
+ *   is read through: its type, format, nullability and values are compared
+ *   instead of its name)
  * - Nullability narrowing (nullable → non-nullable)
  * - Enum changes, judged by which way the schema travels. Request schemas are
  *   those reached from an operation's parameters or request body; response
@@ -236,17 +237,31 @@ function isScalarEnum(schema) {
   return Boolean(schema) && Array.isArray(schema.enum) && !schema.properties;
 }
 
+const SCALAR_TYPES = new Set(["string", "integer", "number", "boolean", "null"]);
+
+/**
+ * A scalar component: an enum, or a schema whose only types are primitives,
+ * with no structure of its own. A $ref to one is read through.
+ */
+function isScalarSchema(schema) {
+  if (!schema || schema.properties || schema.items || schema.$ref) return false;
+  if (schema.oneOf || schema.anyOf || schema.allOf) return false;
+  if (Array.isArray(schema.enum)) return true;
+  const types = [schema.type ?? []].flat();
+  return types.length > 0 && types.every((type) => SCALAR_TYPES.has(type));
+}
+
 function enumValues(schema) {
   return schema.enum.filter((value) => value !== null);
 }
 
 /**
- * An enum schema's declared type, or the type its values imply when it
+ * A scalar schema's declared type, or the type its enum values imply when it
  * declares none ("enum: [a, b]" and "type: string, enum: [a, b]" send the
  * same strings).
  */
-function enumTypes(schema) {
-  if (schema.type !== undefined) return [schema.type].flat();
+function scalarTypes(schema) {
+  if (schema.type !== undefined || !Array.isArray(schema.enum)) return [schema.type ?? []].flat();
   const types = schema.enum.map((value) =>
     value === null ? "null" : Number.isInteger(value) ? "integer" : typeof value,
   );
@@ -254,9 +269,10 @@ function enumTypes(schema) {
 }
 
 /**
- * The wire shape of a property. A $ref to a scalar enum component (alone, or
- * in a oneOf with null) is read through, so a property that moves from an
- * inline string to a named enum keeps its type and format.
+ * The wire shape of a property. A $ref to a scalar component (alone, or in a
+ * oneOf with null) is read through, so a property that moves from an inline
+ * string to a named enum keeps its type and format, and a component that
+ * gains or loses its enum in place keeps the type of every property using it.
  */
 function propertyShape(prop, schemas) {
   const ref = extractRef(prop);
@@ -265,23 +281,27 @@ function propertyShape(prop, schemas) {
     Array.isArray(prop.oneOf) &&
     prop.oneOf.every((item) => item.$ref || item.type === "null") &&
     prop.oneOf.some((item) => item.type === "null");
-  if (isScalarEnum(target) && (prop.$ref || nullableRef)) {
-    const types = enumTypes(target);
+  if (isScalarSchema(target) && (prop.$ref || nullableRef)) {
+    const types = scalarTypes(target);
     return {
       type: normalizeType(nullableRef ? [...new Set([...types, "null"])] : types),
       format: target.format || null,
       objectRef: null,
-      enumRef: ref,
-      values: enumValues(target),
+      scalarRef: ref,
+      values: Array.isArray(target.enum) ? enumValues(target) : null,
     };
   }
   return {
     type: normalizeType(prop.type),
     format: prop.format || null,
     objectRef: ref,
-    enumRef: null,
+    scalarRef: null,
     values: Array.isArray(prop.enum) ? enumValues(prop) : null,
   };
+}
+
+function isNullableShape(shape) {
+  return shape.type?.split("|").includes("null") ?? false;
 }
 
 function quoteAll(values) {
@@ -377,17 +397,17 @@ function compareSchemas(baseDoc, currentDoc, flag) {
         );
       }
 
-      // $ref change. A $ref to a scalar enum is read through above, so only
+      // $ref change. A $ref to a scalar schema is read through above, so only
       // references to other schemas are compared by name.
       if ((baseShape.objectRef || currShape.objectRef) && baseShape.objectRef !== currShape.objectRef) {
         flag(
-          `Schema "${name}" property "${prop}": $ref changed from "${baseShape.objectRef ?? baseShape.enumRef}" to "${currShape.objectRef ?? currShape.enumRef}"`,
+          `Schema "${name}" property "${prop}": $ref changed from "${baseShape.objectRef ?? baseShape.scalarRef}" to "${currShape.objectRef ?? currShape.scalarRef}"`,
         );
       }
 
-      // Enum values. The same enum component on both sides is judged once,
-      // below, rather than once per property that uses it.
-      if (!(baseShape.enumRef && baseShape.enumRef === currShape.enumRef)) {
+      // Enum values. The same scalar component on both sides is judged once,
+      // at the component, rather than once per property that uses it.
+      if (!(baseShape.scalarRef && baseShape.scalarRef === currShape.scalarRef)) {
         compareEnums(
           `Schema "${name}" property "${prop}"`,
           baseShape.values,
@@ -398,8 +418,8 @@ function compareSchemas(baseDoc, currentDoc, flag) {
       }
 
       // Nullability narrowing (nullable → non-nullable is breaking)
-      const baseNullable = isNullable(baseProp);
-      const currNullable = isNullable(currProp);
+      const baseNullable = isNullable(baseProp) || isNullableShape(baseShape);
+      const currNullable = isNullable(currProp) || isNullableShape(currShape);
       if (baseNullable && !currNullable) {
         flag(
           `Schema "${name}" property "${prop}": nullability narrowed (was nullable, now non-nullable)`,

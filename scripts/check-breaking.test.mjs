@@ -157,3 +157,28 @@ test("an enum schema without a type is read as the type of its values", () => {
   assert.deepEqual(findBreakingChanges(base, current), []);
   assert.deepEqual(findBreakingChanges(doc({ Item: holder({ type: "string" }) }, responds("Item")), base), []);
 });
+
+test("a referenced scalar component that gains or loses its enum in place is judged once, by direction", () => {
+  const schemas = (state) => ({ Item: holder(ref("ItemState")), ItemState: state });
+  const plain = { type: "string" };
+  const listed = stateEnum("open");
+  assert.deepEqual(findBreakingChanges(doc(schemas(plain), responds("Item")), doc(schemas(listed), responds("Item"))), []);
+  assert.deepEqual(findBreakingChanges(doc(schemas(listed), accepts("Item")), doc(schemas(plain), accepts("Item"))), []);
+  assert.deepEqual(findBreakingChanges(doc(schemas(plain), accepts("Item")), doc(schemas(listed), accepts("Item"))), [
+    'Schema "ItemState": enum added to a request (values clients send today may now be rejected)',
+  ]);
+  assert.deepEqual(findBreakingChanges(doc(schemas(listed), responds("Item")), doc(schemas(plain), responds("Item"))), [
+    'Schema "ItemState": enum removed from a response (any value may now be returned)',
+  ]);
+});
+
+test("a nullable string moved to a bare $ref to a nullable enum keeps its nullability", () => {
+  const base = doc({ Item: holder({ type: ["string", "null"] }) }, responds("Item"));
+  const current = doc({ Item: holder(ref("ItemState")), ItemState: { type: ["string", "null"], enum: ["open", null] } }, responds("Item"));
+  assert.deepEqual(findBreakingChanges(base, current), []);
+  const narrowed = doc({ Item: holder(ref("ItemState")), ItemState: stateEnum("open") }, responds("Item"));
+  assert.deepEqual(findBreakingChanges(base, narrowed), [
+    'Schema "Item" property "state": type changed from "null|string" to "string"',
+    'Schema "Item" property "state": nullability narrowed (was nullable, now non-nullable)',
+  ]);
+});
