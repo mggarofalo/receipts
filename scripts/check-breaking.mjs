@@ -27,17 +27,11 @@
 import { readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import yaml from "js-yaml";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const SPEC_PATH = resolve(ROOT, "openapi/spec.yaml");
-
-/** @type {string[]} */
-const breaking = [];
-
-function flag(msg) {
-  breaking.push(msg);
-}
 
 function usage() {
   console.error(
@@ -148,7 +142,7 @@ function isRequestSchema(name) {
 /**
  * Compare schemas between base and current to detect breaking changes.
  */
-function compareSchemas(baseDoc, currentDoc) {
+function compareSchemas(baseDoc, currentDoc, flag) {
   const baseSchemas = baseDoc.components?.schemas || {};
   const currentSchemas = currentDoc.components?.schemas || {};
 
@@ -226,18 +220,17 @@ function compareSchemas(baseDoc, currentDoc) {
   }
 }
 
-function main() {
-  const gitRef = process.argv[2];
-  if (!gitRef) {
-    usage();
-  }
-
-  const baseSpec = loadBaseSpec(gitRef);
-  const currentSpec = loadCurrentSpec();
+/**
+ * Compare two OpenAPI documents and return one message per breaking change.
+ */
+export function findBreakingChanges(baseDoc, currentDoc) {
+  /** @type {string[]} */
+  const breaking = [];
+  const flag = (msg) => breaking.push(msg);
 
   // 1. Removed endpoints
-  const baseOps = extractOperations(baseSpec);
-  const currentOps = extractOperations(currentSpec);
+  const baseOps = extractOperations(baseDoc);
+  const currentOps = extractOperations(currentDoc);
 
   for (const op of baseOps) {
     if (!currentOps.has(op)) {
@@ -246,7 +239,18 @@ function main() {
   }
 
   // 2. Schema-level breaking changes
-  compareSchemas(baseSpec, currentSpec);
+  compareSchemas(baseDoc, currentDoc, flag);
+
+  return breaking;
+}
+
+function main() {
+  const gitRef = process.argv[2];
+  if (!gitRef) {
+    usage();
+  }
+
+  const breaking = findBreakingChanges(loadBaseSpec(gitRef), loadCurrentSpec());
 
   if (breaking.length > 0) {
     console.error("Breaking API changes detected:\n");
@@ -263,4 +267,6 @@ function main() {
   console.log("No breaking API changes detected.");
 }
 
-main();
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  main();
+}
