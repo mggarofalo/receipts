@@ -153,7 +153,7 @@ public sealed class CategoryAssistanceHistoricalRequestStore(
 		}
 		int unreviewed = await db.CategoryAssistanceAttempts.CountAsync(x =>
 			x.QuestionPolicyVersion == CategorySuggestionPolicy.Version &&
-			(x.State == "queued" || x.State == "dispatching" || x.State == "suggested" || x.State == "abstained"), ct);
+			CategoryAssistanceAttemptLifecycle.HoldsPendingSlot.Contains(x.State), ct);
 		// Each operation reserves its own normalized sources until its attempts exist.
 		// Distinct raw groups within one operation may share a reservation.
 		var reservations = new HashSet<string>(sources.Select(source =>
@@ -243,13 +243,13 @@ public sealed class CategoryAssistanceHistoricalRequestStore(
 		{
 			var groupMarkers = g.ItemIds.Select(id => byId[id]).ToArray();
 			var states = groupMarkers.Select(m => m.AttemptId is Guid id && attempts.TryGetValue(id, out var a)
-				? a.QuestionPolicyVersion == CategorySuggestionPolicy.Version ? a.State : "stale"
+				? a.QuestionPolicyVersion == CategorySuggestionPolicy.Version ? a.State.ToWire() : "stale"
 				: m.DispatchSkipped || !current ? "stale" : "waiting").ToArray();
 			return new CategoryAssistanceHistoricalGroupProgress(g.key, g.ItemIds.Length,
 								groupMarkers.Where(x => x.AttemptId != null).Select(x => x.AttemptId!.Value).Distinct().ToArray(), states)
 			{
 				FailureReasons = groupMarkers.Select(m => m.AttemptId is Guid id &&
-						attempts.TryGetValue(id, out var a) && a.State == "failed"
+						attempts.TryGetValue(id, out var a) && a.State == CategoryAssistanceAttemptState.Failed
 						? CategoryAssistanceFailureCode.Read(a.ResultJson) ?? "Unknown" : null).ToArray()
 			};
 		}).ToArray();

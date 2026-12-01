@@ -1,3 +1,4 @@
+using Application.Classification;
 using Application.Interfaces.Services;
 using Application.Models.Reports;
 using Common;
@@ -748,7 +749,8 @@ public class ReportService(IDbContextFactory<ApplicationDbContext> contextFactor
 	/// <summary>Attempts that hold an answer: a suggestion or abstention, current or retired by a settings save.</summary>
 	private static IQueryable<Entities.CategoryAssistance.CategoryAssistanceAttemptEntity> AnsweredAttempts(ApplicationDbContext context)
 		=> context.CategoryAssistanceAttempts.AsNoTracking().Where(attempt => attempt.ResultJson != null
-			&& (attempt.State == "suggested" || attempt.State == "abstained" || attempt.State == "stale"));
+			&& (attempt.State == CategoryAssistanceAttemptState.Suggested || attempt.State == CategoryAssistanceAttemptState.Abstained
+				|| attempt.State == CategoryAssistanceAttemptState.Stale));
 
 	/// <summary>
 	/// Each item's most recently completed answer, linked through its save observation or the attempt itself.
@@ -777,7 +779,7 @@ public class ReportService(IDbContextFactory<ApplicationDbContext> contextFactor
 			Entities.CategoryAssistance.CategoryAssistanceAttemptEntity attempt = attempts[pair.Value];
 			Application.Classification.CategorySuggestion? stored = CategoryAssistanceReadStore.StoredSuggestion(attempt);
 			List<Guid> path = CategoryAssistanceReadStore.SuggestedPath(attempt, stored);
-			return new UncategorizedItemSuggestion(attempt.Id, attempt.State,
+			return new UncategorizedItemSuggestion(attempt.Id, attempt.State.ToWire(),
 				path.Count > 0 ? path[^1] : null, stored?.Confidence, stored?.AbstentionReason,
 				CategoryAssistanceReadStore.Candidates(attempt, stored?.RootCandidates),
 				CategoryAssistanceReadStore.Candidates(attempt, stored?.LeafCandidates));

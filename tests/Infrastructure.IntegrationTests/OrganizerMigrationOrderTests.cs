@@ -1,7 +1,9 @@
 using System.Text.Json;
+using Application.Classification;
 using FluentAssertions;
 using Infrastructure.Entities.CategoryAssistance;
 using Infrastructure.IntegrationTests.Fixtures;
+using Infrastructure.IntegrationTests.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -35,15 +37,14 @@ public class OrganizerMigrationOrderTests(PostgresFixture fixture) : IClassFixtu
 			Location = "Store",
 			Description = "Item",
 			ItemCodeKey = "code",
-			State = "suggested",
 			DispatchToken = dispatchToken,
 			FirstStageInputTokens = 42,
 			FirstStageOutputTokens = 11
-		};
+		}.InState(CategoryAssistanceAttemptState.Suggested);
 		// This schema predates later attempt columns; populate only the columns it has.
 		await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO category_assistance."Attempts"
-            SELECT * FROM json_populate_record(NULL::category_assistance."Attempts", {JsonSerializer.Serialize(seeded)}::json)
+            SELECT * FROM json_populate_record(NULL::category_assistance."Attempts", {seeded.ToRawJson()}::json)
             """);
 
 		if (useScript)

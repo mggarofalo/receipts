@@ -100,7 +100,7 @@ public sealed partial class CategoryAssistanceHistoricalRequestStoreTests(Postgr
 			markers.Should().HaveCount(2).And.OnlyContain(x => x.AttemptId == oldWork.AttemptId);
 			markers.Single(x => x.ReceiptItemId == seed.Other).AttemptId = null;
 			var attempt = await db.CategoryAssistanceAttempts.SingleAsync(x => x.Id == oldWork.AttemptId);
-			attempt.QuestionPolicyVersion = "obsolete"; attempt.State = "suggested";
+			attempt.QuestionPolicyVersion = "obsolete"; attempt.InState(CategoryAssistanceAttemptState.Suggested);
 			(await db.CategoryAssistanceSettings.SingleAsync()).PendingLimit = 1;
 			await db.SaveChangesAsync();
 		}
@@ -116,11 +116,11 @@ public sealed partial class CategoryAssistanceHistoricalRequestStoreTests(Postgr
 	}
 
 	[Theory]
-	[InlineData("queued")]
-	[InlineData("dispatching")]
-	[InlineData("suggested")]
-	[InlineData("abstained")]
-	public async Task ObsoleteResultIsStaleAndDoesNotBlockNewHistoricalRequest(string oldState)
+	[InlineData(CategoryAssistanceAttemptState.Queued)]
+	[InlineData(CategoryAssistanceAttemptState.Dispatching)]
+	[InlineData(CategoryAssistanceAttemptState.Suggested)]
+	[InlineData(CategoryAssistanceAttemptState.Abstained)]
+	public async Task ObsoleteResultIsStaleAndDoesNotBlockNewHistoricalRequest(CategoryAssistanceAttemptState oldState)
 	{
 		await using var fixture = await server.CreateIsolatedAsync();
 		var seed = await SeedAsync(fixture);
@@ -133,7 +133,7 @@ public sealed partial class CategoryAssistanceHistoricalRequestStoreTests(Postgr
 		await using (var db = fixture.CreateDbContext())
 		{
 			var row = await db.CategoryAssistanceAttempts.SingleAsync(x => x.Id == work.AttemptId);
-			row.QuestionPolicyVersion = "obsolete"; row.State = oldState;
+			row.QuestionPolicyVersion = "obsolete"; row.InState(oldState);
 			(await db.CategoryAssistanceSettings.SingleAsync()).PendingLimit = 1;
 			await db.SaveChangesAsync();
 		}
@@ -337,7 +337,7 @@ public sealed partial class CategoryAssistanceHistoricalRequestStoreTests(Postgr
 		queued.Should().NotBeNull();
 		await using (var db = fixture.CreateDbContext())
 		{
-			(await db.CategoryAssistanceAttempts.SingleAsync(x => x.Id == queued!.AttemptId)).State = "accepted";
+			(await db.CategoryAssistanceAttempts.SingleAsync(x => x.Id == queued!.AttemptId)).InState(CategoryAssistanceAttemptState.Accepted);
 			await db.SaveChangesAsync();
 		}
 

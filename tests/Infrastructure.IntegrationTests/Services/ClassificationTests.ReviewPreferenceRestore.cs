@@ -127,9 +127,8 @@ public sealed class ClassificationReviewPreferenceRestoreTests(PostgresFixture s
 				Description = first.Description,
 				ItemCodeKey = first.ItemCodeKey,
 				SourceHash = NormalizationCatalogPolicy.Hash(sourceKey),
-				State = "suggested",
 				CreatedAt = DateTimeOffset.UtcNow
-			});
+			}.InState(CategoryAssistanceAttemptState.Suggested));
 			await db.SaveChangesAsync();
 		}
 		string path = await new BackupService(new Factory(source), NullLogger<BackupService>.Instance, TimeProvider.System).ExportToSqliteAsync();

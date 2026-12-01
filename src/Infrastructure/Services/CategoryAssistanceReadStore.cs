@@ -22,7 +22,7 @@ public sealed class CategoryAssistanceReadStore(IDbContextFactory<ApplicationDbC
 
 		await using var db = await factory.CreateDbContextAsync(ct);
 		var query = db.CategoryAssistanceAttempts.AsNoTracking()
-			.Where(x => x.State == "suggested" || x.State == "abstained");
+			.Where(x => CategoryAssistanceAttemptLifecycle.Reviewable.Contains(x.State));
 		if (!string.IsNullOrEmpty(actor) && reviewFilter != "all")
 		{
 			query = reviewFilter switch
@@ -49,7 +49,7 @@ public sealed class CategoryAssistanceReadStore(IDbContextFactory<ApplicationDbC
 		await using var db = await factory.CreateDbContextAsync(ct);
 		var row = await db.CategoryAssistanceAttempts.AsNoTracking()
 				.SingleOrDefaultAsync(x => x.Id == attemptId &&
-						(x.State == "suggested" || x.State == "abstained"), ct);
+						CategoryAssistanceAttemptLifecycle.Reviewable.Contains(x.State), ct);
 		if (row is null)
 		{
 			return null;
@@ -106,7 +106,7 @@ public sealed class CategoryAssistanceReadStore(IDbContextFactory<ApplicationDbC
 				catch (NormalizationCatalogException) { /* No reliable original remains. */ }
 			}
 			items.Add(new(row.Id, source, originalDescription, affected, path,
-				suggestion?.AbstentionReason, suggestion?.Confidence, row.State, current,
+				suggestion?.AbstentionReason, suggestion?.Confidence, row.State.ToWire(), current,
 								row.CreatedAt, row.CompletedAt,
 				suggestion?.FitProbability, suggestion?.CategoryProbability)
 			{
@@ -157,21 +157,25 @@ public sealed class CategoryAssistanceReadStore(IDbContextFactory<ApplicationDbC
 		var counts = await db.CategoryAssistanceAttempts.AsNoTracking()
 			.GroupBy(x => new { x.State, x.QuestionPolicyVersion })
 			.Select(g => new { g.Key.State, g.Key.QuestionPolicyVersion, Count = g.Count() }).ToListAsync(ct);
-		int Count(string state) => counts.Where(x =>
-			(x.QuestionPolicyVersion != CategorySuggestionPolicy.Version &&
-				x.State is "queued" or "dispatching" or "suggested" or "abstained" ? "stale" : x.State) == state)
+		// Pending work from a retired question policy can no longer be sent or reviewed, so it reads as stale.
+		int Count(CategoryAssistanceAttemptState state) => counts.Where(x =>
+			(x.QuestionPolicyVersion != CategorySuggestionPolicy.Version
+				&& CategoryAssistanceAttemptLifecycle.HoldsPendingSlot.Contains(x.State)
+					? CategoryAssistanceAttemptState.Stale : x.State) == state)
 			.Sum(x => x.Count);
 		var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
 		int attempts = await db.CategoryAssistanceDailyUsage.AsNoTracking()
 			.Where(x => x.UtcDay == day).Select(x => x.DispatchAttempts).SingleOrDefaultAsync(ct);
 		var recent = await db.CategoryAssistanceAttempts.AsNoTracking()
-				.Where(x => x.State == "failed" && x.CompletedAt != null)
+				.Where(x => x.State == CategoryAssistanceAttemptState.Failed && x.CompletedAt != null)
 				.OrderByDescending(x => x.CompletedAt).ThenByDescending(x => x.Id)
 				.Take(10).Select(x => new { x.Id, x.ResultJson, x.CompletedAt }).ToListAsync(ct);
-		return new(Count("queued"), Count("dispatching"), Count("suggested"), Count("abstained"),
-				Count("failed"), Count("stale"), Count("indeterminate"), attempts)
+		return new(Count(CategoryAssistanceAttemptState.Queued), Count(CategoryAssistanceAttemptState.Dispatching),
+				Count(CategoryAssistanceAttemptState.Suggested), Count(CategoryAssistanceAttemptState.Abstained),
+				Count(CategoryAssistanceAttemptState.Failed), Count(CategoryAssistanceAttemptState.Stale),
+				Count(CategoryAssistanceAttemptState.Indeterminate), attempts)
 		{
-			Applied = Count("applied"),
+			Applied = Count(CategoryAssistanceAttemptState.Applied),
 			RecentFailures = recent.Select(x => new CategoryAssistanceFailureRead(x.Id,
 					CategoryAssistanceFailureCode.Read(x.ResultJson) ?? "Unknown",
 					x.CompletedAt!.Value)).ToArray()
@@ -194,7 +198,7 @@ public sealed class CategoryAssistanceReadStore(IDbContextFactory<ApplicationDbC
 			return false;
 		}
 
-		if (row.State == "suggested" && path.Count == 0)
+		if (row.State == CategoryAssistanceAttemptState.Suggested && path.Count == 0)
 		{
 			return false;
 		}
