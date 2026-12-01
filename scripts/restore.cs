@@ -121,7 +121,11 @@ static string FenceSql(string ledger, bool unknown)
     string exhaust = unknown
         ? "INSERT INTO category_assistance.\"DailyUsage\" (\"UtcDay\", \"DispatchAttempts\") VALUES ((now() AT TIME ZONE 'UTC')::date, 5000) ON CONFLICT (\"UtcDay\") DO UPDATE SET \"DispatchAttempts\" = GREATEST(category_assistance.\"DailyUsage\".\"DispatchAttempts\", EXCLUDED.\"DispatchAttempts\");"
         : "";
+    // COPY needs the end marker on its own line; a hand-edited ledger may have lost its final newline.
+    if (ledger.Length > 0 && !ledger.EndsWith('\n')) ledger += "\n";
     // Same transition and lock order as CategoryAssistanceRestoreFence.
+    // psql rejects an inline COPY whose rows and end marker differ in newline style. These raw literals take this
+    // file's checkout line endings (CRLF under .gitattributes) and a saved ledger may use either, so emit LF only.
     return $$"""
         BEGIN;
         SELECT 1 FROM taxonomy."Head" WHERE "Id"=1 FOR UPDATE;
@@ -167,7 +171,7 @@ static string FenceSql(string ledger, bool unknown)
           THEN RAISE EXCEPTION 'Assistance fence did not record an audit'; END IF;
         END $$;
         COMMIT;
-        """;
+        """.ReplaceLineEndings("\n");
 }
 
 static void Validate(string csv)

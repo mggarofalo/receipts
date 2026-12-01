@@ -3,8 +3,12 @@
 $ErrorActionPreference = 'Stop'
 $container = 'receipts-restore-proof-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
 $ledger = [System.IO.Path]::GetTempFileName()
+$sqlFile = $null
 try {
-    Set-Content -LiteralPath $ledger -Value "2026-10-25,7`n2026-10-26,3`n" -NoNewline
+    # A CRLF ledger (a saved file edited on Windows) and a CRLF checkout of scripts/restore.cs must both yield
+    # LF-only SQL, or psql rejects the inline COPY with "end-of-copy marker does not match previous newline style".
+    # The last row also lacks a final newline, which must not glue the end-of-copy marker onto it.
+    Set-Content -LiteralPath $ledger -Value "2026-10-25,7`r`n2026-10-26,3" -NoNewline
     docker run --name $container -e POSTGRES_PASSWORD=test -d pgvector/pgvector:0.8.7-pg17 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not start disposable PostgreSQL' }
     $ready = $false
@@ -17,8 +21,21 @@ try {
     Start-Sleep -Seconds 2
     # The first run compiles the script, and a fresh compile prints restore warnings on stdout; warm it up first.
     dotnet run scripts/restore.cs -- --test-fence-sql $ledger | Out-Null
-    $sql = dotnet run scripts/restore.cs -- --test-fence-sql $ledger
-    if ($LASTEXITCODE -ne 0) { throw 'Fence SQL generation failed' }
+    # Capture the SQL byte for byte. Assigning native output to a variable splits it into lines and re-joins them
+    # with LF when piped, which hides the newline style psql actually receives from restore.cs.
+    $sqlFile = [System.IO.Path]::GetTempFileName()
+    $start = [System.Diagnostics.ProcessStartInfo]::new('dotnet')
+    foreach ($arg in @('run', 'scripts/restore.cs', '--', '--test-fence-sql', $ledger)) { $start.ArgumentList.Add($arg) }
+    $start.RedirectStandardOutput = $true
+    $start.UseShellExecute = $false
+    # Process.Start resolves the relative script path against the process directory, which Set-Location does not move.
+    $start.WorkingDirectory = (Get-Location).ProviderPath
+    $generate = [System.Diagnostics.Process]::Start($start)
+    $output = [System.IO.File]::Create($sqlFile)
+    try { $generate.StandardOutput.BaseStream.CopyTo($output) } finally { $output.Dispose() }
+    $generate.WaitForExit()
+    if ($generate.ExitCode -ne 0) { throw 'Fence SQL generation failed' }
+    if ([System.IO.File]::ReadAllText($sqlFile).Contains("`r")) { throw 'Fence SQL contains carriage returns' }
 
     # Old schema: a dump taken before "StagedBaselineJson" existed. New schema: the column is present and a staged
     # queued attempt holds a baseline, which the fence must clear as it retires the attempt.
@@ -53,7 +70,9 @@ INSERT INTO category_assistance."Attempts" ("Id", "State", "ResultJson", "ClaimT
         $setup | docker exec -i $container psql -X -v ON_ERROR_STOP=1 -U postgres -d $database -q
         if ($LASTEXITCODE -ne 0) { throw "Fixture setup failed ($database)" }
         $before = docker exec $container psql -X -At -U postgres -d $database -c 'SELECT "Revision" || ''|'' || "RestoreGeneration" FROM category_assistance."Settings"; SELECT "Generation" FROM category_assistance."Connection";'
-        $sql | docker exec -i $container psql -X -v ON_ERROR_STOP=1 -U postgres -d $database -q
+        docker cp $sqlFile "${container}:/tmp/fence.sql" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Could not copy fence SQL into the container' }
+        docker exec $container psql -X -v ON_ERROR_STOP=1 -U postgres -d $database -q -f /tmp/fence.sql
         if ($LASTEXITCODE -ne 0) { throw "Fence SQL execution failed ($database)" }
         $baselineOutput = if ($staged) { ' || ''|'' || COALESCE("StagedBaselineJson", ''null'')' } else { '' }
         $after = docker exec $container psql -X -At -U postgres -d $database -c "SELECT ""Enabled"" || '|' || ""Revision"" || '|' || ""RestoreGeneration"" FROM category_assistance.""Settings""; SELECT ""Generation"" || '|' || ""Changing"" || '|' || ""ConfigurationFingerprint"" FROM category_assistance.""Connection""; SELECT ""UtcDay"" || '|' || ""DispatchAttempts"" FROM category_assistance.""DailyUsage"" ORDER BY ""UtcDay""; SELECT ""Id"" || '|' || ""State"" || '|' || COALESCE(""ResultJson"", 'null') || '|' || COALESCE(""ClaimToken""::text, 'null')$baselineOutput FROM category_assistance.""Attempts"" ORDER BY ""Id""; SELECT ""Actor"" FROM category_assistance.""SettingsAudit"";"
@@ -84,4 +103,5 @@ INSERT INTO category_assistance."Attempts" ("Id", "State", "ResultJson", "ClaimT
 finally {
     docker rm -f $container | Out-Null
     Remove-Item -LiteralPath $ledger -Force
+    if ($sqlFile) { Remove-Item -LiteralPath $sqlFile -Force -ErrorAction SilentlyContinue }
 }
