@@ -5,7 +5,8 @@ public record PushYnabTransactionsResult(
 	List<PushedTransactionInfo> PushedTransactions,
 	List<string>? UnmappedCategories = null,
 	string? Error = null,
-	Common.YnabSyncStatus? OperationStatus = null)
+	Common.YnabSyncStatus? OperationStatus = null,
+	List<string>? ItemsWithoutEnvelope = null)
 {
 	public static PushYnabTransactionsResult Failure(string error) =>
 		new(false, [], null, error);

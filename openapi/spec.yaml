@@ -16223,6 +16223,14 @@ components:
           type:
             - "null"
             - array
+          description: Names of envelopes that are not linked to a YNAB category in this budget.
+          items:
+            type: string
+        itemsWithoutEnvelope:
+          type:
+            - "null"
+            - array
+          description: Descriptions of items that have no envelope. Fixed on the item, not in the YNAB links.
           items:
             type: string
         error:
@@ -16343,6 +16351,12 @@ components:
             - string
         unmappedCategories:
           type: array
+          description: Names of envelopes that are not linked to a YNAB category in this budget.
+          items:
+            type: string
+        itemsWithoutEnvelope:
+          type: array
+          description: Descriptions of items that have no envelope. Fixed on the item, not in the YNAB links.
           items:
             type: string
         transactionComparisons:

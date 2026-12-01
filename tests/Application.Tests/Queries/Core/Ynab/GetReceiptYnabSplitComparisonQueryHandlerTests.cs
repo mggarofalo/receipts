@@ -254,7 +254,9 @@ public class GetReceiptYnabSplitComparisonQueryHandlerTests
 			CancellationToken.None);
 
 		result.CanComputeExpected.Should().BeFalse();
-		result.UnmappedCategories.Should().ContainSingle().Which.Should().Contain("Unresolved");
+		result.ExpectedUnavailableReason.Should().Be("Some items have no envelope.");
+		result.ItemsWithoutEnvelope.Should().ContainSingle();
+		result.UnmappedCategories.Should().BeEmpty();
 		result.CategoryView.Should().Be("currentHierarchy");
 		result.CapturedCurrentRevisionId.Should().Be(CurrentRevisionId);
 		_taxonomyServiceMock.Verify(s => s.ReadAsync(null, It.IsAny<CancellationToken>()), Times.Once);
@@ -278,10 +280,10 @@ public class GetReceiptYnabSplitComparisonQueryHandlerTests
 	}
 
 	[Fact]
-	public async Task Handle_UnmappedCategories_ReturnsCannotComputeWithList()
+	public async Task Handle_ItemWithoutEnvelope_ReturnsCannotComputeNamingTheItem()
 	{
 		SetupHappyPath();
-		// Override items to include an unmapped category
+		// Override items so that "B" has no envelope
 		_receiptItemServiceMock.Setup(s => s.GetByReceiptIdAsync(_receiptId, 0, 10000, It.IsAny<SortParams>(), It.IsAny<CancellationToken>()))
 			.ReturnsAsync(new PagedResult<Domain.Core.ReceiptItem>([
 								YnabRecordedCategoryFixture.Classified(new(Guid.NewGuid(), null, "A", 1, new Money(5m), new Money(5m), "Groceries", null)),
@@ -292,9 +294,32 @@ public class GetReceiptYnabSplitComparisonQueryHandlerTests
 			new GetReceiptYnabSplitComparisonQuery(_receiptId), CancellationToken.None);
 
 		result.CanComputeExpected.Should().BeFalse();
-		result.ExpectedUnavailableReason.Should().Contain("Unmapped");
-		result.UnmappedCategories.Should().ContainSingle()
-				.Which.Should().StartWith("No envelope (item ").And.EndWith(": Unresolved)");
+		result.ExpectedUnavailableReason.Should().Be("Some items have no envelope.");
+		result.ItemsWithoutEnvelope.Should().Equal("B");
+		result.UnmappedCategories.Should().BeEmpty();
+		result.TransactionComparisons.Should().BeEmpty();
+	}
+
+	[Fact]
+	public async Task Handle_EnvelopeWithoutYnabCategory_ReturnsCannotComputeNamingTheEnvelopeOnce()
+	{
+		SetupHappyPath();
+		_receiptItemServiceMock.Setup(s => s.GetByReceiptIdAsync(_receiptId, 0, 10000, It.IsAny<SortParams>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new PagedResult<Domain.Core.ReceiptItem>([
+				YnabRecordedCategoryFixture.Classified(new(Guid.NewGuid(), null, "A", 1, new Money(5m), new Money(5m), "Groceries", null)),
+				YnabRecordedCategoryFixture.Classified(new(Guid.NewGuid(), null, "B", 1, new Money(3m), new Money(3m), "Groceries", null)),
+			], 2, 0, 10000));
+		// The Groceries envelope is not linked to any YNAB category in this budget.
+		_envelopeMappingServiceMock.Setup(s => s.GetByBudgetIdAsync(_budgetId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync([]);
+
+		ReceiptYnabSplitComparisonResult result = await _handler.Handle(
+			new GetReceiptYnabSplitComparisonQuery(_receiptId), CancellationToken.None);
+
+		result.CanComputeExpected.Should().BeFalse();
+		result.ExpectedUnavailableReason.Should().Be("Unmapped envelopes found.");
+		result.UnmappedCategories.Should().Equal("Groceries");
+		result.ItemsWithoutEnvelope.Should().BeEmpty();
 	}
 
 	[Fact]

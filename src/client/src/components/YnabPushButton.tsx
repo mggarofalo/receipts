@@ -5,6 +5,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { YnabSyncBadge } from "@/components/YnabSyncBadge";
+import { YnabUnresolvedAlert } from "@/components/YnabUnresolvedAlert";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { extractErrorMessage } from "@/lib/problem-details";
 import { describeYnabPush } from "@/lib/ynab-push-status";
@@ -97,21 +98,12 @@ export function YnabPushButton({
           </Alert>
         )}
 
-        {attemptMessages &&
-          !attemptMessages.success &&
-          attemptMessages.unmappedCategories &&
-          attemptMessages.unmappedCategories.length > 0 && (
-            <Alert variant="destructive" role="alert">
-              <AlertDescription>
-                Unmapped envelopes:{" "}
-                {attemptMessages.unmappedCategories.join(", ")}. Link them in{" "}
-                <a href="/settings/ynab" className="underline">
-                  YNAB Settings
-                </a>
-                .
-              </AlertDescription>
-            </Alert>
-          )}
+        {attemptMessages && !attemptMessages.success && (
+          <YnabUnresolvedAlert
+            itemsWithoutEnvelope={attemptMessages.itemsWithoutEnvelope}
+            unmappedEnvelopes={attemptMessages.unmappedCategories}
+          />
+        )}
 
         {mutationSucceeded && result != null && result.pushedTransactions.length > 0 && (
           <div className="text-sm text-muted-foreground">

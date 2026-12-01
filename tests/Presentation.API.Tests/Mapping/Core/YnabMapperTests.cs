@@ -1,5 +1,6 @@
 using API.Generated.Dtos;
 using API.Mapping.Core;
+using Application.Commands.Ynab.PushTransactions;
 using Application.Models.Ynab;
 
 namespace Presentation.API.Tests.Mapping.Core;
@@ -135,5 +136,73 @@ public class YnabMapperTests
 
 		// Assert
 		Assert.Equal(["Groceries", "Electronics"], result.Data.Select(m => m.EnvelopeName));
+	}
+
+	[Fact]
+	public void ToPushTransactionsResponse_MapsItemsWithoutEnvelopeApartFromUnmappedEnvelopes()
+	{
+		// Arrange
+		PushYnabTransactionsResult source = new(false, [],
+			UnmappedCategories: ["Household"],
+			Error: "Some items have no envelope, and some envelopes are not linked to a YNAB category.",
+			ItemsWithoutEnvelope: ["Dish soap", "Batteries"]);
+
+		// Act
+		PushYnabTransactionsResponse result = _mapper.ToPushTransactionsResponse(source);
+
+		// Assert
+		Assert.False(result.Success);
+		Assert.Equal(source.Error, result.Error);
+		Assert.Equal(["Household"], result.UnmappedCategories);
+		Assert.Equal(["Dish soap", "Batteries"], result.ItemsWithoutEnvelope);
+	}
+
+	[Fact]
+	public void ToPushTransactionsResponse_LeavesItemsWithoutEnvelopeNullWhenNotReported()
+	{
+		// Arrange
+		PushYnabTransactionsResult source = PushYnabTransactionsResult.Failure("No YNAB budget selected.");
+
+		// Act
+		PushYnabTransactionsResponse result = _mapper.ToPushTransactionsResponse(source);
+
+		// Assert
+		Assert.Null(result.ItemsWithoutEnvelope);
+	}
+
+	[Fact]
+	public void ToSplitComparisonResponse_MapsItemsWithoutEnvelopeApartFromUnmappedEnvelopes()
+	{
+		// Arrange
+		ReceiptYnabSplitComparisonResult source = new(
+			CanComputeExpected: false,
+			ExpectedUnavailableReason: "Some items have no envelope.",
+			UnmappedCategories: [],
+			TransactionComparisons: [])
+		{
+			ItemsWithoutEnvelope = ["Dish soap"],
+		};
+
+		// Act
+		ReceiptYnabSplitComparisonResponse result = _mapper.ToSplitComparisonResponse(source);
+
+		// Assert
+		Assert.False(result.CanComputeExpected);
+		Assert.Equal("Some items have no envelope.", result.ExpectedUnavailableReason);
+		Assert.Empty(result.UnmappedCategories);
+		Assert.Equal(["Dish soap"], result.ItemsWithoutEnvelope);
+	}
+
+	[Fact]
+	public void ToSplitComparisonResponse_DefaultsItemsWithoutEnvelopeToEmpty()
+	{
+		// Arrange
+		ReceiptYnabSplitComparisonResult source = new(true, null, [], []);
+
+		// Act
+		ReceiptYnabSplitComparisonResponse result = _mapper.ToSplitComparisonResponse(source);
+
+		// Assert
+		Assert.Empty(result.ItemsWithoutEnvelope);
 	}
 }

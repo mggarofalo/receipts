@@ -7373,7 +7373,10 @@ export interface components {
             success: boolean;
             pushedTransactions: components["schemas"]["PushedTransactionInfo"][];
             operationStatus: components["schemas"]["YnabSyncRecordResponseSyncStatus"];
+            /** @description Names of envelopes that are not linked to a YNAB category in this budget. */
             unmappedCategories?: null | string[];
+            /** @description Descriptions of items that have no envelope. Fixed on the item, not in the YNAB links. */
+            itemsWithoutEnvelope?: null | string[];
             error?: null | string;
         };
         BulkPushYnabTransactionsRequest: {
@@ -7418,7 +7421,10 @@ export interface components {
             capturedCurrentRevisionId?: null | string;
             canComputeExpected: boolean;
             expectedUnavailableReason?: null | string;
+            /** @description Names of envelopes that are not linked to a YNAB category in this budget. */
             unmappedCategories: string[];
+            /** @description Descriptions of items that have no envelope. Fixed on the item, not in the YNAB links. */
+            itemsWithoutEnvelope?: string[];
             transactionComparisons: components["schemas"]["TransactionSplitComparison"][];
         };
         /** @enum {string} */

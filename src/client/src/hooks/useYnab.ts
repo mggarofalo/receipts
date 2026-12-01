@@ -672,9 +672,16 @@ export function useBulkPushYnabTransactions() {
       const unmapped = Array.from(
         new Set(results.flatMap((r) => r.result.unmappedCategories ?? [])),
       );
-      const unmappedSuffix = unmapped.length
-        ? ` Unmapped envelopes: ${unmapped.join(", ")}. Link their envelopes in YNAB Settings.`
-        : "";
+      const withoutEnvelope = Array.from(
+        new Set(results.flatMap((r) => r.result.itemsWithoutEnvelope ?? [])),
+      );
+      const unmappedSuffix =
+        (withoutEnvelope.length
+          ? ` Items with no envelope: ${withoutEnvelope.join(", ")}. Choose an envelope on each item.`
+          : "") +
+        (unmapped.length
+          ? ` Unmapped envelopes: ${unmapped.join(", ")}. Link their envelopes in YNAB Settings.`
+          : "");
 
       if (needsReview > 0) {
         toast.warning(

@@ -193,6 +193,39 @@ describe("YnabPushButton", () => {
     );
   });
 
+  it("names items with no envelope, apart from unmapped envelopes, when a push is refused", async () => {
+    const ynab = await import("@/hooks/useYnab");
+    vi.mocked(ynab.usePushYnabTransactions).mockReturnValue(
+      mockMutationResult({
+        mutate: mockPushMutate,
+        data: {
+          success: false,
+          operationStatus: "failed",
+          pushedTransactions: [],
+          error: "Some items have no envelope.",
+          unmappedCategories: [],
+          itemsWithoutEnvelope: ["Dish soap", "Batteries"],
+        },
+      }),
+    );
+
+    renderWithProviders(
+      <YnabPushButton receiptId="r1" hasTransactions={true} />,
+    );
+
+    expect(screen.getByText("Some items have no envelope.")).toBeVisible();
+    expect(
+      screen.getByText(
+        /No envelope: Dish soap, Batteries\. Choose one from the envelope button under each item.s type\./,
+      ),
+    ).toBeVisible();
+    // Nothing is unlinked, so YNAB Settings is not where this is fixed.
+    expect(screen.queryByText(/Unmapped envelopes:/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "YNAB Settings" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows a Pending spinner during an in-flight push mutation", async () => {
     const ynab = await import("@/hooks/useYnab");
     vi.mocked(ynab.usePushYnabTransactions).mockReturnValue(
