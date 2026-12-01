@@ -11,6 +11,17 @@ function isBeforeRequestFailure(run: AiRun) {
     run.state === "failed" && beforeRequestCodes.includes(run.errorCode ?? "")
   );
 }
+const runStateLabels: Record<AiRun["state"], string> = {
+  queued: "Queued",
+  running: "Preparing suggestions",
+  ready: "Ready",
+  unknown: "Outcome uncertain",
+  failed: "Failed",
+  applied: "Applied",
+  cancelled: "Cancelled",
+  expired: "Expired",
+};
+
 export function AiRunStatus({ run }: { run: AiRun }) {
   const reconnect = [
     "auth_required",
@@ -18,22 +29,12 @@ export function AiRunStatus({ run }: { run: AiRun }) {
     "not_connected",
     "connection_changed",
   ].includes(run.errorCode ?? "");
-  const uncertain = ["unknown", "interrupted"].includes(run.state);
-  const labels: Record<string, string> = {
-    queued: "Queued",
-    running: "Preparing suggestions",
-    ready: "Ready",
-    unknown: "Outcome uncertain",
-    interrupted: "Outcome uncertain",
-    failed: "Failed",
-    applied: "Applied",
-    cancelled: "Cancelled",
-  };
+  const uncertain = run.state === "unknown";
   const label = reconnect
     ? "Reconnect"
     : isBeforeRequestFailure(run)
       ? "Failed before request"
-      : (labels[run.state] ?? run.state);
+      : runStateLabels[run.state];
   return (
     <>
       <p role="status">

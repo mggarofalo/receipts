@@ -342,3 +342,35 @@ it.each(["applied", "overridden", "no_change"] as const)(
     ).toBeDisabled();
   },
 );
+
+it("labels an expired run as Expired", () => {
+  render(
+    <CatalogAiReview
+      run={{ ...run, state: "expired" }}
+      onReview={vi.fn()}
+      onRetried={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole("status")).toHaveTextContent("Expired");
+});
+
+it("describes a pending proposal as awaiting review", () => {
+  render(<CatalogAiReview run={run} onReview={vi.fn()} onRetried={vi.fn()} />);
+  expect(screen.getByText("Awaiting review.")).toBeInTheDocument();
+  expect(screen.queryByText(/Review state:/)).not.toBeInTheDocument();
+});
+
+it("describes a discarded proposal without exposing the raw state", () => {
+  render(
+    <CatalogAiReview
+      run={{ ...run, proposals: [{ ...proposal, state: "discarded" }] }}
+      onReview={vi.fn()}
+      onRetried={vi.fn()}
+    />,
+  );
+  expect(
+    screen.getByRole("heading", { name: source.description }),
+  ).toBeVisible();
+  expect(screen.getByText("Discarded without changes.")).toBeInTheDocument();
+  expect(screen.queryByText(/Review state:/)).not.toBeInTheDocument();
+});
