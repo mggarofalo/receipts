@@ -54,41 +54,15 @@ public class NormalizedDescriptionService(
 			throw new ArgumentException(NormalizedDescription.CanonicalNameCannotBeEmpty, nameof(templateName));
 		}
 
-		using ApplicationDbContext context = contextFactory.CreateDbContext();
-
-		NormalizedDescriptionEntity? existing = await FindExactCaseInsensitiveAsync(context, normalized, cancellationToken);
+		NormalizedDescription? existing = await ReinstateExistingForTemplateAsync(normalized, cancellationToken);
 		if (existing is not null)
 		{
-			// A tombstone the user has now contradicted by hand. Their explicit, later declaration
-			// wins over the earlier "this text is not worth an entry" — but it is a reversal of a
-			// recorded decision, so it is audited rather than flipped silently. The alternative,
-			// refusing the template, leaves the user unable to name their own item with no way to
-			// discover why (RECEIPTS-876 tombstones are not surfaced anywhere they would look).
-			if (existing.Status == NormalizedDescriptionStatus.Rejected)
-			{
-				await NormalizedDescriptionStatusWriter.ChangeStatusAsync(context, [existing], NormalizedDescriptionStatus.Active, timeProvider.GetUtcNow(), cancellationToken);
-				context.AddSemanticAuditEntry(
-					NormalizedDescriptionEntityType,
-					existing.Id.ToString(),
-					AuditAction.Update,
-					[
-						new FieldChange { FieldName = "operation", OldValue = null, NewValue = "ReinstateForTemplate" },
-						new FieldChange { FieldName = "status", OldValue = NormalizedDescriptionStatus.Rejected.ToString(), NewValue = NormalizedDescriptionStatus.Active.ToString() },
-						new FieldChange { FieldName = "canonicalName", OldValue = null, NewValue = existing.CanonicalName },
-					],
-					timeProvider.GetUtcNow());
-				await context.SaveChangesAsync(cancellationToken);
-				await committedChangePublisher.PublishAsync(new(
-					CommittedEntityType.NormalizedDescription,
-					CommittedChangeType.Updated,
-					existing.Id));
-			}
-			// A PendingReview row is left pending-but-linked rather than auto-approved. The
-			// template says what the item is called; it does not say the resolver's *grouping* of
-			// whatever raw text landed there is right, and that grouping is what review is for.
-
-			return mapper.ToDomain(existing);
+			return existing;
 		}
+
+		// Embedding work runs outside any normalization lock (NormalizationWriteGuard). InsertAsync
+		// handles a row another writer created in the meantime.
+		using ApplicationDbContext context = contextFactory.CreateDbContext();
 
 		Vector? embedding = null;
 		if (embeddingService.IsConfigured)
@@ -105,6 +79,68 @@ public class NormalizedDescriptionService(
 			cancellationToken);
 
 		return mapper.ToDomain(created);
+	}
+
+	/// <summary>
+	/// The existing row a template names, reinstated first if it is a tombstone. Null when no row has the text.
+	/// </summary>
+	/// <remarks>
+	/// Same order as the status endpoint and pending-name promotion: the normalization write gate, then the
+	/// row lock, then the status check. Without them a reviewer's rejection of the same row could commit
+	/// between this read and this write, and the two decisions would interleave instead of one following
+	/// the other.
+	/// </remarks>
+	private async Task<NormalizedDescription?> ReinstateExistingForTemplateAsync(string name, CancellationToken cancellationToken)
+	{
+		using ApplicationDbContext context = contextFactory.CreateDbContext();
+		await using IDbContextTransaction? transaction = context.Database.IsRelational()
+			? await context.Database.BeginTransactionAsync(cancellationToken) : null;
+		await NormalizationWriteGuard.AcquireWriteGateAsync(context, cancellationToken);
+		NormalizedDescriptionEntity? existing = await FindExactCaseInsensitiveAsync(context, name, cancellationToken);
+		if (existing is null)
+		{
+			return null;
+		}
+
+		await NormalizationWriteGuard.LockTargetsAsync(context, [existing.Id], cancellationToken);
+		await context.Entry(existing).ReloadAsync(cancellationToken);
+
+		// A tombstone the user has now contradicted by hand. Their explicit, later declaration
+		// wins over the earlier "this text is not worth an entry" — but it is a reversal of a
+		// recorded decision, so it is audited rather than flipped silently. The alternative,
+		// refusing the template, leaves the user unable to name their own item with no way to
+		// discover why (RECEIPTS-876 tombstones are not surfaced anywhere they would look).
+		//
+		// A PendingReview row is left pending-but-linked rather than auto-approved. The
+		// template says what the item is called; it does not say the resolver's *grouping* of
+		// whatever raw text landed there is right, and that grouping is what review is for.
+		if (existing.Status != NormalizedDescriptionStatus.Rejected)
+		{
+			return mapper.ToDomain(existing);
+		}
+
+		DateTimeOffset now = timeProvider.GetUtcNow();
+		await NormalizedDescriptionStatusWriter.ChangeStatusAsync(context, [existing], NormalizedDescriptionStatus.Active, now, cancellationToken);
+		context.AddSemanticAuditEntry(
+			NormalizedDescriptionEntityType,
+			existing.Id.ToString(),
+			AuditAction.Update,
+			[
+				new FieldChange { FieldName = "operation", OldValue = null, NewValue = "ReinstateForTemplate" },
+				new FieldChange { FieldName = "status", OldValue = NormalizedDescriptionStatus.Rejected.ToString(), NewValue = NormalizedDescriptionStatus.Active.ToString() },
+				new FieldChange { FieldName = "canonicalName", OldValue = null, NewValue = existing.CanonicalName },
+			],
+			now);
+		await context.SaveChangesAsync(cancellationToken);
+		if (transaction is not null)
+		{
+			await transaction.CommitAsync(cancellationToken);
+		}
+		await committedChangePublisher.PublishAsync(new(
+			CommittedEntityType.NormalizedDescription,
+			CommittedChangeType.Updated,
+			existing.Id));
+		return mapper.ToDomain(existing);
 	}
 
 	public async Task<NormalizedDescriptionDetail?> GetByIdAsync(Guid id, CancellationToken cancellationToken)
