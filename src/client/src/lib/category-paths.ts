@@ -70,6 +70,30 @@ export function classificationChange(
   };
 }
 
+/**
+ * Re-pins a choice to another tree when the category still means the same
+ * thing there: selectable, under the same named path. Undefined when it was
+ * renamed, moved or archived, so the choice has to be made again.
+ */
+export function rebaseCategoryChoice(
+  choice: CategoryChoice,
+  revision: CategoryRevision,
+): CategoryChoice | undefined {
+  if (choice.taxonomyRevisionId === revision.id) return choice;
+  // Unclassified is not a node, so no tree change can alter it.
+  if (choice.categoryId === null)
+    return { ...choice, taxonomyRevisionId: revision.id };
+  const current = currentCategoryChoice(revision, choice.categoryId);
+  const unchanged =
+    current?.path.length === choice.path.length &&
+    current.path.every(
+      (node, index) =>
+        node.id === choice.path[index].id &&
+        node.name === choice.path[index].name,
+    );
+  return unchanged ? current : undefined;
+}
+
 // One path index per taxonomy revision, shared by every caller.
 const pathIndexes = new WeakMap<
   CategoryRevision["nodes"],
