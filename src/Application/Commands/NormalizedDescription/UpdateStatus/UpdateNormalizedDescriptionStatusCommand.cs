@@ -1,9 +1,13 @@
 using Application.Interfaces;
+using Application.Models.NormalizedDescriptions;
 using Domain.NormalizedDescriptions;
 
 namespace Application.Commands.NormalizedDescription.UpdateStatus;
 
-// Flips a NormalizedDescription between Active and PendingReview. Returns true when the status
-// was actually changed, false when the row was missing or already had the requested status —
-// matches the service contract, and lets the controller distinguish 404 from no-op.
-public record UpdateNormalizedDescriptionStatusCommand(Guid Id, NormalizedDescriptionStatus Status) : ICommand<bool>;
+// Moves a NormalizedDescription along its lifecycle (NormalizedDescriptionStatusTransitions). ExpectedStatus is the
+// status the caller last saw; the change applies only when the row still has it, so two reviewers acting on the
+// same row cannot silently undo each other.
+public record UpdateNormalizedDescriptionStatusCommand(
+	Guid Id,
+	NormalizedDescriptionStatus ExpectedStatus,
+	NormalizedDescriptionStatus Status) : ICommand<NormalizedDescriptionStatusChange>;

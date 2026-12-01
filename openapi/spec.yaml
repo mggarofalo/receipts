@@ -5140,9 +5140,18 @@ paths:
       tags: [NormalizedDescriptions]
       summary: Update the status of a normalized description
       description: |
-        Flips a NormalizedDescription between Active and PendingReview. Returns
-        204 when the status was changed and 404 when the row does not exist or
-        already has the requested status. Admin-only.
+        Moves a NormalizedDescription along its lifecycle. Allowed moves:
+        `pendingReview` to `active` or `rejected`; `active` to `pendingReview` or
+        `rejected`; `rejected` to `active` (reinstate). Moving away from `active`
+        revokes the row's source mappings, and rejecting unlinks its receipt items
+        and templates. Admin-only.
+
+        `expectedStatus` is the status the caller last saw. Returns 204 when the
+        row moved, or when it already has the requested status (a repeated request
+        is safe). Returns 409 when the row's status is no longer `expectedStatus`,
+        or when the lifecycle does not allow the move; the problem document's
+        `currentStatus` extension carries the row's status. Returns 404 when the
+        row does not exist.
       security:
         - BearerAuth: []
         - ApiKey: []
@@ -5170,6 +5179,14 @@ paths:
                 $ref: "#/components/schemas/ProblemDetails"
         "404":
           description: Not Found
+        "409":
+          description: |
+            The row's status changed since the caller read it, or the move is not
+            allowed. `currentStatus` holds the row's status.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
 
   /api/normalized-descriptions/{id}/rename:
     patch:
@@ -14000,8 +14017,14 @@ components:
 
     UpdateNormalizedDescriptionStatusRequest:
       type: object
-      required: [status]
+      required: [expectedStatus, status]
       properties:
+        expectedStatus:
+          $ref: "#/components/schemas/NormalizedDescriptionStatus"
+          description: |
+            The status the caller last saw. The move applies only while the row still
+            has it, so a reviewer cannot silently undo a decision made after they loaded
+            the row.
         status:
           $ref: "#/components/schemas/NormalizedDescriptionStatus"
 

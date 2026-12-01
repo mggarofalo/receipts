@@ -26,7 +26,7 @@ export function RejectDialog({ source, onClose }: RejectDialogProps) {
 
   function handleConfirm() {
     updateStatus.mutate(
-      { id: source.id, status: "rejected" },
+      { id: source.id, expectedStatus: source.status, status: "rejected" },
       { onSuccess: () => onClose() },
     );
   }
@@ -84,7 +84,7 @@ export function RetireDialog({ source, onClose }: RetireDialogProps) {
 
   function handleConfirm() {
     updateStatus.mutate(
-      { id: source.id, status: "pendingReview" },
+      { id: source.id, expectedStatus: source.status, status: "pendingReview" },
       { onSuccess: () => onClose() },
     );
   }

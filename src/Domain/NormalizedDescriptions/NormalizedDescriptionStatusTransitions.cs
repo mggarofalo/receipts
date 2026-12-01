@@ -17,8 +17,9 @@ public static class NormalizedDescriptionStatusTransitions
 			[NormalizedDescriptionStatus.PendingReview] = [NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.Rejected],
 			// Send back to review, or reject.
 			[NormalizedDescriptionStatus.Active] = [NormalizedDescriptionStatus.PendingReview, NormalizedDescriptionStatus.Rejected],
-			// Reinstate. Every link was removed on rejection, so there is nothing left to review.
-			[NormalizedDescriptionStatus.Rejected] = [NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.PendingReview],
+			// Reinstate. Rejection removed every link, so a reinstated row has nothing for review to judge, and only
+			// an explicit decision to keep the text (the admin, or a template naming it) brings it back.
+			[NormalizedDescriptionStatus.Rejected] = [NormalizedDescriptionStatus.Active],
 		};
 
 	/// <summary>The statuses a row in <paramref name="from"/> may move to. Never includes <paramref name="from"/> itself.</summary>

@@ -201,7 +201,7 @@ public partial class NormalizedDescriptionStaleWriteTests(PostgresFixture server
 		using ServiceProvider provider = BuildProvider(new OptionsFactory(options));
 		using NormalizedDescriptionResolutionService resolver = CreateResolver(provider);
 		(await resolver.ProcessPendingResolutionsAsync(CancellationToken.None)).Linked.Should().Be(1);
-		(await CanonicalService(options).UpdateStatusAsync(seed.Milk, NormalizedDescriptionStatus.Rejected, CancellationToken.None)).Should().BeTrue();
+		(await CanonicalService(options).UpdateStatusAsync(seed.Milk, NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.Rejected, CancellationToken.None)).Outcome.Should().Be(NormalizedDescriptionStatusChangeOutcome.Changed);
 		await using ApplicationDbContext verify = fixture.CreateDbContext();
 		(await verify.ReceiptItems.SingleAsync(item => item.Id == seed.Item)).NormalizedDescriptionId.Should().BeNull();
 	}
@@ -257,7 +257,7 @@ public partial class NormalizedDescriptionStaleWriteTests(PostgresFixture server
 		else if (change == "candidate-rejected")
 		{
 			NormalizedDescriptionService service = new(factory, Embedding(), new NormalizedDescriptionMapper(), new NullCommittedChangePublisher(), TimeProvider.System);
-			(await service.UpdateStatusAsync(seed.Milk, NormalizedDescriptionStatus.Rejected, CancellationToken.None)).Should().BeTrue();
+			(await service.UpdateStatusAsync(seed.Milk, NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.Rejected, CancellationToken.None)).Outcome.Should().Be(NormalizedDescriptionStatusChangeOutcome.Changed);
 		}
 	}
 

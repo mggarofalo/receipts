@@ -165,7 +165,10 @@ it("only explicitly approving mutates the exact target and refetches its authori
     .click(await screen.findByRole("button", { name: "Approve" }));
   expect(client.PATCH).toHaveBeenCalledWith(
     "/api/normalized-descriptions/{id}/status",
-    { params: { path: { id: target } }, body: { status: "active" } },
+    {
+      params: { path: { id: target } },
+      body: { expectedStatus: "pendingReview", status: "active" },
+    },
   );
   expect(await screen.findByRole("status")).toHaveTextContent("Active");
   expect(client.GET).toHaveBeenCalledTimes(2);
@@ -212,7 +215,10 @@ it("ignores a late target A response after navigating to target B", async () => 
     .click(screen.getByRole("button", { name: "Approve" }));
   expect(client.PATCH).toHaveBeenCalledWith(
     "/api/normalized-descriptions/{id}/status",
-    { params: { path: { id: target } }, body: { status: "active" } },
+    {
+      params: { path: { id: target } },
+      body: { expectedStatus: "pendingReview", status: "active" },
+    },
   );
 });
 it("recovers from a pending source through explicit approval and returns with fresh Active label eligibility", async () => {

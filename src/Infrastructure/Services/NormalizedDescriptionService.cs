@@ -624,7 +624,8 @@ public class NormalizedDescriptionService(
 			?? new NormalizedDescriptionDetail(mapper.ToDomain(created), items.Count, NearestNeighbourName: null, [canonicalName]);
 	}
 
-	public async Task<bool> UpdateStatusAsync(Guid id, NormalizedDescriptionStatus status, CancellationToken cancellationToken)
+	public async Task<NormalizedDescriptionStatusChange> UpdateStatusAsync(
+		Guid id, NormalizedDescriptionStatus expectedStatus, NormalizedDescriptionStatus status, CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
 		await using IDbContextTransaction? transaction = context.Database.IsRelational()
@@ -633,9 +634,24 @@ public class NormalizedDescriptionService(
 		await NormalizationWriteGuard.LockTargetsAsync(context, [id], cancellationToken);
 		NormalizedDescriptionEntity? entity = await context.NormalizedDescriptions
 			.FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
-		if (entity is null || entity.Status == status)
+		if (entity is null)
 		{
-			return false;
+			return new(NormalizedDescriptionStatusChangeOutcome.NotFound, null);
+		}
+
+		if (entity.Status == status)
+		{
+			return new(NormalizedDescriptionStatusChangeOutcome.Unchanged, entity.Status);
+		}
+
+		if (entity.Status != expectedStatus)
+		{
+			return new(NormalizedDescriptionStatusChangeOutcome.StatusConflict, entity.Status);
+		}
+
+		if (!NormalizedDescriptionStatusTransitions.IsAllowed(entity.Status, status))
+		{
+			return new(NormalizedDescriptionStatusChangeOutcome.NotAllowed, entity.Status);
 		}
 
 		await NormalizedDescriptionStatusWriter.ChangeStatusAsync(context, [entity], status, timeProvider.GetUtcNow(), cancellationToken);
@@ -648,7 +664,7 @@ public class NormalizedDescriptionService(
 			CommittedEntityType.NormalizedDescription,
 			CommittedChangeType.Updated,
 			id));
-		return true;
+		return new(NormalizedDescriptionStatusChangeOutcome.Changed, status);
 	}
 
 	public const string RenameTargetNotFound = "Normalized description not found.";

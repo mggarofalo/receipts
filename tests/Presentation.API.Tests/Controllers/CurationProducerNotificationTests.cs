@@ -11,7 +11,6 @@ using Application.Commands.NormalizedDescription.UpdateStatus;
 using Application.Commands.Reports;
 using Application.Models.CommittedChanges;
 using Application.Models.NormalizedDescriptions;
-using Application.Queries.NormalizedDescription.GetById;
 using Domain.NormalizedDescriptions;
 using FluentAssertions;
 using Mediator;
@@ -81,10 +80,9 @@ public class CurationProducerNotificationTests
 					.Returns(() => CompleteCommand(new LinkTemplateResult(detail, 1, true)));
 				return async () => _response = await normalized.LinkItemTemplateToNormalizedDescription(_id, new LinkItemTemplateRequest { ItemTemplateId = Guid.NewGuid() }, CancellationToken.None);
 			case "status":
-				_mediator.Setup(m => m.Send(It.IsAny<GetNormalizedDescriptionByIdQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(detail);
 				_mediator.Setup(m => m.Send(It.IsAny<UpdateNormalizedDescriptionStatusCommand>(), It.IsAny<CancellationToken>()))
-					.Returns(() => CompleteCommand(true));
-				return async () => _response = await normalized.UpdateNormalizedDescriptionStatus(_id, new UpdateNormalizedDescriptionStatusRequest { Status = DtoStatus.Rejected }, CancellationToken.None);
+					.Returns(() => CompleteCommand(new NormalizedDescriptionStatusChange(NormalizedDescriptionStatusChangeOutcome.Changed, DomainStatus.Rejected)));
+				return async () => _response = await normalized.UpdateNormalizedDescriptionStatus(_id, new UpdateNormalizedDescriptionStatusRequest { ExpectedStatus = DtoStatus.PendingReview, Status = DtoStatus.Rejected }, CancellationToken.None);
 			case "requeue":
 				_mediator.Setup(m => m.Send(It.IsAny<RequeuePendingCommand>(), It.IsAny<CancellationToken>()))
 					.Returns(() => CompleteCommand<RequeuePendingResult?>(new(1, 1)));
