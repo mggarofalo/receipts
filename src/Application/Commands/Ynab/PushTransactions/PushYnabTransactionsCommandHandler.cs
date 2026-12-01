@@ -83,8 +83,16 @@ public class PushYnabTransactionsCommandHandler(
 		// 3. Read durable operations before resolving mutable classifications or mappings.
 		Dictionary<Guid, YnabSyncRecordDto> existingSyncRecords = [];
 		Dictionary<Guid, YnabPushOperation> capturedOperations = [];
+		Dictionary<Guid, YnabSyncRecordDto> memoRecords = [];
 		foreach (Domain.Core.Transaction tx in transactions)
 		{
+			YnabSyncRecordDto? memoRecord = await syncRecordService.GetByTransactionTypeAndBudgetAsync(
+				tx.Id, YnabSyncType.MemoUpdate, budgetId, cancellationToken);
+			if (memoRecord is not null)
+			{
+				memoRecords[tx.Id] = memoRecord;
+			}
+
 			YnabSyncRecordDto? existingSync = await syncRecordService.GetByTransactionTypeAndBudgetAsync(
 				tx.Id, YnabSyncType.TransactionPush, budgetId, cancellationToken);
 			if (existingSync is not null)
@@ -102,9 +110,19 @@ public class PushYnabTransactionsCommandHandler(
 			}
 		}
 
+		// A transaction already in YNAB, whether pushed or matched by memo sync, is never
+		// sent again: sending it would duplicate it in YNAB.
+		HashSet<Guid> alreadyInYnab = transactions
+				.Where(tx => YnabTransactionPresence.IsAlreadyInYnab(
+					existingSyncRecords.GetValueOrDefault(tx.Id)?.SyncStatus,
+					existingSyncRecords.GetValueOrDefault(tx.Id)?.AttemptCount ?? 0,
+					memoRecords.GetValueOrDefault(tx.Id)?.SyncStatus,
+					memoRecords.GetValueOrDefault(tx.Id)?.YnabTransactionId))
+				.Select(tx => tx.Id)
+				.ToHashSet();
+
 		bool allTransactionsDurable = transactions.All(tx =>
-				existingSyncRecords.TryGetValue(tx.Id, out YnabSyncRecordDto? record) &&
-				(record.SyncStatus == YnabSyncStatus.Synced || capturedOperations.ContainsKey(tx.Id)));
+				alreadyInYnab.Contains(tx.Id) || capturedOperations.ContainsKey(tx.Id));
 
 		Dictionary<Guid, string> accountToYnabId = [];
 		Dictionary<string, string> categoryToYnabId = [];
@@ -125,8 +143,8 @@ public class PushYnabTransactionsCommandHandler(
 			List<YnabAccountMappingDto> accountMappingsList = await accountMappingService.GetByBudgetIdAsync(budgetId, cancellationToken);
 			accountToYnabId = accountMappingsList.ToDictionary(m => m.ReceiptsAccountId, m => m.YnabAccountId);
 			if (transactions.Any(tx =>
-					(!existingSyncRecords.TryGetValue(tx.Id, out YnabSyncRecordDto? record) ||
-							record.SyncStatus != YnabSyncStatus.Synced && !capturedOperations.ContainsKey(tx.Id)) &&
+					!alreadyInYnab.Contains(tx.Id) &&
+					!capturedOperations.ContainsKey(tx.Id) &&
 					!accountToYnabId.ContainsKey(tx.AccountId)))
 			{
 				return new PushYnabTransactionsResult(false, [], Error: "Some transaction accounts are not mapped to YNAB accounts.");
@@ -237,10 +255,8 @@ public class PushYnabTransactionsCommandHandler(
 		{
 			Domain.Core.Transaction localTx = transactions.First(t => t.Id == txSplit.LocalTransactionId);
 
-			existingSyncRecords.TryGetValue(localTx.Id, out YnabSyncRecordDto? existingRecord);
-
-			// Skip already-synced transactions (allows retry after partial push)
-			if (existingRecord?.SyncStatus == YnabSyncStatus.Synced)
+			// Skip transactions already in YNAB (allows retry after partial push)
+			if (alreadyInYnab.Contains(localTx.Id))
 			{
 				continue;
 			}

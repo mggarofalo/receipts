@@ -13,4 +13,5 @@ public record YnabSyncRecordDto(
 	DateTimeOffset? SyncedAtUtc,
 	string? LastError,
 	DateTimeOffset CreatedAt,
-	DateTimeOffset UpdatedAt);
+	DateTimeOffset UpdatedAt,
+	int AttemptCount = 0);

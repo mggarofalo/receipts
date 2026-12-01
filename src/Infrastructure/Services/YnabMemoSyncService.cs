@@ -316,7 +316,9 @@ public class YnabMemoSyncService(
 		catch (Exception ex)
 		{
 			logger.LogError(ex, "Failed to read YNAB transaction {YnabTransactionId} before updating its memo", ynabTransactionId);
-			await complete(YnabSyncStatus.Failed, null, ex.Message);
+			// The match stands even though the memo was not written: keep the binding so a
+			// push never sends this payment to YNAB a second time.
+			await complete(YnabSyncStatus.Failed, ynabTransactionId, ex.Message);
 			return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Failed, null, ex.Message, null);
 		}
 
@@ -353,7 +355,9 @@ public class YnabMemoSyncService(
 		catch (Exception ex)
 		{
 			logger.LogError(ex, "Failed to update YNAB memo for transaction {YnabTransactionId}", current.Id);
-			await complete(YnabSyncStatus.Failed, null, ex.Message);
+			// The transaction exists in YNAB; only the memo write failed. Keep the binding so
+			// a push never sends this payment to YNAB a second time.
+			await complete(YnabSyncStatus.Failed, current.Id, ex.Message);
 			return new YnabMemoSyncResult(transaction.Id, receipt.Id, YnabMemoSyncOutcome.Failed, null, ex.Message, null);
 		}
 
