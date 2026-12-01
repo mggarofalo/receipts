@@ -9,7 +9,19 @@ export type MappingSource = components["schemas"]["NormalizationSourceKey"];
 export type MappingChange =
   components["schemas"]["CategoryMappingChangeRequest"];
 
-export function useCategoryMapping(source: MappingSource) {
+/**
+ * Reads one exact source's mapping and writes changes to it. Completion
+ * callbacks are hook-level options rather than per-call `mutate` callbacks:
+ * TanStack keeps mutation options when an observer is reset, but drops the
+ * per-call ones, which would strand a form waiting on its request.
+ */
+export function useCategoryMapping(
+  source: MappingSource,
+  options?: {
+    onSuccess?: () => void;
+    onError?: (error: Error) => void;
+  },
+) {
   const cache = useQueryClient();
   const queryKey = queryKeys.categoryMapping(source);
   const inspection = useQuery({
@@ -59,7 +71,11 @@ export function useCategoryMapping(source: MappingSource) {
       if (!data) throw new Error("No mapping change returned");
       return data;
     },
-    onSuccess: () => cache.invalidateQueries({ queryKey }),
+    onSuccess: async () => {
+      await cache.invalidateQueries({ queryKey });
+      options?.onSuccess?.();
+    },
+    onError: (error) => options?.onError?.(error),
   });
   return { inspection, approvedTaxonomy, change };
 }
