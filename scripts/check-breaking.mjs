@@ -18,8 +18,20 @@
  * - Property type changes
  * - Property format changes
  * - New required fields in request schemas (Create*Request, Update*Request)
- * - Changed $ref targets
+ * - Changed $ref targets (a $ref to a scalar enum schema is read through:
+ *   its type, format and values are compared instead of its name)
  * - Nullability narrowing (nullable → non-nullable)
+ * - Enum changes, judged by which way the schema travels. Request schemas are
+ *   those reached from an operation's parameters or request body; response
+ *   schemas are those reached from its responses; a schema reached both ways
+ *   gets both rules; an unreached schema is a request when named "*Request".
+ *     Responses (clients receive them): narrowing is safe. Adding an enum to a
+ *     string, or a $ref to a string enum schema, and removing values pass.
+ *     Adding values or dropping the enum is reported, because clients may not
+ *     handle the new values.
+ *     Requests (clients send them): widening is safe. Adding values or
+ *     dropping the enum passes. Adding an enum or removing values is reported,
+ *     because values clients send today may be rejected.
  *
  * Exits non-zero if any breaking changes are found.
  */
@@ -139,12 +151,181 @@ function isRequestSchema(name) {
   return name.endsWith("Request");
 }
 
+const SCHEMA_REF_PREFIX = "#/components/schemas/";
+
+/**
+ * Follow a local "#/components/<section>/<name>" reference.
+ */
+function resolveLocalRef(doc, ref) {
+  if (typeof ref !== "string" || !ref.startsWith("#/components/")) return undefined;
+  const [section, name] = ref.slice("#/components/".length).split("/");
+  return doc.components?.[section]?.[name];
+}
+
+/**
+ * Add the name of every component schema referenced anywhere inside `value`
+ * to `into`. References to other components (parameters, request bodies,
+ * responses) are followed, because the schemas they carry travel the same way.
+ */
+function collectSchemaRefs(doc, value, into, seen = new Set()) {
+  if (Array.isArray(value)) {
+    for (const item of value) collectSchemaRefs(doc, item, into, seen);
+  } else if (value && typeof value === "object") {
+    const ref = value.$ref;
+    if (typeof ref === "string" && !seen.has(ref)) {
+      seen.add(ref);
+      if (ref.startsWith(SCHEMA_REF_PREFIX)) into.add(ref.slice(SCHEMA_REF_PREFIX.length));
+      else collectSchemaRefs(doc, resolveLocalRef(doc, ref), into, seen);
+    }
+    for (const child of Object.values(value)) collectSchemaRefs(doc, child, into, seen);
+  }
+  return into;
+}
+
+/**
+ * Add every schema reachable from the named ones to the set.
+ */
+function closeOverSchemas(doc, names) {
+  const queue = [...names];
+  while (queue.length > 0) {
+    const schema = doc.components?.schemas?.[queue.pop()];
+    for (const name of collectSchemaRefs(doc, schema, new Set())) {
+      if (!names.has(name)) {
+        names.add(name);
+        queue.push(name);
+      }
+    }
+  }
+  return names;
+}
+
+/**
+ * Which schemas clients send (request bodies and parameters) and which they
+ * receive (responses), found by walking every operation. A schema can be both.
+ */
+function schemaDirections(doc) {
+  const request = new Set();
+  const response = new Set();
+  for (const item of Object.values(doc.paths || {})) {
+    collectSchemaRefs(doc, item.parameters, request);
+    for (const method of HTTP_METHODS) {
+      const op = item[method];
+      if (!op) continue;
+      collectSchemaRefs(doc, [op.parameters, op.requestBody], request);
+      collectSchemaRefs(doc, op.responses, response);
+    }
+  }
+  return { request: closeOverSchemas(doc, request), response: closeOverSchemas(doc, response) };
+}
+
+/**
+ * Which ways a schema travels. Schemas no operation reaches fall back to the
+ * name rule: "*Request" is sent by clients, anything else is received.
+ */
+function directionOf(name, ...directionMaps) {
+  const request = directionMaps.some((d) => d.request.has(name));
+  const response = directionMaps.some((d) => d.response.has(name));
+  if (request || response) return { request, response };
+  return isRequestSchema(name) ? { request: true, response: false } : { request: false, response: true };
+}
+
+/**
+ * A scalar enum: a schema that lists its values and has no properties.
+ */
+function isScalarEnum(schema) {
+  return Boolean(schema) && Array.isArray(schema.enum) && !schema.properties;
+}
+
+function enumValues(schema) {
+  return schema.enum.filter((value) => value !== null);
+}
+
+/**
+ * An enum schema's declared type, or the type its values imply when it
+ * declares none ("enum: [a, b]" and "type: string, enum: [a, b]" send the
+ * same strings).
+ */
+function enumTypes(schema) {
+  if (schema.type !== undefined) return [schema.type].flat();
+  const types = schema.enum.map((value) =>
+    value === null ? "null" : Number.isInteger(value) ? "integer" : typeof value,
+  );
+  return [...new Set(types)];
+}
+
+/**
+ * The wire shape of a property. A $ref to a scalar enum component (alone, or
+ * in a oneOf with null) is read through, so a property that moves from an
+ * inline string to a named enum keeps its type and format.
+ */
+function propertyShape(prop, schemas) {
+  const ref = extractRef(prop);
+  const target = ref ? schemas[ref] : undefined;
+  const nullableRef =
+    Array.isArray(prop.oneOf) &&
+    prop.oneOf.every((item) => item.$ref || item.type === "null") &&
+    prop.oneOf.some((item) => item.type === "null");
+  if (isScalarEnum(target) && (prop.$ref || nullableRef)) {
+    const types = enumTypes(target);
+    return {
+      type: normalizeType(nullableRef ? [...new Set([...types, "null"])] : types),
+      format: target.format || null,
+      objectRef: null,
+      enumRef: ref,
+      values: enumValues(target),
+    };
+  }
+  return {
+    type: normalizeType(prop.type),
+    format: prop.format || null,
+    objectRef: ref,
+    enumRef: null,
+    values: Array.isArray(prop.enum) ? enumValues(prop) : null,
+  };
+}
+
+function quoteAll(values) {
+  return values.map((value) => JSON.stringify(value)).join(", ");
+}
+
+/**
+ * Enum rules. `base` and `current` are value lists, or null for "any value".
+ * Clients receive responses, so a response may narrow (add an enum, drop
+ * values) but not widen (add values, drop the enum). Clients send requests,
+ * so a request may widen but not narrow.
+ */
+function compareEnums(label, base, current, direction, flag) {
+  if (base === null && current === null) return;
+  if (direction.response) {
+    if (base !== null && current === null) {
+      flag(`${label}: enum removed from a response (any value may now be returned)`);
+    } else if (base !== null) {
+      const added = current.filter((value) => !base.includes(value));
+      if (added.length > 0) {
+        flag(`${label}: enum value(s) ${quoteAll(added)} added to a response (clients may not handle them)`);
+      }
+    }
+  }
+  if (direction.request) {
+    if (base === null && current !== null) {
+      flag(`${label}: enum added to a request (values clients send today may now be rejected)`);
+    } else if (current !== null) {
+      const removed = base.filter((value) => !current.includes(value));
+      if (removed.length > 0) {
+        flag(`${label}: enum value(s) ${quoteAll(removed)} removed from a request (clients may still send them)`);
+      }
+    }
+  }
+}
+
 /**
  * Compare schemas between base and current to detect breaking changes.
  */
 function compareSchemas(baseDoc, currentDoc, flag) {
   const baseSchemas = baseDoc.components?.schemas || {};
   const currentSchemas = currentDoc.components?.schemas || {};
+  const baseDirections = schemaDirections(baseDoc);
+  const currentDirections = schemaDirections(currentDoc);
 
   // Removed schemas
   for (const name of Object.keys(baseSchemas)) {
@@ -155,6 +336,17 @@ function compareSchemas(baseDoc, currentDoc, flag) {
 
     const baseSch = baseSchemas[name];
     const currSch = currentSchemas[name];
+
+    // Enum component values
+    if (isScalarEnum(baseSch) || isScalarEnum(currSch)) {
+      compareEnums(
+        `Schema "${name}"`,
+        isScalarEnum(baseSch) ? enumValues(baseSch) : null,
+        isScalarEnum(currSch) ? enumValues(currSch) : null,
+        directionOf(name, baseDirections, currentDirections),
+        flag,
+      );
+    }
     const baseProps = baseSch.properties || {};
     const currProps = currSch.properties || {};
 
@@ -168,30 +360,40 @@ function compareSchemas(baseDoc, currentDoc, flag) {
       const baseProp = baseProps[prop];
       const currProp = currProps[prop];
 
+      const baseShape = propertyShape(baseProp, baseSchemas);
+      const currShape = propertyShape(currProp, currentSchemas);
+
       // Type change
-      const baseType = normalizeType(baseProp.type);
-      const currType = normalizeType(currProp.type);
-      if (baseType !== currType) {
+      if (baseShape.type !== currShape.type) {
         flag(
-          `Schema "${name}" property "${prop}": type changed from "${baseType}" to "${currType}"`,
+          `Schema "${name}" property "${prop}": type changed from "${baseShape.type}" to "${currShape.type}"`,
         );
       }
 
       // Format change
-      const baseFmt = baseProp.format || null;
-      const currFmt = currProp.format || null;
-      if (baseFmt !== currFmt) {
+      if (baseShape.format !== currShape.format) {
         flag(
-          `Schema "${name}" property "${prop}": format changed from "${baseFmt}" to "${currFmt}"`,
+          `Schema "${name}" property "${prop}": format changed from "${baseShape.format}" to "${currShape.format}"`,
         );
       }
 
-      // $ref change
-      const baseRef = extractRef(baseProp);
-      const currRef = extractRef(currProp);
-      if (baseRef !== currRef) {
+      // $ref change. A $ref to a scalar enum is read through above, so only
+      // references to other schemas are compared by name.
+      if ((baseShape.objectRef || currShape.objectRef) && baseShape.objectRef !== currShape.objectRef) {
         flag(
-          `Schema "${name}" property "${prop}": $ref changed from "${baseRef}" to "${currRef}"`,
+          `Schema "${name}" property "${prop}": $ref changed from "${baseShape.objectRef ?? baseShape.enumRef}" to "${currShape.objectRef ?? currShape.enumRef}"`,
+        );
+      }
+
+      // Enum values. The same enum component on both sides is judged once,
+      // below, rather than once per property that uses it.
+      if (!(baseShape.enumRef && baseShape.enumRef === currShape.enumRef)) {
+        compareEnums(
+          `Schema "${name}" property "${prop}"`,
+          baseShape.values,
+          currShape.values,
+          directionOf(name, baseDirections, currentDirections),
+          flag,
         );
       }
 
