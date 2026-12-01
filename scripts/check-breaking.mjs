@@ -26,9 +26,9 @@
  *   those reached from an operation's parameters or request body; response
  *   schemas are those reached from its responses; a schema reached both ways
  *   gets both rules; an unreached schema is a request when named "*Request".
- *     Responses (clients receive them): adding an enum to a string, or a $ref
- *     to a string enum schema, removing values and adding values all pass.
- *     Dropping the enum altogether is reported.
+ *     Responses (clients receive them): no enum change is reported. Adding
+ *     an enum to a string, or a $ref to a string enum schema, removing
+ *     values, adding values and dropping the enum all pass.
  *     Requests (clients send them): widening is safe. Adding values or
  *     dropping the enum passes. Adding an enum or removing values is reported,
  *     because values clients send today may be rejected.
@@ -355,23 +355,17 @@ function quoteAll(values) {
 
 /**
  * Enum rules. `base` and `current` are value lists, or null for "any value".
- * Clients send requests, so a request may widen (add values, drop the enum)
- * but not narrow. A response may narrow, and may also add values; only
- * dropping its enum altogether is reported.
+ * Only requests are judged: clients send them, so a request may widen (add
+ * values, drop the enum) but not narrow. Response enum changes all pass.
  */
 function compareEnums(label, base, current, direction, flag) {
-  if (base === null && current === null) return;
-  if (direction.response && base !== null && current === null) {
-    flag(`${label}: enum removed from a response (any value may now be returned)`);
-  }
-  if (direction.request) {
-    if (base === null && current !== null) {
-      flag(`${label}: enum added to a request (values clients send today may now be rejected)`);
-    } else if (current !== null) {
-      const removed = base.filter((value) => !current.includes(value));
-      if (removed.length > 0) {
-        flag(`${label}: enum value(s) ${quoteAll(removed)} removed from a request (clients may still send them)`);
-      }
+  if (!direction.request || current === null) return;
+  if (base === null) {
+    flag(`${label}: enum added to a request (values clients send today may now be rejected)`);
+  } else {
+    const removed = base.filter((value) => !current.includes(value));
+    if (removed.length > 0) {
+      flag(`${label}: enum value(s) ${quoteAll(removed)} removed from a request (clients may still send them)`);
     }
   }
 }

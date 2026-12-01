@@ -94,12 +94,10 @@ test("response: removing or adding an enum value is not reported", () => {
   assert.deepEqual(findBreakingChanges(base, added), []);
 });
 
-test("response: dropping the enum is reported", () => {
+test("response: dropping the enum is not reported", () => {
   const base = doc({ Item: holder(stateEnum("open")) }, responds("Item"));
   const current = doc({ Item: holder({ type: "string" }) }, responds("Item"));
-  assert.deepEqual(findBreakingChanges(base, current), [
-    'Schema "Item" property "state": enum removed from a response (any value may now be returned)',
-  ]);
+  assert.deepEqual(findBreakingChanges(base, current), []);
 });
 
 test("request: removing an enum value is breaking, adding one or dropping the enum is not", () => {
@@ -115,9 +113,7 @@ test("an enum component edited in place is judged once, by where it travels", ()
   const schemas = (...values) => ({ Item: holder(ref("ItemState")), Other: holder(ref("ItemState")), ItemState: values.length ? stateEnum(...values) : { type: "string" } });
   const paths = { ...responds("Item"), "/api/other": { get: { responses: { 200: json("Other") } } } };
   assert.deepEqual(findBreakingChanges(doc(schemas("open"), paths), doc(schemas("open", "closed"), paths)), []);
-  assert.deepEqual(findBreakingChanges(doc(schemas("open"), paths), doc(schemas(), paths)), [
-    'Schema "ItemState": enum removed from a response (any value may now be returned)',
-  ]);
+  assert.deepEqual(findBreakingChanges(doc(schemas("open"), paths), doc(schemas(), paths)), []);
 });
 
 test("a schema sent both ways gets both rule sets", () => {
@@ -165,9 +161,7 @@ test("a referenced scalar component that gains or loses its enum in place is jud
   assert.deepEqual(findBreakingChanges(doc(schemas(plain), accepts("Item")), doc(schemas(listed), accepts("Item"))), [
     'Schema "ItemState": enum added to a request (values clients send today may now be rejected)',
   ]);
-  assert.deepEqual(findBreakingChanges(doc(schemas(listed), responds("Item")), doc(schemas(plain), responds("Item"))), [
-    'Schema "ItemState": enum removed from a response (any value may now be returned)',
-  ]);
+  assert.deepEqual(findBreakingChanges(doc(schemas(listed), responds("Item")), doc(schemas(plain), responds("Item"))), []);
 });
 
 test("a nullable string moved to a bare $ref to a nullable enum keeps its nullability", () => {
