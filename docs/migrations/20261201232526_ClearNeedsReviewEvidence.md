@@ -42,7 +42,43 @@ WHERE "NormalizationReviewState" = 'NeedsReview'
     OR "ReviewedSourceHash" IS NOT NULL OR "ReviewedBy" IS NOT NULL OR "ReviewedAt" IS NOT NULL OR "ReviewMappingRevision" IS NOT NULL);
 ```
 
+## Deploy order
+
+The new application rejects a NeedsReview row with leftover evidence (`NormalizationReview.FromStored` throws), so this
+migration must run before the new API serves requests. The release flow already guarantees that:
+`docker-entrypoint.sh` runs under `set -e` and starts `tools/DbMigrator/DbMigrator.dll` before the seeder and the API,
+so a failed migration stops the container instead of starting the API on an unmigrated database.
+
 ## Rolling back
 
 `Down` restores the previous constraint and the previous trigger bodies. The cleared columns are not restored; NeedsReview
 evidence was never trusted, and the previous application ignores it.
+
+`scripts/rollback.cs` does not run `Down`. It only re-pulls and restarts the `app` service with an older `IMAGE_TAG`
+(`docker compose pull app`, then `docker compose up -d app`). The older image's DbMigrator migrates forward only and
+leaves a newer schema as it is. So after `rollback.cs` alone, the database keeps the stricter
+`CK_ReceiptItems_ReviewEvidence`, and the older application can fail on it. Its save adapter writes only the review
+columns it changed. In a product merge, the mapping trigger downgrades a purchase earlier in the same save, so the older
+code leaves NeedsReview with evidence, and the constraint rejects the merge.
+
+Neither half on its own is safe. Older code on the stricter constraint fails as above. The older triggers under this
+release's code recreate leftover evidence, which this release's reader rejects. Roll back in this order:
+
+1. Stop the app: `docker compose stop app`.
+2. Run this migration's `Down`. DbMigrator takes no target migration, so generate the SQL from this release's source tag
+   and apply it in the database container:
+
+   ```bash
+   dotnet ef migrations script 20261201232526_ClearNeedsReviewEvidence 20261130050220_MakeCategoryAssistanceAttemptLifecycleExplicit \
+     --project src/Infrastructure/Infrastructure.csproj -o down.sql
+   docker exec -i receipts-db psql -U receipts -d receipts -v ON_ERROR_STOP=1 < down.sql
+   ```
+
+   The script runs in one transaction and also removes the migration's `__EFMigrationsHistory` row. (Generating it needs
+   `POSTGRES_CONNECTION_STRING` set to any value; no connection is made.)
+3. Start the older release: `dotnet run scripts/rollback.cs -- <tag>`.
+
+Rolling back further than the previous release needs each newer migration's `Down` as well, newest first.
+
+The local upgrade rehearsal ran these `Down` and `Up` scripts on a TEMPLATE copy of an upgraded production backup. Both
+succeeded. After `Down`, the four trigger bodies were byte-identical to v0.19.0's, and the looser constraint was back.
