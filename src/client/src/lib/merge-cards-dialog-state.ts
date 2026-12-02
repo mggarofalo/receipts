@@ -2,18 +2,6 @@ import type { MergeCardsConflict } from "@/hooks/useCards";
 
 export type TargetMode = "existing" | "new";
 
-/**
- * An account this dialog created as the merge target and is still responsible for.
- *
- * `name` is the name it was actually created (or last renamed) with. Without it an
- * edit made after a failed merge cannot be told apart from a plain retry, and the
- * merge silently lands on an account still carrying the original name (RECEIPTS-894).
- *
- * The dialog must either merge into it or delete it. Leaving it behind leaks an
- * empty account into the user's data.
- */
-export type CreatedAccount = { id: string; name: string };
-
 /** A YNAB mapping conflict the server reported, and which mapping the user keeps. */
 export type ConflictResolution = {
   conflict: MergeCardsConflict;
@@ -48,6 +36,10 @@ export type SubmitFlow =
  * is loading or ready is TanStack Query's. Neither is copied in here. This holds
  * only what the user chose and what the submit attempt has done.
  *
+ * The account the dialog created as a merge target is not in here either. Nothing
+ * renders it; the component only has to delete it or keep it, and holding it as
+ * state made every release cost a render (see MergeCardsDialog's createdAccountRef).
+ *
  * `includedCardIds` are cards pulled in by "include the other N" that the /cards
  * page cannot supply, because they sit on a page it is not showing. The caller is
  * told about them too, but it can only reflect the ones it happens to hold, so the
@@ -59,7 +51,6 @@ export type MergeCardsDialogState = {
   newAccountName: string;
   includedCardIds: string[];
   submission: SubmitFlow;
-  createdAccount: CreatedAccount | null;
 };
 
 export type MergeCardsDialogAction =
@@ -73,10 +64,7 @@ export type MergeCardsDialogAction =
   | { type: "mergeDispatched" }
   | { type: "mergeConflicted"; conflict: MergeCardsConflict; targetAccountId: string }
   | { type: "mergeSucceeded" }
-  | { type: "attemptEnded" }
-  | { type: "accountCreated"; account: CreatedAccount }
-  | { type: "accountRenamed"; name: string }
-  | { type: "createdAccountReleased" };
+  | { type: "attemptEnded" };
 
 export const initialMergeCardsDialogState: MergeCardsDialogState = {
   targetMode: "existing",
@@ -84,7 +72,6 @@ export const initialMergeCardsDialogState: MergeCardsDialogState = {
   newAccountName: "",
   includedCardIds: [],
   submission: { phase: "idle" },
-  createdAccount: null,
 };
 
 /**
@@ -103,13 +90,7 @@ function resetInputs(state: MergeCardsDialogState): MergeCardsDialogState {
     state.includedCardIds.length === 0 &&
     submission === state.submission;
   if (alreadyReset) return state;
-  return {
-    ...initial,
-    submission,
-    // Releasing the account is the component's job, because it has to delete it.
-    // Dropping it here would lose track of it.
-    createdAccount: state.createdAccount,
-  };
+  return { ...initial, submission };
 }
 
 /**
@@ -253,15 +234,6 @@ export function mergeCardsDialogReducer(
       }
       return state;
     }
-
-    case "accountCreated":
-      return { ...state, createdAccount: action.account };
-    case "accountRenamed":
-      return state.createdAccount
-        ? { ...state, createdAccount: { ...state.createdAccount, name: action.name } }
-        : state;
-    case "createdAccountReleased":
-      return state.createdAccount ? { ...state, createdAccount: null } : state;
 
     default: {
       const unknown: never = action;
