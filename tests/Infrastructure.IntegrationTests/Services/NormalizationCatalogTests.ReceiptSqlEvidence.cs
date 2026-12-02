@@ -23,6 +23,7 @@ public sealed partial class NormalizationCatalogTests
 		var id = saved.Items.Single().Id;
 		var original = (await ReadAsync([id])).Single();
 		original.NormalizationReviewState.Should().Be(NormalizationReviewState.Verified);
+		original.NormalizationSourceHash.Should().NotBeNull();
 		await using (var writer = fixture.CreateDbContext())
 		{
 			switch (change)
@@ -50,7 +51,19 @@ public sealed partial class NormalizationCatalogTests
 		var work = await verify.NormalizationReviewWork.SingleAsync();
 		work.ItemId.Should().Be(id);
 		work.SourceRevision.Should().Be(changed.NormalizationRevision);
-		work.SourceHash.Should().BeNull("SQL invalidation records an observation, not a fabricated application hash");
+		if (change == "target-rejected")
+		{
+			changed.NormalizationReviewReason.Should().Be(NormalizationReviewReason.TargetChanged);
+			changed.NormalizationSourceHash.Should().Be(original.NormalizationSourceHash,
+				"a product rejection leaves the purchase's source alone, so the application's hash stays");
+			work.SourceHash.Should().Be(original.NormalizationSourceHash,
+				"a product rejection leaves the purchase's source alone, so the application's hash stays");
+		}
+		else
+		{
+			changed.NormalizationReviewReason.Should().Be(NormalizationReviewReason.SourceChanged);
+			work.SourceHash.Should().BeNull("SQL invalidation records an observation, not a fabricated application hash");
+		}
 	}
 
 	[Fact]
