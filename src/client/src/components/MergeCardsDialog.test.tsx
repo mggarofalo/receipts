@@ -1132,7 +1132,6 @@ describe("MergeCardsDialog", () => {
       expectFreshDialog();
     });
 
-
     describe("under StrictMode", () => {
       it("a caller close deletes the created account once and a reopen is fresh", async () => {
         businessPost.mockImplementation((url: string) =>
