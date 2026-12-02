@@ -16,11 +16,8 @@ namespace Infrastructure.IntegrationTests.Repositories;
 // before the next starts. Releasing the holder then lets them run in that order.
 [Trait("Category", "Integration")]
 [Trait("Prerequisite", "Postgres")]
-public class CategoryTrashRacePostgresTests(PostgresFixture server) : IsolatedPostgresTest(server), IClassFixture<PostgresFixture>
+public class CategoryTrashRacePostgresTests(PostgresFixture server) : TrashRacePostgresTest(server), IClassFixture<PostgresFixture>
 {
-	private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
-	private static readonly TimeSpan StillBlocked = TimeSpan.FromMilliseconds(500);
-
 	[Fact]
 	public async Task Restore_QueuedBehindEmptyTrash_ReturnsFalse_AndTheCategoryIsPurged()
 	{
@@ -34,7 +31,7 @@ public class CategoryTrashRacePostgresTests(PostgresFixture server) : IsolatedPo
 		Task<bool>? restore = null;
 		try
 		{
-			await LockCategoryAsync(holder, category.Id, deadline.Token);
+			await LockRowAsync<CategoryEntity>(holder, category.Id, deadline.Token);
 
 			// Act
 			purge = PurgeAsync(deadline.Token);
@@ -72,7 +69,7 @@ public class CategoryTrashRacePostgresTests(PostgresFixture server) : IsolatedPo
 		Task? purge = null;
 		try
 		{
-			await LockCategoryAsync(holder, category.Id, deadline.Token);
+			await LockRowAsync<CategoryEntity>(holder, category.Id, deadline.Token);
 
 			// Act
 			restore = new CategoryRepository(Factory()).RestoreAsync(category.Id, deadline.Token);
@@ -128,7 +125,7 @@ public class CategoryTrashRacePostgresTests(PostgresFixture server) : IsolatedPo
 		Task? purge = null;
 		try
 		{
-			await LockCategoryAsync(holder, category.Id, deadline.Token);
+			await LockRowAsync<CategoryEntity>(holder, category.Id, deadline.Token);
 
 			// Act
 			restore = new CategoryRepository(Factory()).RestoreAsync(category.Id, deadline.Token);
@@ -167,7 +164,7 @@ public class CategoryTrashRacePostgresTests(PostgresFixture server) : IsolatedPo
 		Task? purge = null;
 		try
 		{
-			await LockCategoryAsync(holder, category.Id, deadline.Token);
+			await LockRowAsync<CategoryEntity>(holder, category.Id, deadline.Token);
 
 			// Act
 			restore = new SubcategoryRepository(Factory()).RestoreAsync(subcategory.Id, deadline.Token);
@@ -233,7 +230,7 @@ public class CategoryTrashRacePostgresTests(PostgresFixture server) : IsolatedPo
 		Task? purge = null;
 		try
 		{
-			await LockCategoryAsync(holder, trashed.Id, deadline.Token);
+			await LockRowAsync<CategoryEntity>(holder, trashed.Id, deadline.Token);
 
 			// Act
 			purge = PurgeAsync(deadline.Token);
@@ -284,14 +281,6 @@ public class CategoryTrashRacePostgresTests(PostgresFixture server) : IsolatedPo
 
 	// ── Helpers ──────────────────────────────────────────────────────────
 
-	private FixtureDbContextFactory Factory() => new(fixture);
-
-	private async Task PurgeAsync(CancellationToken cancellationToken)
-	{
-		await using ApplicationDbContext context = fixture.CreateDbContext();
-		await new TrashService(context).PurgeAllDeletedAsync(cancellationToken);
-	}
-
 	/// <summary>
 	/// Seeds a trashed category with one trashed subcategory: trashed with the category
 	/// (<paramref name="cascadeTrashed"/>) or on its own before it.
@@ -321,95 +310,5 @@ public class CategoryTrashRacePostgresTests(PostgresFixture server) : IsolatedPo
 		seed.Subcategories.Add(subcategory);
 		await seed.SaveChangesAsync();
 		return (category, subcategory);
-	}
-
-	private static async Task LockCategoryAsync(ApplicationDbContext holder, Guid id, CancellationToken cancellationToken)
-	{
-		NpgsqlConnection connection = (NpgsqlConnection)holder.Database.GetDbConnection();
-		await using NpgsqlCommand rowLock = new("SELECT 1 FROM library.\"Categories\" WHERE \"Id\" = @id FOR UPDATE", connection,
-			(NpgsqlTransaction)holder.Database.CurrentTransaction!.GetDbTransaction());
-		rowLock.Parameters.AddWithValue("id", id);
-		(await rowLock.ExecuteScalarAsync(cancellationToken)).Should().Be(1, "the held row must exist to be locked");
-	}
-
-	/// <summary>
-	/// Polls until a session is blocked by the holder, failing fast if the operation finishes first,
-	/// then checks the operation is still waiting a while later.
-	/// </summary>
-	private async Task AssertBlockedByAsync(ApplicationDbContext holder, Task operation, CancellationToken cancellationToken)
-	{
-		int holderPid = ((NpgsqlConnection)holder.Database.GetDbConnection()).ProcessID;
-		await using NpgsqlConnection monitor = new(fixture.ConnectionString);
-		await monitor.OpenAsync(cancellationToken);
-		while (true)
-		{
-			await using NpgsqlCommand blocked = new(
-				"SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE @holder = ANY(pg_blocking_pids(pid)))", monitor);
-			blocked.Parameters.AddWithValue("holder", holderPid);
-			if ((bool)(await blocked.ExecuteScalarAsync(cancellationToken))!)
-			{
-				break;
-			}
-			if (operation.IsCompleted)
-			{
-				await operation;
-				throw new InvalidOperationException("The operation completed without waiting for the held lock.");
-			}
-			await Task.Delay(20, cancellationToken);
-		}
-
-		await Task.Delay(StillBlocked, cancellationToken);
-		operation.IsCompleted.Should().BeFalse("the operation waits for the held lock");
-	}
-
-	/// <summary>
-	/// Polls until <paramref name="count"/> sessions in this test's database are waiting on a lock,
-	/// failing fast if the operation finishes first, then checks it is still waiting a while later.
-	/// </summary>
-	private async Task AssertSessionsBlockedAsync(int count, Task operation, CancellationToken cancellationToken)
-	{
-		await using NpgsqlConnection monitor = new(fixture.ConnectionString);
-		await monitor.OpenAsync(cancellationToken);
-		while (true)
-		{
-			await using NpgsqlCommand blocked = new(
-				"SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0",
-				monitor);
-			if ((long)(await blocked.ExecuteScalarAsync(cancellationToken))! >= count)
-			{
-				break;
-			}
-			if (operation.IsCompleted)
-			{
-				await operation;
-				throw new InvalidOperationException("The operation completed without waiting for a held lock.");
-			}
-			await Task.Delay(20, cancellationToken);
-		}
-
-		await Task.Delay(StillBlocked, cancellationToken);
-		operation.IsCompleted.Should().BeFalse("the operation waits for a held lock");
-	}
-
-	/// <summary>Observes an operation left running when an assertion failed, so it cannot outlive the test.</summary>
-	private static async Task DrainAsync(Task? operation)
-	{
-		if (operation is null)
-		{
-			return;
-		}
-		try
-		{
-			await operation.WaitAsync(Deadline);
-		}
-		catch (Exception)
-		{
-			// The outcome was asserted above, or the test has already failed.
-		}
-	}
-
-	private sealed class FixtureDbContextFactory(PostgresFixture fixture) : IDbContextFactory<ApplicationDbContext>
-	{
-		public ApplicationDbContext CreateDbContext() => fixture.CreateDbContext();
 	}
 }

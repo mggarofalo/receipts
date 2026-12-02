@@ -188,10 +188,9 @@ public class ItemTemplateRepository(IDbContextFactory<ApplicationDbContext> cont
 	public async Task<bool> RestoreAsync(Guid id, CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
-		ItemTemplateEntity? entity = await context.ItemTemplates
-			.IncludeDeleted()
-			.FirstOrDefaultAsync(e => e.Id == id && e.DeletedAt != null, cancellationToken);
-
+		await using IDbContextTransaction? transaction = context.Database.IsRelational()
+			? await context.Database.BeginTransactionAsync(cancellationToken) : null;
+		ItemTemplateEntity? entity = await TrashRestore.LockTrashedAsync<ItemTemplateEntity>(context, id, cancellationToken);
 		if (entity is null)
 		{
 			return false;
@@ -201,6 +200,10 @@ public class ItemTemplateRepository(IDbContextFactory<ApplicationDbContext> cont
 		entity.DeletedByUserId = null;
 		entity.DeletedByApiKeyId = null;
 		await context.SaveChangesAsync(cancellationToken);
+		if (transaction is not null)
+		{
+			await transaction.CommitAsync(cancellationToken);
+		}
 		return true;
 	}
 

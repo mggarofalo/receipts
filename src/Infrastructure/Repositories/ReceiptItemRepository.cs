@@ -459,10 +459,9 @@ public class ReceiptItemRepository(IDbContextFactory<ApplicationDbContext> conte
 	public async Task<bool> RestoreAsync(Guid id, CancellationToken cancellationToken)
 	{
 		using ApplicationDbContext context = contextFactory.CreateDbContext();
-		ReceiptItemEntity? entity = await context.ReceiptItems
-			.IncludeDeleted()
-			.FirstOrDefaultAsync(e => e.Id == id && e.DeletedAt != null, cancellationToken);
-
+		await using IDbContextTransaction? transaction = context.Database.IsRelational()
+			? await context.Database.BeginTransactionAsync(cancellationToken) : null;
+		ReceiptItemEntity? entity = await TrashRestore.LockTrashedAsync<ReceiptItemEntity>(context, id, cancellationToken);
 		if (entity is null)
 		{
 			return false;
@@ -473,6 +472,10 @@ public class ReceiptItemRepository(IDbContextFactory<ApplicationDbContext> conte
 		entity.DeletedByApiKeyId = null;
 		entity.CascadeDeletedByParentId = null;
 		await context.SaveChangesAsync(cancellationToken);
+		if (transaction is not null)
+		{
+			await transaction.CommitAsync(cancellationToken);
+		}
 		return true;
 	}
 

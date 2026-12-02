@@ -38,18 +38,32 @@ public class TrashService(ApplicationDbContext context) : ITrashService
 			+ await context.AcceptedDuplicatePairs.IgnoreQueryFilters().CountAsync(row => row.DeletedAt != null && (retainedReceiptIds.Contains(row.ReceiptIdA) || retainedReceiptIds.Contains(row.ReceiptIdB)), cancellationToken);
 
 		// Delete in FK dependency order (children first)
-		// Delete both soft-deleted sync records AND active sync records whose parent
-		// Transaction is about to be purged. The YnabSyncRecords -> Transactions FK is
-		// ClientCascade (DB-level NO ACTION), so an orphaned ACTIVE sync record pointing
-		// at a soft-deleted transaction would block the Transactions delete below with an
-		// FK violation — permanently breaking Empty Trash for every item. Purging it here
-		// first keeps the operation FK-safe even for historical orphans. See RECEIPTS-755.
+		// Sync records go with their transaction, so which transactions are trashed is decided from
+		// rows read under their locks, taken before any sync record (the order a transaction restore
+		// uses). A restore that waits for one of these locks finds the transaction purged; one that
+		// commits first leaves it live and keeps its sync records. Without this, a restore committing
+		// between the two deletes below brought a transaction back with its sync records gone, so a
+		// YNAB push would treat it as never pushed.
+		List<Guid> candidateTransactionIds = await context.Transactions.IgnoreQueryFilters().IgnoreAutoIncludes()
+			.Where(t => t.DeletedAt != null && !retainedReceiptIds.Contains(t.ReceiptId))
+			.Select(t => t.Id).ToListAsync(cancellationToken);
+		await Infrastructure.Utilities.RowLock.ForUpdateAsync<Infrastructure.Entities.Core.TransactionEntity>(context, candidateTransactionIds, cancellationToken);
+		List<Guid> trashedTransactionIds = await context.Transactions.IgnoreQueryFilters().IgnoreAutoIncludes()
+			.Where(t => candidateTransactionIds.Contains(t.Id) && t.DeletedAt != null)
+			.Select(t => t.Id).ToListAsync(cancellationToken);
+
+		// Every sync record of a purged transaction, active ones included: the YnabSyncRecords ->
+		// Transactions FK is ClientCascade (DB-level NO ACTION), so one left behind would block the
+		// Transactions delete below and break Empty Trash for every item (RECEIPTS-755). Otherwise
+		// only soft-deleted ones of a transaction that is live as this statement sees it. A
+		// transaction trashed after the candidates were read is neither locked nor purged, so its
+		// sync records stay with it for a later restore or Empty Trash.
 		await context.YnabSyncRecords
 			.IgnoreQueryFilters()
-			.Where(s => !retainedTransactions.Contains(s.LocalTransactionId) && (s.DeletedAt != null
-				|| context.Transactions
-					.IgnoreQueryFilters()
-					.Any(t => t.Id == s.LocalTransactionId && t.DeletedAt != null)))
+			.Where(s => trashedTransactionIds.Contains(s.LocalTransactionId)
+				|| (s.DeletedAt != null
+					&& !retainedTransactions.Contains(s.LocalTransactionId)
+					&& !context.Transactions.IgnoreQueryFilters().Any(t => t.Id == s.LocalTransactionId && t.DeletedAt != null)))
 			.ExecuteDeleteAsync(cancellationToken);
 
 		// Un-accepted duplicate pairs (RECEIPTS-834). These are soft-deleted so the un-accept shows up
@@ -73,7 +87,7 @@ public class TrashService(ApplicationDbContext context) : ITrashService
 
 		await context.Transactions
 			.IgnoreQueryFilters()
-			.Where(e => e.DeletedAt != null && !retainedReceiptIds.Contains(e.ReceiptId))
+			.Where(e => trashedTransactionIds.Contains(e.Id))
 			.ExecuteDeleteAsync(cancellationToken);
 
 		await context.Receipts
