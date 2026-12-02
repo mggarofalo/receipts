@@ -102,15 +102,20 @@ public abstract record NormalizationReview
 	public string? ExclusionReasonIfExcluded => (this as Excluded)?.ExclusionReason;
 
 	/// <summary>
-	/// Reads stored columns. A NeedsReview row ignores any leftover evidence columns, because NeedsReview evidence is
-	/// never trusted (the SQL downgrade guards still leave some behind). A decided row must be complete and agree
-	/// with its reason; anything else is corrupt and fails fast.
+	/// Reads stored columns. A NeedsReview row carries no evidence, and a decided row must be complete and agree with
+	/// its reason; anything else is corrupt and fails fast.
 	/// </summary>
 	public static NormalizationReview FromStored(NormalizationReviewState state, NormalizationReviewReason? reason,
 		string? exclusionReason, Guid? decisionId, Guid? reviewedTargetId, string? reviewedSourceHash,
 		string? reviewedBy, DateTimeOffset? reviewedAt, Guid? mappingRevision)
 	{
-		if (state == NormalizationReviewState.NeedsReview) { return new NeedsReview(reason); }
+		if (state == NormalizationReviewState.NeedsReview)
+		{
+			if (exclusionReason is not null || decisionId is not null || reviewedTargetId is not null || reviewedSourceHash is not null
+				|| reviewedBy is not null || reviewedAt is not null || mappingRevision is not null)
+			{ throw new InvalidOperationException("A stored NeedsReview review carries decision evidence."); }
+			return new NeedsReview(reason);
+		}
 		if (decisionId is not Guid decision || reviewedSourceHash is null || reviewedBy is null || reviewedAt is not DateTimeOffset at)
 		{ throw new InvalidOperationException($"A stored {state} review is missing its evidence."); }
 		ReviewEvidence evidence = new(decision, reviewedSourceHash, reviewedBy, at, mappingRevision);

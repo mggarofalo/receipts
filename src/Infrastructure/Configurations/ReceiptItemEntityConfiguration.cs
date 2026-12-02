@@ -7,16 +7,24 @@ namespace Infrastructure.Configurations;
 
 public class ReceiptItemEntityConfiguration : IEntityTypeConfiguration<ReceiptItemEntity>
 {
+	/// <summary>The review columns other than state and reason: everything a NeedsReview row must leave null.</summary>
+	internal static readonly string[] EvidenceColumns =
+	[
+		"NormalizationExclusionReason", "NormalizationReviewDecisionId", "ReviewedTargetId", "ReviewedSourceHash",
+		"ReviewedBy", "ReviewedAt", "ReviewMappingRevision",
+	];
+
 	/// <summary>
 	/// The SQL form of <see cref="NormalizationReview"/>'s invariants, matching its constructors exactly: a decided row
 	/// needs a reason, non-blank reviewer and source (and exclusion reason when Excluded), and non-empty ids, where blank
 	/// is <see cref="ReviewText"/>'s definition. So a row the database accepts never makes FromStored throw.
-	/// NeedsReview may keep leftover evidence columns, because the SQL downgrade guards do not clear all of them; the
-	/// application ignores them. Line endings are normalised so the constraint text does not depend on checkout.
+	/// NeedsReview carries no evidence column at all, as <see cref="ReceiptItemEntity.RecordReview"/> writes it and the SQL
+	/// downgrade triggers clear it. Line endings are normalised so the constraint text does not depend on checkout.
 	/// </summary>
 	internal static readonly string ReviewEvidenceCheckSql =
 		$"""
-		("NormalizationReviewState" = 'NeedsReview' AND ("NormalizationReviewReason" IS NULL OR "NormalizationReviewReason" IN ({Quoted(Enum.GetValues<NormalizationReviewReason>().Where(reason => reason.IsPending()))})))
+		("NormalizationReviewState" = 'NeedsReview' AND ("NormalizationReviewReason" IS NULL OR "NormalizationReviewReason" IN ({Quoted(Enum.GetValues<NormalizationReviewReason>().Where(reason => reason.IsPending()))}))
+			AND {string.Join(" AND ", EvidenceColumns.Select(column => $"\"{column}\" IS NULL"))})
 		OR ("NormalizationReviewReason" IS NOT NULL AND {Id("NormalizationReviewDecisionId")} AND {Text("ReviewedSourceHash")} AND {Text("ReviewedBy")} AND "ReviewedAt" IS NOT NULL
 			AND (("NormalizationReviewState" = 'Verified' AND {Id("ReviewedTargetId")} AND "NormalizationExclusionReason" IS NULL)
 				OR ("NormalizationReviewState" = 'Excluded' AND "ReviewedTargetId" IS NULL AND {Text("NormalizationExclusionReason")}))

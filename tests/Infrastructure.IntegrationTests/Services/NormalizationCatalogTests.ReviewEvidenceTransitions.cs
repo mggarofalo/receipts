@@ -85,20 +85,23 @@ public sealed partial class NormalizationCatalogTests
 	{
 		await ResetAsync();
 		Guid id = (await ItemsAsync(Source, 1)).Single();
-		await using (var db = fixture.CreateDbContext())
-		{
-			// Leftovers an older writer could persist on a NeedsReview row.
-			(await db.ReceiptItems.AsNoTracking().SingleAsync(x => x.Id == id)).NormalizationReviewState.Should().Be(NormalizationReviewState.NeedsReview);
-			await db.Database.ExecuteSqlInterpolatedAsync($"""
-				UPDATE receipts."ReceiptItems" SET "NormalizationExclusionReason" = 'Coupon', "ReviewedBy" = {Actor}, "ReviewedAt" = now()
-				WHERE "Id" = {id}
-				""");
-		}
 		var planted = (await ReadAsync([id])).Single();
-		planted.NormalizationExclusionReason.Should().Be("Coupon");
-		planted.ReviewedBy.Should().Be(Actor);
+		planted.NormalizationReviewState.Should().Be(NormalizationReviewState.NeedsReview);
 
-		await ExportAndRestoreAsync();
+		// The database can no longer hold leftovers on a NeedsReview row, so they can only arrive in an archive written by older code.
+		await ExportAndRestoreAsync(async archive =>
+		{
+			await using var command = archive.CreateCommand();
+			command.CommandText = "SELECT payload FROM normalization_catalog WHERE kind='review_evidence' AND id=$id";
+			command.Parameters.AddWithValue("$id", id.ToString());
+			var payload = JsonNode.Parse((string)(await command.ExecuteScalarAsync())!)!;
+			payload["ExclusionReason"] = "Coupon";
+			payload["ReviewedBy"] = Actor;
+			payload["ReviewedAt"] = DateTimeOffset.UtcNow;
+			command.CommandText = "UPDATE normalization_catalog SET payload=$payload WHERE kind='review_evidence' AND id=$id";
+			command.Parameters.AddWithValue("$payload", payload.ToJsonString());
+			(await command.ExecuteNonQueryAsync()).Should().Be(1);
+		});
 
 		var restored = (await ReadAsync([id])).Single();
 		restored.NormalizationReviewState.Should().Be(NormalizationReviewState.NeedsReview);
@@ -140,14 +143,18 @@ public sealed partial class NormalizationCatalogTests
 	{
 		await ResetAsync();
 		Guid id = await VerifiedEntryItemAsync();
-		await using var db = fixture.CreateDbContext();
+		await using (var db = fixture.CreateDbContext())
+		{
+			// As a prepared save, so the review-evidence guard (which watches the exclusion reason) does not downgrade the row first.
+			await using var transaction = await db.Database.BeginTransactionAsync();
+			await db.PrepareReviewEvidenceAsync([id], CancellationToken.None);
+			Func<Task> plant = () => db.Database.ExecuteSqlInterpolatedAsync($"""
+				UPDATE receipts."ReceiptItems" SET "NormalizationExclusionReason" = 'Coupon' WHERE "Id" = {id}
+				""");
 
-		Func<Task> plant = () => db.Database.ExecuteSqlInterpolatedAsync($"""
-			UPDATE receipts."ReceiptItems" SET "NormalizationExclusionReason" = 'Coupon' WHERE "Id" = {id}
-			""");
-
-		(await plant.Should().ThrowAsync<PostgresException>())
-			.Which.ConstraintName.Should().Be("CK_ReceiptItems_ReviewEvidence");
+			(await plant.Should().ThrowAsync<PostgresException>())
+				.Which.ConstraintName.Should().Be("CK_ReceiptItems_ReviewEvidence");
+		}
 		var unchanged = (await ReadAsync([id])).Single();
 		unchanged.NormalizationReviewState.Should().Be(NormalizationReviewState.Verified);
 		unchanged.NormalizationExclusionReason.Should().BeNull();

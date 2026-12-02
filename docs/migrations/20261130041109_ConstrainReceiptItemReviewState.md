@@ -42,7 +42,8 @@ review. Restoring such a row from an archive gives `NeedsReview` with no reason 
 because restore is a prepared write that the guard does not rewrite. Both leave the purchase awaiting review.
 
 NeedsReview rows may still carry leftover evidence columns: the SQL guards do not clear the exclusion reason, reviewer
-or review time when they downgrade (RECEIPTS-1188). The application ignores those columns on NeedsReview rows.
+or review time when they downgrade. The application ignores those columns on NeedsReview rows.
+[20261201232526_ClearNeedsReviewEvidence](20261201232526_ClearNeedsReviewEvidence.md) later clears them and forbids them.
 
 Backups keep their format.
 
