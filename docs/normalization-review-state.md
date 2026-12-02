@@ -72,7 +72,13 @@ item Verified or Excluded.
 
 Every trigger clears the same seven evidence columns as `RequireReview` (exclusion reason, decision id, reviewed target,
 reviewed source hash, reviewer, review time, mapping revision). The guard and the location trigger also clear the
-item's source hash. The trigger bodies are in `20261201232526_ClearNeedsReviewEvidence`.
+item's source hash. The trigger bodies are in `20261201232526_ClearNeedsReviewEvidence`, except the guard's, which is in
+`20261202032628_KeepTriggerDowngradeReasons`.
+
+The mapping and product triggers write their downgrade through the guard. The guard lets that write through unchanged
+when it is exactly such a downgrade: a live, decided item moves to NeedsReview with no evidence and nothing else about it
+changes, with `mapping_changed` from `approved_mapping` or `target_changed` from Verified. So those items keep their own
+reason and their source hash. Any other unprepared change still becomes `source_changed`.
 
 When you change the downgrade rule, change both places: `RecordReview`/`NormalizationReview` in C#, and the four
 trigger functions in a migration. A downgrade that leaves any evidence column set is rejected by

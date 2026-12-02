@@ -27,6 +27,8 @@ public sealed partial class NormalizationCatalogTests
 		var before = await ReadAsync(ids);
 		before.Should().OnlyContain(item => item.NormalizationReviewState == NormalizationReviewState.Verified);
 		var independentBefore = before.Single(item => item.Id == independentId);
+		var dependentBefore = before.Single(item => item.Id == dependentId);
+		dependentBefore.NormalizationSourceHash.Should().NotBeNull();
 		var facts = await FactsAsync(ids);
 
 		await using (var writer = fixture.CreateDbContext())
@@ -70,7 +72,11 @@ public sealed partial class NormalizationCatalogTests
 		var work = await verify.NormalizationReviewWork.SingleAsync();
 		work.ItemId.Should().Be(dependentId);
 		work.SourceRevision.Should().Be(dependent.NormalizationRevision);
-		work.SourceHash.Should().BeNull("SQL invalidation must not manufacture an application source hash");
+		dependent.NormalizationReviewReason.Should().Be(NormalizationReviewReason.MappingChanged);
+		dependent.NormalizationSourceHash.Should().Be(dependentBefore.NormalizationSourceHash,
+			"a mapping change leaves the purchase's source alone, so the application's hash stays");
+		work.SourceHash.Should().Be(dependentBefore.NormalizationSourceHash,
+			"a mapping change leaves the purchase's source alone, so the application's hash stays");
 	}
 
 	[Fact]

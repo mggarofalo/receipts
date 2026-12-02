@@ -4792,7 +4792,7 @@ export interface components {
         PurgeTrashResult: {
             /**
              * Format: int32
-             * @description Deleted receipts retained to preserve classification history and linked records.
+             * @description Deleted receipts retained to preserve classification history and linked records, or because a transaction that was not emptied is still linked to them.
              */
             retainedReceipts: number;
             /**
@@ -15091,7 +15091,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Eligible trash purged; classification history and linked receipts retained. */
+            /** @description Eligible trash purged; receipts with classification history or a transaction still linked are retained. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -11,31 +11,9 @@ public class TrashService(ApplicationDbContext context) : ITrashService
 
 		await Infrastructure.Utilities.NormalizationWriteGuard.AcquireWriteGateAsync(context, cancellationToken);
 		// History protects the entire aggregate, including previously trashed siblings.
-		Guid[] retainedReceiptIds = await context.ReceiptItems.IgnoreQueryFilters().IgnoreAutoIncludes()
+		Guid[] historyReceiptIds = await ExpandWithDuplicatePartnersAsync(await context.ReceiptItems.IgnoreQueryFilters().IgnoreAutoIncludes()
 			.Where(item => context.Classifications.Any(assignment => assignment.ReceiptItemId == item.Id))
-			.Select(item => item.ReceiptId).Distinct().ToArrayAsync(cancellationToken);
-		// Preserve both ends of duplicate annotations to avoid cascade-erasing retained records.
-		while (true)
-		{
-			var pairs = await context.AcceptedDuplicatePairs.IgnoreQueryFilters()
-				.Where(pair => retainedReceiptIds.Contains(pair.ReceiptIdA) || retainedReceiptIds.Contains(pair.ReceiptIdB))
-				.Select(pair => new { pair.ReceiptIdA, pair.ReceiptIdB }).ToListAsync(cancellationToken);
-			Guid[] expanded = retainedReceiptIds.Concat(pairs.SelectMany(pair => new[] { pair.ReceiptIdA, pair.ReceiptIdB })).Distinct().ToArray();
-			if (expanded.Length == retainedReceiptIds.Length) { break; }
-			retainedReceiptIds = expanded;
-		}
-		int retainedReceipts = await context.Receipts.IgnoreQueryFilters()
-			.CountAsync(row => row.DeletedAt != null && retainedReceiptIds.Contains(row.Id), cancellationToken);
-		int retainedItems = await context.ReceiptItems.IgnoreQueryFilters().IgnoreAutoIncludes()
-			.CountAsync(row => row.DeletedAt != null && retainedReceiptIds.Contains(row.ReceiptId), cancellationToken);
-		IQueryable<Guid> retainedTransactions = context.Transactions.IgnoreQueryFilters().IgnoreAutoIncludes()
-			.Where(row => retainedReceiptIds.Contains(row.ReceiptId)).Select(row => row.Id);
-
-		int retainedRecords = retainedReceipts + retainedItems
-			+ await context.Adjustments.IgnoreQueryFilters().CountAsync(row => row.DeletedAt != null && retainedReceiptIds.Contains(row.ReceiptId), cancellationToken)
-			+ await context.Transactions.IgnoreQueryFilters().IgnoreAutoIncludes().CountAsync(row => row.DeletedAt != null && retainedReceiptIds.Contains(row.ReceiptId), cancellationToken)
-			+ await context.YnabSyncRecords.IgnoreQueryFilters().CountAsync(row => row.DeletedAt != null && retainedTransactions.Contains(row.LocalTransactionId), cancellationToken)
-			+ await context.AcceptedDuplicatePairs.IgnoreQueryFilters().CountAsync(row => row.DeletedAt != null && (retainedReceiptIds.Contains(row.ReceiptIdA) || retainedReceiptIds.Contains(row.ReceiptIdB)), cancellationToken);
+			.Select(item => item.ReceiptId).Distinct().ToArrayAsync(cancellationToken), cancellationToken);
 
 		// Delete in FK dependency order (children first)
 		// Sync records go with their transaction, so which transactions are trashed is decided from
@@ -45,12 +23,33 @@ public class TrashService(ApplicationDbContext context) : ITrashService
 		// between the two deletes below brought a transaction back with its sync records gone, so a
 		// YNAB push would treat it as never pushed.
 		List<Guid> candidateTransactionIds = await context.Transactions.IgnoreQueryFilters().IgnoreAutoIncludes()
-			.Where(t => t.DeletedAt != null && !retainedReceiptIds.Contains(t.ReceiptId))
+			.Where(t => t.DeletedAt != null && !historyReceiptIds.Contains(t.ReceiptId))
 			.Select(t => t.Id).ToListAsync(cancellationToken);
 		await Infrastructure.Utilities.RowLock.ForUpdateAsync<Infrastructure.Entities.Core.TransactionEntity>(context, candidateTransactionIds, cancellationToken);
-		List<Guid> trashedTransactionIds = await context.Transactions.IgnoreQueryFilters().IgnoreAutoIncludes()
+		var lockedTrashedTransactions = await context.Transactions.IgnoreQueryFilters().IgnoreAutoIncludes()
 			.Where(t => candidateTransactionIds.Contains(t.Id) && t.DeletedAt != null)
-			.Select(t => t.Id).ToListAsync(cancellationToken);
+			.Select(t => new { t.Id, t.ReceiptId }).ToListAsync(cancellationToken);
+		Guid[] lockedTrashedTransactionIds = [.. lockedTrashedTransactions.Select(t => t.Id)];
+
+		// A trashed receipt still holding a transaction outside that set (one trashed after the
+		// candidates were read, or a live one) stays in the trash whole: the Transactions -> Receipts
+		// FK cascades, so purging it would take that transaction too, and the transaction's sync
+		// records would then fail the YnabSyncRecords FK and abort the whole purge. Like a receipt kept
+		// for history it keeps its trashed children and its duplicate partners, so restoring it later
+		// brings it back complete.
+		Guid[] linkedReceiptIds = [.. (await ExpandWithDuplicatePartnersAsync(await context.Transactions.IgnoreQueryFilters().IgnoreAutoIncludes()
+			.Where(t => !lockedTrashedTransactionIds.Contains(t.Id) && !historyReceiptIds.Contains(t.ReceiptId)
+				&& context.Receipts.IgnoreQueryFilters().Any(r => r.Id == t.ReceiptId && r.DeletedAt != null))
+			.Select(t => t.ReceiptId).Distinct().ToArrayAsync(cancellationToken), cancellationToken))
+			.Except(historyReceiptIds)];
+		Guid[] retainedReceiptIds = [.. historyReceiptIds, .. linkedReceiptIds];
+		List<Guid> trashedTransactionIds = [.. lockedTrashedTransactions
+			.Where(t => !linkedReceiptIds.Contains(t.ReceiptId)).Select(t => t.Id)];
+		IQueryable<Guid> retainedTransactions = context.Transactions.IgnoreQueryFilters().IgnoreAutoIncludes()
+			.Where(row => retainedReceiptIds.Contains(row.ReceiptId)).Select(row => row.Id);
+
+		RetainedCounts history = await CountRetainedAsync(historyReceiptIds, cancellationToken);
+		RetainedCounts linked = await CountRetainedAsync(linkedReceiptIds, cancellationToken);
 
 		// Every sync record of a purged transaction, active ones included: the YnabSyncRecords ->
 		// Transactions FK is ClientCascade (DB-level NO ACTION), so one left behind would block the
@@ -90,9 +89,12 @@ public class TrashService(ApplicationDbContext context) : ITrashService
 			.Where(e => trashedTransactionIds.Contains(e.Id))
 			.ExecuteDeleteAsync(cancellationToken);
 
+		// The transaction check backs up linkedReceiptIds against a transaction that appeared under a
+		// trashed receipt after that list was read, which the receipt admission guard normally refuses.
 		await context.Receipts
 			.IgnoreQueryFilters()
-			.Where(e => e.DeletedAt != null && !retainedReceiptIds.Contains(e.Id))
+			.Where(e => e.DeletedAt != null && !retainedReceiptIds.Contains(e.Id)
+				&& !context.Transactions.IgnoreQueryFilters().Any(t => t.ReceiptId == e.Id))
 			.ExecuteDeleteAsync(cancellationToken);
 
 		await context.ItemTemplates
@@ -155,14 +157,56 @@ public class TrashService(ApplicationDbContext context) : ITrashService
 
 		await transaction.CommitAsync(cancellationToken);
 		List<string> reasons = [];
-		if (retainedRecords > 0 || retainedCategories == 0)
+		if (history.Records > 0 || (linked.Records == 0 && retainedCategories == 0))
 		{
 			reasons.Add("Receipts with classification history and their linked records stay in trash to preserve history. They can still be restored.");
+		}
+		if (linked.Records > 0)
+		{
+			reasons.Add("Receipts still linked to a transaction that was not emptied stay in trash with their records. Restore the receipt to recover it.");
 		}
 		if (retainedCategories > 0)
 		{
 			reasons.Add("Categories that still have active subcategories stay in trash so those subcategories are kept. Restore the category to keep both.");
 		}
-		return new(retainedReceipts, retainedItems, string.Join(" ", reasons), retainedRecords + retainedCategories);
+		return new(history.Receipts + linked.Receipts, history.Items + linked.Items, string.Join(" ", reasons),
+			history.Records + linked.Records + retainedCategories);
+	}
+
+	// Preserve both ends of duplicate annotations to avoid cascade-erasing retained records.
+	private async Task<Guid[]> ExpandWithDuplicatePartnersAsync(Guid[] receiptIds, CancellationToken cancellationToken)
+	{
+		while (true)
+		{
+			var pairs = await context.AcceptedDuplicatePairs.IgnoreQueryFilters()
+				.Where(pair => receiptIds.Contains(pair.ReceiptIdA) || receiptIds.Contains(pair.ReceiptIdB))
+				.Select(pair => new { pair.ReceiptIdA, pair.ReceiptIdB }).ToListAsync(cancellationToken);
+			Guid[] expanded = receiptIds.Concat(pairs.SelectMany(pair => new[] { pair.ReceiptIdA, pair.ReceiptIdB })).Distinct().ToArray();
+			if (expanded.Length == receiptIds.Length) { return receiptIds; }
+			receiptIds = expanded;
+		}
+	}
+
+	private sealed record RetainedCounts(int Receipts, int Items, int Records);
+
+	/// <summary>Counts the trashed rows Empty Trash leaves behind with the given receipts.</summary>
+	private async Task<RetainedCounts> CountRetainedAsync(Guid[] receiptIds, CancellationToken cancellationToken)
+	{
+		if (receiptIds.Length == 0)
+		{
+			return new(0, 0, 0);
+		}
+		IQueryable<Guid> transactions = context.Transactions.IgnoreQueryFilters().IgnoreAutoIncludes()
+			.Where(row => receiptIds.Contains(row.ReceiptId)).Select(row => row.Id);
+		int receipts = await context.Receipts.IgnoreQueryFilters()
+			.CountAsync(row => row.DeletedAt != null && receiptIds.Contains(row.Id), cancellationToken);
+		int items = await context.ReceiptItems.IgnoreQueryFilters().IgnoreAutoIncludes()
+			.CountAsync(row => row.DeletedAt != null && receiptIds.Contains(row.ReceiptId), cancellationToken);
+		int records = receipts + items
+			+ await context.Adjustments.IgnoreQueryFilters().CountAsync(row => row.DeletedAt != null && receiptIds.Contains(row.ReceiptId), cancellationToken)
+			+ await context.Transactions.IgnoreQueryFilters().IgnoreAutoIncludes().CountAsync(row => row.DeletedAt != null && receiptIds.Contains(row.ReceiptId), cancellationToken)
+			+ await context.YnabSyncRecords.IgnoreQueryFilters().CountAsync(row => row.DeletedAt != null && transactions.Contains(row.LocalTransactionId), cancellationToken)
+			+ await context.AcceptedDuplicatePairs.IgnoreQueryFilters().CountAsync(row => row.DeletedAt != null && (receiptIds.Contains(row.ReceiptIdA) || receiptIds.Contains(row.ReceiptIdB)), cancellationToken);
+		return new(receipts, items, records);
 	}
 }
