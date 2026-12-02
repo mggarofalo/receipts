@@ -1197,6 +1197,9 @@ describe("NormalizedDescriptions rename and reject", () => {
     expect(dialog).toHaveTextContent(
       /unavailable for selection until explicitly reinstated/i,
     );
+    expect(dialog).toHaveTextContent(
+      /reinstating it links back the items that haven't changed since/i,
+    );
 
     await user.click(within(dialog).getByRole("button", { name: "Reject" }));
     expect(mutate).toHaveBeenCalledWith(

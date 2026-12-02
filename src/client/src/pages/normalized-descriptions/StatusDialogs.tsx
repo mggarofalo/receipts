@@ -46,7 +46,8 @@ export function RejectDialog({ source, onClose }: RejectDialogProps) {
               ? "No receipt items are linked to this entry."
               : `${count} receipt ${count === 1 ? "item" : "items"} will become unnormalized and report under "(Not Normalized)".`}{" "}
             The entry is kept as a record of your decision and is unavailable
-            for selection until explicitly reinstated. Use Merge instead if this
+            for selection until explicitly reinstated. Reinstating it links back
+            the items that haven&apos;t changed since. Use Merge instead if this
             is really the same item as an existing entry.
           </DialogDescription>
         </DialogHeader>

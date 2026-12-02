@@ -1691,6 +1691,55 @@ namespace Infrastructure.Migrations
                     b.ToTable("ReceiptWriteRequests", "receipts");
                 });
 
+            modelBuilder.Entity("Infrastructure.Entities.Core.RejectionDetachedItemEntity", b =>
+                {
+                    b.Property<Guid>("NormalizedDescriptionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ReceiptItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AssignmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("text");
+
+                    b.Property<string>("SourceHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("text");
+
+                    b.HasKey("NormalizedDescriptionId", "ReceiptItemId");
+
+                    b.HasIndex("ReceiptItemId");
+
+                    b.ToTable("RejectionDetachedItems", "matching", t =>
+                        {
+                            t.HasCheckConstraint("CK_RejectionDetachedItems_Origin", "\"Origin\" IN ('unassigned', 'legacy_unknown', 'automatic', 'manual', 'template', 'reviewed', 'mapped', 'excluded', 'purchase_excluded')");
+                        });
+                });
+
+            modelBuilder.Entity("Infrastructure.Entities.Core.RejectionDetachedTemplateEntity", b =>
+                {
+                    b.Property<Guid>("NormalizedDescriptionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ItemTemplateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("NormalizedDescriptionId", "ItemTemplateId");
+
+                    b.HasIndex("ItemTemplateId");
+
+                    b.ToTable("RejectionDetachedTemplates", "matching");
+                });
+
             modelBuilder.Entity("Infrastructure.Entities.Core.SubcategoryEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3947,6 +3996,36 @@ namespace Infrastructure.Migrations
                     b.Navigation("NormalizedDescription");
 
                     b.Navigation("Receipt");
+                });
+
+            modelBuilder.Entity("Infrastructure.Entities.Core.RejectionDetachedItemEntity", b =>
+                {
+                    b.HasOne("Infrastructure.Entities.Core.NormalizedDescriptionEntity", null)
+                        .WithMany()
+                        .HasForeignKey("NormalizedDescriptionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Infrastructure.Entities.Core.ReceiptItemEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ReceiptItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Infrastructure.Entities.Core.RejectionDetachedTemplateEntity", b =>
+                {
+                    b.HasOne("Infrastructure.Entities.Core.ItemTemplateEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ItemTemplateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Infrastructure.Entities.Core.NormalizedDescriptionEntity", null)
+                        .WithMany()
+                        .HasForeignKey("NormalizedDescriptionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Infrastructure.Entities.Core.SubcategoryEntity", b =>

@@ -1962,7 +1962,8 @@ export interface paths {
          *     `pendingReview` to `active` or `rejected`; `active` to `pendingReview` or
          *     `rejected`; `rejected` to `active` (reinstate). Moving away from `active`
          *     revokes the row's source mappings, and rejecting unlinks its receipt items
-         *     and templates. Admin-only.
+         *     and templates. Reinstating links back those that have not changed since;
+         *     relinked receipt items await review again. Admin-only.
          *
          *     `expectedStatus` is the status the caller last saw. Returns 204 when the
          *     row moved, or when it already has the requested status (a repeated request

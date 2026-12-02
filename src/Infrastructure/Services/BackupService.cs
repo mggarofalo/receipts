@@ -82,6 +82,9 @@ public class BackupService(
 			//     deployment-local consent/operational state; never transfer through portable archives.
 			//   - PendingNamePromotions / PendingNamePromotionEntries: the log of bulk name promotions
 			//     (RECEIPTS-1107). The promoted names' status is exported; the undo history is not.
+			//   - RejectionDetachedItems / RejectionDetachedTemplates: the links a rejection removed, kept
+			//     so reinstating the row can restore them. Undo history like the above: the rows' status
+			//     and current links are exported, and a restored rejected row reinstates without relinking.
 			//
 			// Excluding all log/audit and regenerable-cursor tables is the consistent choice: a
 			// backup restores your data, not the history of how it got there.
