@@ -17,6 +17,7 @@ import { useFuzzySearch } from "@/hooks/useFuzzySearch";
 import { useServerPagination } from "@/hooks/useServerPagination";
 import { useServerSort } from "@/hooks/useServerSort";
 import { useListKeyboardNav } from "@/hooks/useListKeyboardNav";
+import { useDialogState } from "@/hooks/useDialogState";
 import type { FuseSearchConfig } from "@/lib/search";
 import { CardForm } from "@/components/CardForm";
 import { MergeCardsDialog } from "@/components/MergeCardsDialog";
@@ -57,6 +58,11 @@ import type { components } from "@/generated/api";
 
 type CardResponse = components["schemas"]["CardResponse"];
 
+type PageDialog =
+  | { kind: "create" }
+  | { kind: "edit"; card: CardResponse }
+  | { kind: "merge" };
+
 const SEARCH_CONFIG: FuseSearchConfig<CardResponse> = {
   keys: [
     { name: "name", weight: 2 },
@@ -91,12 +97,12 @@ export function Cards() {
   const updateCard = useUpdateCard();
   const deleteCard = useDeleteCard();
   const { isAdmin } = usePermission();
-  const [createOpen, setCreateOpen] = useState(false);
-  const [editCard, setEditCard] = useState<CardResponse | null>(null);
-  const [mergeOpen, setMergeOpen] = useState(false);
+  const { dialog, open: openDialog, close: closeDialog } =
+    useDialogState<PageDialog>();
+  const editCard = dialog?.kind === "edit" ? dialog.card : null;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
-  const anyDialogOpen = createOpen || editCard !== null || mergeOpen;
+  const anyDialogOpen = dialog !== null;
 
   const toggleSelected = useCallback((id: string) => {
     setSelectedIds((prev) => {
@@ -136,7 +142,10 @@ export function Cards() {
     });
   }, []);
 
-  const openCreate = useCallback(() => setCreateOpen(true), []);
+  const openCreate = useCallback(
+    () => openDialog({ kind: "create" }),
+    [openDialog],
+  );
   useOpenNewItem(openCreate);
 
   const handleSort = useCallback((column: string) => {
@@ -197,7 +206,7 @@ export function Cards() {
     getId: (a) => a.id,
     listId: "cards",
     enabled: !anyDialogOpen,
-    onOpen: (a) => setEditCard(a),
+    onOpen: (card) => openDialog({ kind: "edit", card }),
   });
 
   if (isLoading) {
@@ -217,7 +226,7 @@ export function Cards() {
     <button
       type="button"
       className="btn"
-      onClick={() => setMergeOpen(true)}
+      onClick={() => openDialog({ kind: "merge" })}
       // The reason rides on the accessible name as well as the tooltip: a
       // disabled control is skipped by most screen-reader navigation and the
       // tooltip is sighted-hover only, so the name is the one channel a
@@ -263,7 +272,7 @@ export function Cards() {
             <button
               type="button"
               className="btn primary"
-              onClick={() => setCreateOpen(true)}
+              onClick={openCreate}
             >
               <Icon.Plus /> New card
             </button>
@@ -414,7 +423,7 @@ export function Cards() {
                           variant="ghost"
                           size="icon"
                           aria-label="Edit"
-                          onClick={() => setEditCard(card)}
+                          onClick={() => openDialog({ kind: "edit", card })}
                         >
                           <Pencil className="h-4 w-4" />
                         </Button>
@@ -438,16 +447,23 @@ export function Cards() {
 
       <MergeCardsDialog
         // Belt and braces: gating only the button would leave the dialog
-        // reachable if any other path ever sets mergeOpen.
-        open={mergeOpen && canMerge}
-        onOpenChange={setMergeOpen}
+        // reachable if any other path ever opens the merge dialog.
+        open={dialog?.kind === "merge" && canMerge}
+        onOpenChange={(open) => {
+          if (!open) closeDialog("merge");
+        }}
         selectedCards={selectedMergeCards}
         onMergeComplete={handleMergeComplete}
         onIncludeCards={handleIncludeCards}
       />
 
       {/* Create Dialog */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog
+        open={dialog?.kind === "create"}
+        onOpenChange={(open) => {
+          if (!open) closeDialog("create");
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Create Card</DialogTitle>
@@ -455,11 +471,11 @@ export function Cards() {
           <CardForm
             mode="create"
             isSubmitting={createCard.isPending}
-            onCancel={() => setCreateOpen(false)}
+            onCancel={() => closeDialog("create")}
             onSubmit={(values) => {
               createCard.mutate(
                 values,
-                { onSuccess: () => setCreateOpen(false) },
+                { onSuccess: () => closeDialog("create") },
               );
             }}
           />
@@ -469,7 +485,9 @@ export function Cards() {
       {/* Edit Dialog */}
       <Dialog
         open={editCard !== null}
-        onOpenChange={(open) => !open && setEditCard(null)}
+        onOpenChange={(open) => {
+          if (!open) closeDialog("edit");
+        }}
       >
         <DialogContent>
           <DialogHeader>
@@ -485,18 +503,18 @@ export function Cards() {
                 accountId: editCard.accountId,
               }}
               isSubmitting={updateCard.isPending}
-              onCancel={() => setEditCard(null)}
+              onCancel={() => closeDialog("edit")}
               onSubmit={(values) => {
                 updateCard.mutate(
                   { id: editCard.id, ...values },
-                  { onSuccess: () => setEditCard(null) },
+                  { onSuccess: () => closeDialog("edit") },
                 );
               }}
               isAdmin={isAdmin()}
               isDeleting={deleteCard.isPending}
               onDelete={() => {
                 deleteCard.mutate(editCard.id, {
-                  onSuccess: () => setEditCard(null),
+                  onSuccess: () => closeDialog("edit"),
                 });
               }}
             />

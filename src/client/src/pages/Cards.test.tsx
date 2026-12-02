@@ -319,6 +319,57 @@ describe("Cards", () => {
     ).toBeInTheDocument();
   });
 
+  it("ignores shortcut:new-item while the edit dialog is open", async () => {
+    const { act } = await import("@testing-library/react");
+    const user = (await import("@testing-library/user-event")).default.setup();
+    const items = [
+      mockCardResponse({ id: "1", cardCode: "CARD-001", name: "Checking" }),
+    ];
+
+    const { useFuzzySearch } = await import("@/hooks/useFuzzySearch");
+    vi.mocked(useFuzzySearch).mockReturnValue(
+      mockQueryResult({
+        search: "",
+        setSearch: vi.fn(),
+        results: items.map((item) => ({
+          item,
+          matches: [],
+          score: 0,
+          refIndex: 0,
+        })),
+        totalCount: items.length,
+        isSearching: false,
+        clearSearch: vi.fn(),
+      }),
+    );
+
+    const { useCards } = await import("@/hooks/useCards");
+    vi.mocked(useCards).mockReturnValue(
+      mockQueryResult({
+        data: items,
+        total: items.length,
+        isLoading: false,
+      }),
+    );
+
+    renderWithQueryClient(<Cards />);
+    await user.click(screen.getByRole("button", { name: /edit/i }));
+    expect(
+      screen.getByRole("heading", { name: /edit card/i }),
+    ).toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new Event("shortcut:new-item"));
+    });
+
+    expect(
+      screen.queryByRole("heading", { name: /create card/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /edit card/i }),
+    ).toBeInTheDocument();
+  });
+
   it("opens create dialog when navigated with openNew state", async () => {
     renderWithQueryClient(<Cards />, {
       route: { pathname: "/cards", state: { openNew: true } },

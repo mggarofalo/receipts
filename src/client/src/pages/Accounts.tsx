@@ -17,6 +17,7 @@ import { useFuzzySearch } from "@/hooks/useFuzzySearch";
 import { useServerPagination } from "@/hooks/useServerPagination";
 import { useServerSort } from "@/hooks/useServerSort";
 import { useListKeyboardNav } from "@/hooks/useListKeyboardNav";
+import { useDialogState } from "@/hooks/useDialogState";
 import type { FuseSearchConfig } from "@/lib/search";
 import { AccountForm } from "@/components/AccountForm";
 import { FuzzySearchInput } from "@/components/FuzzySearchInput";
@@ -50,6 +51,10 @@ import { ChevronDown, ChevronRight, Info, Pencil } from "lucide-react";
 import type { components } from "@/generated/api";
 
 type AccountRow = components["schemas"]["AccountResponse"];
+
+type PageDialog =
+  | { kind: "create" }
+  | { kind: "edit"; account: AccountRow };
 
 const SEARCH_CONFIG: FuseSearchConfig<AccountRow> = {
   keys: [{ name: "name", weight: 1 }],
@@ -124,11 +129,12 @@ export function Accounts() {
   const { mutate: mutateUpdateAccount } = updateAccount;
   const deleteAccount = useDeleteAccount();
   const { isAdmin } = usePermission();
-  const [createOpen, setCreateOpen] = useState(false);
-  const [editAccount, setEditAccount] = useState<AccountRow | null>(null);
+  const { dialog, open: openDialog, close: closeDialog } =
+    useDialogState<PageDialog>();
+  const editAccount = dialog?.kind === "edit" ? dialog.account : null;
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
-  const anyDialogOpen = createOpen || editAccount !== null;
+  const anyDialogOpen = dialog !== null;
 
   const toggleExpanded = useCallback((id: string) => {
     setExpandedIds((prev) => {
@@ -142,7 +148,10 @@ export function Accounts() {
     });
   }, []);
 
-  const openCreate = useCallback(() => setCreateOpen(true), []);
+  const openCreate = useCallback(
+    () => openDialog({ kind: "create" }),
+    [openDialog],
+  );
   useOpenNewItem(openCreate);
 
   const handleSort = useCallback((column: string) => {
@@ -158,7 +167,10 @@ export function Accounts() {
     });
   }, [mutateUpdateAccount]);
 
-  const handleOpen = useCallback((a: AccountRow) => setEditAccount(a), []);
+  const handleOpen = useCallback(
+    (account: AccountRow) => openDialog({ kind: "edit", account }),
+    [openDialog],
+  );
 
   const data = useMemo(() => accountsData ?? [], [accountsData]);
 
@@ -206,7 +218,7 @@ export function Accounts() {
           <button
             type="button"
             className="btn primary"
-            onClick={() => setCreateOpen(true)}
+            onClick={openCreate}
           >
             <Icon.Plus /> New account
           </button>
@@ -339,7 +351,7 @@ export function Accounts() {
                             variant="ghost"
                             size="icon"
                             aria-label="Edit"
-                            onClick={() => setEditAccount(account)}
+                            onClick={() => openDialog({ kind: "edit", account })}
                           >
                             <Pencil className="h-4 w-4" />
                           </Button>
@@ -373,7 +385,12 @@ export function Accounts() {
       )}
 
       {/* Create Dialog */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog
+        open={dialog?.kind === "create"}
+        onOpenChange={(open) => {
+          if (!open) closeDialog("create");
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Create Account</DialogTitle>
@@ -381,10 +398,10 @@ export function Accounts() {
           <AccountForm
             mode="create"
             isSubmitting={createAccount.isPending}
-            onCancel={() => setCreateOpen(false)}
+            onCancel={() => closeDialog("create")}
             onSubmit={(values) => {
               createAccount.mutate(values, {
-                onSuccess: () => setCreateOpen(false),
+                onSuccess: () => closeDialog("create"),
               });
             }}
           />
@@ -394,7 +411,9 @@ export function Accounts() {
       {/* Edit Dialog */}
       <Dialog
         open={editAccount !== null}
-        onOpenChange={(open) => !open && setEditAccount(null)}
+        onOpenChange={(open) => {
+          if (!open) closeDialog("edit");
+        }}
       >
         <DialogContent>
           <DialogHeader>
@@ -408,18 +427,18 @@ export function Accounts() {
                 isActive: editAccount.isActive,
               }}
               isSubmitting={updateAccount.isPending}
-              onCancel={() => setEditAccount(null)}
+              onCancel={() => closeDialog("edit")}
               onSubmit={(values) => {
                 updateAccount.mutate(
                   { id: editAccount.id, ...values },
-                  { onSuccess: () => setEditAccount(null) },
+                  { onSuccess: () => closeDialog("edit") },
                 );
               }}
               isAdmin={isAdmin()}
               isDeleting={deleteAccount.isPending}
               onDelete={() => {
                 deleteAccount.mutate(editAccount.id, {
-                  onSuccess: () => setEditAccount(null),
+                  onSuccess: () => closeDialog("edit"),
                 });
               }}
             />

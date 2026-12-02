@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useCallback } from "react";
 import { formatTimestampDate } from "@/lib/format";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -16,6 +16,7 @@ import { useOpenNewItem } from "@/hooks/useOpenNewItem";
 import { useServerPagination } from "@/hooks/useServerPagination";
 import { useServerSort } from "@/hooks/useServerSort";
 import { useListKeyboardNav } from "@/hooks/useListKeyboardNav";
+import { useDialogState } from "@/hooks/useDialogState";
 import { Button } from "@/components/ui/button";
 import { Icon, PageHead } from "@/components/primitives";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -94,6 +95,22 @@ const resetPasswordSchema = z.object({
 
 type ResetPasswordFormValues = z.infer<typeof resetPasswordSchema>;
 
+type AdminUsersDialog =
+  | { kind: "create" }
+  | {
+      kind: "edit";
+      user: {
+        id: string;
+        email: string;
+        firstName?: string | null;
+        lastName?: string | null;
+        role: string;
+        isDisabled: boolean;
+      };
+    }
+  | { kind: "resetPassword"; userId: string }
+  | { kind: "deactivate"; user: { id: string; email: string } };
+
 export function AdminUsers() {
   usePageTitle("User Management");
   const { user: currentUser } = useAuth();
@@ -112,22 +129,16 @@ export function AdminUsers() {
   const deleteUser = useDeleteUser();
   const resetPassword = useResetUserPassword();
 
-  const [createOpen, setCreateOpen] = useState(false);
-  const [editUser, setEditUser] = useState<{
-    id: string;
-    email: string;
-    firstName?: string | null;
-    lastName?: string | null;
-    role: string;
-    isDisabled: boolean;
-  } | null>(null);
-  const [resetUserId, setResetUserId] = useState<string | null>(null);
-  const [deactivateUser, setDeactivateUser] = useState<{
-    id: string;
-    email: string;
-  } | null>(null);
+  const { dialog, open: openDialog, close: closeDialog } =
+    useDialogState<AdminUsersDialog>();
+  const editUser = dialog?.kind === "edit" ? dialog.user : null;
+  const resetUserId = dialog?.kind === "resetPassword" ? dialog.userId : null;
+  const deactivateUser = dialog?.kind === "deactivate" ? dialog.user : null;
 
-  const openCreate = useCallback(() => setCreateOpen(true), []);
+  const openCreate = useCallback(
+    () => openDialog({ kind: "create" }),
+    [openDialog],
+  );
   useOpenNewItem(openCreate);
 
   const items = usersData ?? [];
@@ -168,7 +179,7 @@ export function AdminUsers() {
       firstName: values.firstName || null,
       lastName: values.lastName || null,
     });
-    setCreateOpen(false);
+    closeDialog("create");
     createForm.reset();
   }
 
@@ -184,7 +195,7 @@ export function AdminUsers() {
         lastName: values.lastName || null,
       },
     });
-    setEditUser(null);
+    closeDialog("edit");
   }
 
   async function onResetSubmit(values: ResetPasswordFormValues) {
@@ -193,19 +204,22 @@ export function AdminUsers() {
       userId: resetUserId,
       newPassword: values.newPassword,
     });
-    setResetUserId(null);
+    closeDialog("resetPassword");
     resetForm.reset();
   }
 
   function openEdit(user: (typeof items)[0]) {
     const primaryRole = user.roles[0] ?? "User";
-    setEditUser({
-      id: user.id,
-      email: user.email,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      role: primaryRole,
-      isDisabled: user.isDisabled ?? false,
+    openDialog({
+      kind: "edit",
+      user: {
+        id: user.id,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        role: primaryRole,
+        isDisabled: user.isDisabled ?? false,
+      },
     });
     editForm.reset({
       email: user.email,
@@ -224,7 +238,7 @@ export function AdminUsers() {
           <button
             type="button"
             className="btn primary"
-            onClick={() => setCreateOpen(true)}
+            onClick={openCreate}
           >
             <Icon.Plus /> New user
           </button>
@@ -326,7 +340,9 @@ export function AdminUsers() {
                           <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => setResetUserId(user.id)}
+                            onClick={() =>
+                              openDialog({ kind: "resetPassword", userId: user.id })
+                            }
                           >
                             Reset PW
                           </Button>
@@ -335,9 +351,9 @@ export function AdminUsers() {
                             size="sm"
                             disabled={isSelf || user.isDisabled}
                             onClick={() =>
-                              setDeactivateUser({
-                                id: user.id,
-                                email: user.email,
+                              openDialog({
+                                kind: "deactivate",
+                                user: { id: user.id, email: user.email },
                               })
                             }
                           >
@@ -364,7 +380,12 @@ export function AdminUsers() {
       )}
 
       {/* Create User Dialog */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog
+        open={dialog?.kind === "create"}
+        onOpenChange={(open) => {
+          if (!open) closeDialog("create");
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>New user</DialogTitle>
@@ -477,7 +498,7 @@ export function AdminUsers() {
       </Dialog>
 
       {/* Edit User Dialog */}
-      <Dialog open={!!editUser} onOpenChange={() => setEditUser(null)}>
+      <Dialog open={!!editUser} onOpenChange={() => closeDialog("edit")}>
         <DialogContent aria-describedby={undefined}>
           <DialogHeader>
             <DialogTitle>Edit User</DialogTitle>
@@ -588,7 +609,7 @@ export function AdminUsers() {
       <Dialog
         open={!!resetUserId}
         onOpenChange={() => {
-          setResetUserId(null);
+          closeDialog("resetPassword");
           resetForm.reset();
         }}
       >
@@ -639,7 +660,7 @@ export function AdminUsers() {
       {/* Deactivate Confirmation */}
       <AlertDialog
         open={!!deactivateUser}
-        onOpenChange={() => setDeactivateUser(null)}
+        onOpenChange={() => closeDialog("deactivate")}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -657,7 +678,7 @@ export function AdminUsers() {
               onClick={async () => {
                 if (deactivateUser) {
                   await deleteUser.mutateAsync(deactivateUser.id);
-                  setDeactivateUser(null);
+                  closeDialog("deactivate");
                 }
               }}
             >

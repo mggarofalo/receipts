@@ -369,6 +369,40 @@ describe("ApiKeys", () => {
     ).toBeInTheDocument();
   });
 
+  it("ignores shortcut:new-item while the revoke confirmation is open", async () => {
+    const { act } = await import("@testing-library/react");
+    const user = (await import("@testing-library/user-event")).default.setup();
+    const { useQuery } = await import("@tanstack/react-query");
+    vi.mocked(useQuery).mockReturnValue(mockQueryResult({
+      data: [
+        {
+          id: "key-1",
+          name: "Test Key",
+          createdAt: "2024-01-01T00:00:00Z",
+          lastUsedAt: null,
+          expiresAt: null,
+          isRevoked: false,
+        },
+      ],
+      isLoading: false,
+    }));
+
+    renderWithQueryClient(<ApiKeys />);
+    await user.click(screen.getByRole("button", { name: /^revoke$/i }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new Event("shortcut:new-item"));
+    });
+
+    expect(
+      screen.queryByRole("heading", { name: /create api key/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /revoke api key/i }),
+    ).toBeInTheDocument();
+  });
+
   it("opens create dialog when navigated with openNew state", async () => {
     renderWithQueryClient(<ApiKeys />, {
       route: { pathname: "/api-keys", state: { openNew: true } },
@@ -436,6 +470,33 @@ describe("ApiKeys", () => {
     expect(await screen.findByRole("heading", { name: /api key created/i })).toBeInTheDocument();
     expect(screen.getByText(/save this key now/i)).toBeInTheDocument();
     expect(screen.getByDisplayValue("test-secret-key-123")).toBeInTheDocument();
+  });
+
+  it("replaces the create dialog with the created key dialog on success", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup();
+    const { useMutation } = await import("@tanstack/react-query");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(useMutation).mockImplementation(((opts: any) => ({
+      mutate: vi.fn((values: unknown) => {
+        if (opts?.onSuccess) {
+          opts.onSuccess({ rawKey: "replace-key" }, values, undefined);
+        }
+      }),
+      isPending: false,
+    })) as unknown as typeof useMutation);
+
+    renderWithQueryClient(<ApiKeys />);
+    await user.click(screen.getByRole("button", { name: /new api key/i }));
+    await user.type(screen.getByPlaceholderText(/paperless integration/i), "My Key");
+    await user.click(screen.getByRole("button", { name: /create key/i }));
+
+    expect(
+      await screen.findByRole("heading", { name: /api key created/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: /create api key/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
   });
 
   it("copies key to clipboard when Copy to Clipboard button is clicked", async () => {

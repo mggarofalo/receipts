@@ -48,6 +48,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { useListKeyboardNav } from "@/hooks/useListKeyboardNav";
 import { useLocalTable } from "@/hooks/useLocalTable";
+import { useDialogState } from "@/hooks/useDialogState";
 import { Pagination } from "@/components/Pagination";
 import { SortableTableHead } from "@/components/SortableTableHead";
 import { Combobox } from "@/components/ui/combobox";
@@ -109,14 +110,24 @@ function statusBadgeVariant(
   }
 }
 
+type ApiKeysDialog =
+  | { kind: "create" }
+  | { kind: "createdKey"; rawKey: string }
+  | { kind: "revoke"; keyId: string };
+
 export function ApiKeys() {
   usePageTitle("API Keys");
   const { isAdmin } = usePermission();
   const { user } = useAuth();
-  const [createOpen, setCreateOpen] = useState(false);
+  const {
+    dialog,
+    open: openDialog,
+    replace: replaceDialog,
+    close: closeDialog,
+  } = useDialogState<ApiKeysDialog>();
   const createButtonRef = useRef<HTMLButtonElement>(null);
-  const [createdKey, setCreatedKey] = useState<string | null>(null);
-  const [revokeId, setRevokeId] = useState<string | null>(null);
+  const createdKey = dialog?.kind === "createdKey" ? dialog.rawKey : null;
+  const revokeId = dialog?.kind === "revoke" ? dialog.keyId : null;
   const [nameFilter, setNameFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [sort, setSort] = useState<{
@@ -127,7 +138,7 @@ export function ApiKeys() {
     direction: "asc",
   });
 
-  const anyDialogOpen = createOpen || createdKey !== null || revokeId !== null;
+  const anyDialogOpen = dialog !== null;
 
   const {
     data: apiKeys = EMPTY_API_KEYS,
@@ -201,10 +212,13 @@ export function ApiKeys() {
 
   const createMutation = useCreateApiKey({
     onSuccess: (data) => {
+      // The raw key is shown exactly once, so it takes over whatever dialog
+      // is open rather than waiting behind it.
       if (data) {
-        setCreatedKey(data.rawKey);
+        replaceDialog({ kind: "createdKey", rawKey: data.rawKey });
+      } else {
+        closeDialog("create");
       }
-      setCreateOpen(false);
     },
     onError: () => {
       showError("Failed to create API key.");
@@ -214,7 +228,7 @@ export function ApiKeys() {
   const revokeMutation = useRevokeApiKey({
     onSuccess: () => {
       showSuccess("API key revoked.");
-      setRevokeId(null);
+      closeDialog("revoke");
     },
     onError: () => {
       showError("Failed to revoke API key.");
@@ -227,9 +241,12 @@ export function ApiKeys() {
   });
 
   const handleCreateOpen = useCallback(() => {
+    // Leave an open dialog (and the create form's typed values) alone when
+    // the shortcut fires on top of it.
+    if (anyDialogOpen) return;
     createForm.reset();
-    setCreateOpen(true);
-  }, [createForm]);
+    openDialog({ kind: "create" });
+  }, [anyDialogOpen, createForm, openDialog]);
 
   useOpenNewItem(handleCreateOpen);
 
@@ -381,7 +398,7 @@ export function ApiKeys() {
                               <Button
                                 variant="destructive"
                                 size="sm"
-                                onClick={() => setRevokeId(key.id)}
+                                onClick={() => openDialog({ kind: "revoke", keyId: key.id })}
                               >
                                 Revoke
                               </Button>
@@ -410,7 +427,12 @@ export function ApiKeys() {
         </Card>
 
         {/* Create API Key Dialog */}
-        <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <Dialog
+          open={dialog?.kind === "create"}
+          onOpenChange={(open) => {
+            if (!open) closeDialog("create");
+          }}
+        >
           <DialogContent
             onCloseAutoFocus={(event) => {
               event.preventDefault();
@@ -493,7 +515,7 @@ export function ApiKeys() {
         <Dialog
           open={createdKey !== null}
           onOpenChange={(open) => {
-            if (!open) setCreatedKey(null);
+            if (!open) closeDialog("createdKey");
           }}
         >
           <DialogContent
@@ -526,7 +548,7 @@ export function ApiKeys() {
         <AlertDialog
           open={revokeId !== null}
           onOpenChange={(open) => {
-            if (!open) setRevokeId(null);
+            if (!open) closeDialog("revoke");
           }}
         >
           <AlertDialogContent>
@@ -538,7 +560,7 @@ export function ApiKeys() {
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel onClick={() => setRevokeId(null)}>
+              <AlertDialogCancel onClick={() => closeDialog("revoke")}>
                 Cancel
               </AlertDialogCancel>
               <Button

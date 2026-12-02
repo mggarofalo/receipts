@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/dialog";
 import { TableSkeleton } from "@/components/ui/table-skeleton";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
+import { useDialogState } from "@/hooks/useDialogState";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -62,6 +63,11 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 
 type ReceiptListItem = components["schemas"]["ReceiptListItemResponse"];
+
+type ReceiptsDialog =
+  | { kind: "create" }
+  | { kind: "edit"; receipt: ReceiptListItem }
+  | { kind: "delete" };
 
 const SEARCH_CONFIG: FuseSearchConfig<ReceiptListItem> = {
   keys: [{ name: "location", weight: 1.5 }],
@@ -354,22 +360,23 @@ export function Receipts() {
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [editReceipt, setEditReceipt] = useState<ReceiptListItem | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  const { dialog, open: openDialog, close: closeDialog } =
+    useDialogState<ReceiptsDialog>();
+  const editReceipt = dialog?.kind === "edit" ? dialog.receipt : null;
   // Filter state persists to localStorage so reload / fresh-tab returns the
   // user to their last-applied filter set (RECEIPTS-736).
   const [filterValues, setFilterValues] = usePersistedFilters("receipts");
 
-  const anyDialogOpen = createOpen || editReceipt !== null || deleteOpen;
+  const anyDialogOpen = dialog !== null;
 
   useEffect(() => {
+    // openDialog ignores the shortcut while another dialog is already open.
     function onNewItem() {
-      setCreateOpen(true);
+      openDialog({ kind: "create" });
     }
     window.addEventListener("shortcut:new-item", onNewItem);
     return () => window.removeEventListener("shortcut:new-item", onNewItem);
-  }, []);
+  }, [openDialog]);
 
   const handleSort = useCallback(
     (column: string) => {
@@ -447,7 +454,7 @@ export function Receipts() {
       getId: (r) => r.id,
       listId: "receipts",
       enabled: !anyDialogOpen,
-      onDelete: () => setDeleteOpen(true),
+      onDelete: () => openDialog({ kind: "delete" }),
       onSelectAll: () => setSelected(new Set(filteredResults.map((r) => r.id))),
       onDeselectAll: () => setSelected(new Set()),
       onToggleSelect: (r) => toggleSelect(r.id),
@@ -474,7 +481,7 @@ export function Receipts() {
             <button
               type="button"
               className="btn"
-              onClick={() => setCreateOpen(true)}
+              onClick={() => openDialog({ kind: "create" })}
             >
               <Icon.Plus /> Quick add
             </button>
@@ -849,7 +856,7 @@ export function Receipts() {
                               type="button"
                               className="icon-btn"
                               aria-label="Edit"
-                              onClick={() => setEditReceipt(receipt)}
+                              onClick={() => openDialog({ kind: "edit", receipt })}
                             >
                               <Icon.Edit />
                             </button>
@@ -889,7 +896,7 @@ export function Receipts() {
             totalCount={filteredResults.length}
             itemLabel="receipt"
             onClearSelection={() => setSelected(new Set())}
-            onDelete={() => setDeleteOpen(true)}
+            onDelete={() => openDialog({ kind: "delete" })}
             onPushToYnab={() => {
               bulkPushYnab.mutate(Array.from(selected), {
                 onSuccess: (data) => {
@@ -920,7 +927,12 @@ export function Receipts() {
         </>
       )}
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog
+        open={dialog?.kind === "create"}
+        onOpenChange={(open) => {
+          if (!open) closeDialog("create");
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Create receipt</DialogTitle>
@@ -928,10 +940,10 @@ export function Receipts() {
           <ReceiptForm
             mode="create"
             isSubmitting={createReceipt.isPending}
-            onCancel={() => setCreateOpen(false)}
+            onCancel={() => closeDialog("create")}
             onSubmit={(values) => {
               createReceipt.mutate(values, {
-                onSuccess: () => setCreateOpen(false),
+                onSuccess: () => closeDialog("create"),
               });
             }}
           />
@@ -940,7 +952,9 @@ export function Receipts() {
 
       <Dialog
         open={editReceipt !== null}
-        onOpenChange={(open) => !open && setEditReceipt(null)}
+        onOpenChange={(open) => {
+          if (!open) closeDialog("edit");
+        }}
       >
         <DialogContent>
           <DialogHeader>
@@ -955,11 +969,11 @@ export function Receipts() {
                 taxAmount: editReceipt.taxAmount,
               }}
               isSubmitting={updateReceipt.isPending}
-              onCancel={() => setEditReceipt(null)}
+              onCancel={() => closeDialog("edit")}
               onSubmit={(values) => {
                 updateReceipt.mutate(
                   { id: editReceipt.id, ...values },
-                  { onSuccess: () => setEditReceipt(null) },
+                  { onSuccess: () => closeDialog("edit") },
                 );
               }}
             />
@@ -968,15 +982,17 @@ export function Receipts() {
       </Dialog>
 
       <ConfirmDeleteDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
+        open={dialog?.kind === "delete"}
+        onOpenChange={(open) => {
+          if (!open) closeDialog("delete");
+        }}
         title="Delete receipts"
         description={`Are you sure you want to delete ${selected.size} receipt(s)? This action can be undone by restoring from the trash.`}
         isPending={deleteReceipts.isPending}
         onConfirm={() => {
           const ids = [...selected];
           setSelected(new Set());
-          setDeleteOpen(false);
+          closeDialog("delete");
           deleteReceipts.mutate(ids);
         }}
       />
