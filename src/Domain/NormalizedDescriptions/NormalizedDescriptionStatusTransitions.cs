@@ -17,8 +17,8 @@ public static class NormalizedDescriptionStatusTransitions
 			[NormalizedDescriptionStatus.PendingReview] = [NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.Rejected],
 			// Send back to review, or reject.
 			[NormalizedDescriptionStatus.Active] = [NormalizedDescriptionStatus.PendingReview, NormalizedDescriptionStatus.Rejected],
-			// Reinstate. Rejection removed every link, so a reinstated row has nothing for review to judge, and only
-			// an explicit decision to keep the text (the admin, or a template naming it) brings it back.
+			// Reinstate. Only an explicit decision to keep the text (the admin, or a template naming it) brings it
+			// back. It links back what the rejection unlinked (RestoresLinks); those purchases then await review again.
 			[NormalizedDescriptionStatus.Rejected] = [NormalizedDescriptionStatus.Active],
 		};
 
@@ -39,4 +39,11 @@ public static class NormalizedDescriptionStatusTransitions
 	/// unnormalized instead of reporting under text the reviewer called garbage.
 	/// </summary>
 	public static bool DetachesLinks(NormalizedDescriptionStatus to) => to == NormalizedDescriptionStatus.Rejected;
+
+	/// <summary>
+	/// Reinstating a rejected row undoes its rejection: the receipt items and templates the rejection unlinked are
+	/// linked back, where nothing has changed them since.
+	/// </summary>
+	public static bool RestoresLinks(NormalizedDescriptionStatus from, NormalizedDescriptionStatus to) =>
+		from == NormalizedDescriptionStatus.Rejected && to == NormalizedDescriptionStatus.Active;
 }

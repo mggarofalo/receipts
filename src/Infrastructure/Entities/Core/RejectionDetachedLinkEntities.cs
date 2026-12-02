@@ -1,0 +1,31 @@
+using Domain.NormalizedDescriptions;
+
+namespace Infrastructure.Entities.Core;
+
+/// <summary>
+/// A receipt item that rejecting a normalized description unlinked, kept so reinstating the row can link it back.
+/// Written by <c>NormalizedDescriptionStatusWriter</c> on rejection and removed on reinstatement. Not backed up.
+/// </summary>
+public sealed class RejectionDetachedItemEntity
+{
+	public Guid NormalizedDescriptionId { get; set; }
+	public Guid ReceiptItemId { get; set; }
+
+	/// <summary>The item's text at rejection. An item edited since is no longer the purchase the row was rejected for.</summary>
+	public string Description { get; set; } = string.Empty;
+
+	/// <summary>How the item came to be linked, so reinstatement keeps that provenance where it still holds.</summary>
+	public NormalizationOrigin Origin { get; set; }
+}
+
+/// <summary>
+/// An item template that rejecting a normalized description unlinked, kept so reinstating the row can link it back.
+/// </summary>
+public sealed class RejectionDetachedTemplateEntity
+{
+	public Guid NormalizedDescriptionId { get; set; }
+	public Guid ItemTemplateId { get; set; }
+
+	/// <summary>The template's name at rejection. A template renamed since names something else.</summary>
+	public string Name { get; set; } = string.Empty;
+}

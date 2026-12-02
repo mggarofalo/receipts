@@ -2659,6 +2659,277 @@ public class NormalizedDescriptionServiceTests
 		return embedding;
 	}
 
+	// ── RECEIPTS-1204: reinstating a rejected row links back what its rejection unlinked ──
+
+	[Fact]
+	public async Task UpdateStatusAsync_ReinstatingARejectedRow_RelinksItsLiveAndTrashedItemsAndTemplates()
+	{
+		// Arrange
+		Guid rowId = Guid.NewGuid();
+		Guid liveItemId = Guid.NewGuid();
+		Guid trashedItemId = Guid.NewGuid();
+		Guid templateId = Guid.NewGuid();
+		using (ApplicationDbContext seed = _contextFactory.CreateDbContext())
+		{
+			seed.NormalizedDescriptions.Add(BuildDescription(rowId, "Gallon of Milk", NormalizedDescriptionStatus.Active));
+			ReceiptItemEntity trashed = BuildReceiptItem(trashedItemId, Guid.NewGuid(), "gallon milk", rowId);
+			trashed.DeletedAt = DateTimeOffset.UtcNow;
+			seed.ReceiptItems.AddRange(BuildReceiptItem(liveItemId, Guid.NewGuid(), "gallon milk", rowId), trashed);
+			seed.ItemTemplates.Add(new ItemTemplateEntity { Id = templateId, Name = "Gallon of Milk", NormalizedDescriptionId = rowId });
+			await SaveSeedAsync(seed);
+		}
+
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher(), TimeProvider.System);
+		(await service.UpdateStatusAsync(rowId, NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.Rejected, CancellationToken.None))
+			.Outcome.Should().Be(NormalizedDescriptionStatusChangeOutcome.Changed);
+
+		// Act
+		NormalizedDescriptionStatusChange change = await service.UpdateStatusAsync(
+			rowId, NormalizedDescriptionStatus.Rejected, NormalizedDescriptionStatus.Active, CancellationToken.None);
+
+		// Assert
+		change.Should().Be(new NormalizedDescriptionStatusChange(NormalizedDescriptionStatusChangeOutcome.Changed, NormalizedDescriptionStatus.Active));
+		using ApplicationDbContext verify = _contextFactory.CreateDbContext();
+		List<ReceiptItemEntity> items = await verify.ReceiptItems.IgnoreQueryFilters().IgnoreAutoIncludes()
+			.Where(item => item.Id == liveItemId || item.Id == trashedItemId).ToListAsync();
+		items.Should().HaveCount(2);
+		items.Should().OnlyContain(item => item.NormalizedDescriptionId == rowId);
+		items.Single(item => item.Id == trashedItemId).DeletedAt.Should().NotBeNull("reinstating relinks a trashed item without restoring it");
+		(await verify.ItemTemplates.IgnoreQueryFilters().SingleAsync(t => t.Id == templateId)).NormalizedDescriptionId.Should().Be(rowId);
+		(await verify.RejectionDetachedItems.CountAsync()).Should().Be(0);
+		(await verify.RejectionDetachedTemplates.CountAsync()).Should().Be(0);
+		Dictionary<string, string?> fields = await RestoreAuditFieldsAsync(verify, rowId);
+		fields["relinkedItemCount"].Should().Be("2");
+		fields["keptItemCount"].Should().Be("0");
+		fields["relinkedTemplateCount"].Should().Be("1");
+		fields["keptTemplateCount"].Should().Be("0");
+	}
+
+	[Fact]
+	public async Task UpdateStatusAsync_ToRejected_RecordsEachUnlinkedItemAndTemplate()
+	{
+		// Arrange
+		Guid rowId = Guid.NewGuid();
+		Guid automaticItemId = Guid.NewGuid();
+		Guid manualItemId = Guid.NewGuid();
+		Guid templateId = Guid.NewGuid();
+		using (ApplicationDbContext seed = _contextFactory.CreateDbContext())
+		{
+			seed.NormalizedDescriptions.Add(BuildDescription(rowId, "Gallon of Milk", NormalizedDescriptionStatus.Active));
+			seed.ReceiptItems.AddRange(
+				BuildReceiptItemWithOrigin(automaticItemId, "gallon milk", rowId, NormalizationOrigin.Automatic),
+				BuildReceiptItem(manualItemId, Guid.NewGuid(), "milk gal", rowId));
+			seed.ItemTemplates.Add(new ItemTemplateEntity { Id = templateId, Name = "Gallon of Milk", NormalizedDescriptionId = rowId });
+			await SaveSeedAsync(seed);
+		}
+
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher(), TimeProvider.System);
+
+		// Act
+		await service.UpdateStatusAsync(rowId, NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.Rejected, CancellationToken.None);
+
+		// Assert
+		using ApplicationDbContext verify = _contextFactory.CreateDbContext();
+		List<RejectionDetachedItemEntity> itemRecords = await verify.RejectionDetachedItems.ToListAsync();
+		itemRecords.Should().BeEquivalentTo(new[]
+		{
+			new RejectionDetachedItemEntity { NormalizedDescriptionId = rowId, ReceiptItemId = automaticItemId, Description = "gallon milk", Origin = NormalizationOrigin.Automatic },
+			new RejectionDetachedItemEntity { NormalizedDescriptionId = rowId, ReceiptItemId = manualItemId, Description = "milk gal", Origin = NormalizationOrigin.Manual },
+		});
+		RejectionDetachedTemplateEntity templateRecord = (await verify.RejectionDetachedTemplates.ToListAsync()).Should().ContainSingle().Subject;
+		templateRecord.Should().BeEquivalentTo(new RejectionDetachedTemplateEntity { NormalizedDescriptionId = rowId, ItemTemplateId = templateId, Name = "Gallon of Milk" });
+	}
+
+	[Fact]
+	public async Task UpdateStatusAsync_ReinstatingARejectedRow_KeepsLinksChangedSinceTheRejection()
+	{
+		// Arrange
+		Guid rowId = Guid.NewGuid();
+		Guid otherRowId = Guid.NewGuid();
+		Guid untouchedItemId = Guid.NewGuid();
+		Guid editedItemId = Guid.NewGuid();
+		Guid relinkedElsewhereItemId = Guid.NewGuid();
+		Guid untouchedTemplateId = Guid.NewGuid();
+		Guid renamedTemplateId = Guid.NewGuid();
+		using (ApplicationDbContext seed = _contextFactory.CreateDbContext())
+		{
+			seed.NormalizedDescriptions.AddRange(
+				BuildDescription(rowId, "Gallon of Milk", NormalizedDescriptionStatus.Active),
+				BuildDescription(otherRowId, "Whole Milk", NormalizedDescriptionStatus.Active));
+			seed.ReceiptItems.AddRange(
+				BuildReceiptItem(untouchedItemId, Guid.NewGuid(), "gallon milk", rowId),
+				BuildReceiptItem(editedItemId, Guid.NewGuid(), "gallon milk", rowId),
+				BuildReceiptItem(relinkedElsewhereItemId, Guid.NewGuid(), "gallon milk", rowId));
+			seed.ItemTemplates.AddRange(
+				new ItemTemplateEntity { Id = untouchedTemplateId, Name = "Gallon of Milk", NormalizedDescriptionId = rowId },
+				new ItemTemplateEntity { Id = renamedTemplateId, Name = "Milk gallon", NormalizedDescriptionId = rowId });
+			await SaveSeedAsync(seed);
+		}
+
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher(), TimeProvider.System);
+		await service.UpdateStatusAsync(rowId, NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.Rejected, CancellationToken.None);
+
+		using (ApplicationDbContext change = _contextFactory.CreateDbContext())
+		{
+			(await change.ReceiptItems.SingleAsync(item => item.Id == editedItemId)).Description = "oat milk";
+			(await change.ReceiptItems.SingleAsync(item => item.Id == relinkedElsewhereItemId)).NormalizedDescriptionId = otherRowId;
+			(await change.ItemTemplates.SingleAsync(t => t.Id == renamedTemplateId)).Name = "Oat Milk";
+			await change.SaveChangesAsync();
+		}
+
+		// Act
+		await service.UpdateStatusAsync(rowId, NormalizedDescriptionStatus.Rejected, NormalizedDescriptionStatus.Active, CancellationToken.None);
+
+		// Assert: a later decision about an item or template outranks reinstating an old row.
+		using ApplicationDbContext verify = _contextFactory.CreateDbContext();
+		Dictionary<Guid, ReceiptItemEntity> items = await verify.ReceiptItems.IgnoreQueryFilters().IgnoreAutoIncludes()
+			.Where(item => item.Id == untouchedItemId || item.Id == editedItemId || item.Id == relinkedElsewhereItemId)
+			.ToDictionaryAsync(item => item.Id);
+		items[untouchedItemId].NormalizedDescriptionId.Should().Be(rowId);
+		items[editedItemId].NormalizedDescriptionId.Should().BeNull();
+		items[editedItemId].Description.Should().Be("oat milk");
+		items[relinkedElsewhereItemId].NormalizedDescriptionId.Should().Be(otherRowId);
+		Dictionary<Guid, ItemTemplateEntity> templates = await verify.ItemTemplates.IgnoreQueryFilters()
+			.Where(t => t.Id == untouchedTemplateId || t.Id == renamedTemplateId).ToDictionaryAsync(t => t.Id);
+		templates[untouchedTemplateId].NormalizedDescriptionId.Should().Be(rowId);
+		templates[renamedTemplateId].NormalizedDescriptionId.Should().BeNull();
+		(await verify.RejectionDetachedItems.CountAsync()).Should().Be(0, "every record is settled by the reinstatement, relinked or not");
+		(await verify.RejectionDetachedTemplates.CountAsync()).Should().Be(0);
+		Dictionary<string, string?> fields = await RestoreAuditFieldsAsync(verify, rowId);
+		fields["relinkedItemCount"].Should().Be("1");
+		fields["keptItemCount"].Should().Be("2");
+		fields["relinkedTemplateCount"].Should().Be("1");
+		fields["keptTemplateCount"].Should().Be("1");
+	}
+
+	[Theory]
+	[InlineData(NormalizationOrigin.Automatic, NormalizationOrigin.Automatic)]
+	[InlineData(NormalizationOrigin.Template, NormalizationOrigin.Template)]
+	[InlineData(NormalizationOrigin.Mapped, NormalizationOrigin.Manual)]
+	[InlineData(NormalizationOrigin.Manual, NormalizationOrigin.Manual)]
+	public async Task UpdateStatusAsync_ReinstatingARejectedRow_RestoresOnlyOriginsTheRejectionDidNotRevoke(
+		NormalizationOrigin before, NormalizationOrigin after)
+	{
+		// Arrange
+		Guid rowId = Guid.NewGuid();
+		Guid itemId = Guid.NewGuid();
+		using (ApplicationDbContext seed = _contextFactory.CreateDbContext())
+		{
+			seed.NormalizedDescriptions.Add(BuildDescription(rowId, "Gallon of Milk", NormalizedDescriptionStatus.Active));
+			seed.ReceiptItems.Add(BuildReceiptItemWithOrigin(itemId, "gallon milk", rowId, before));
+			await SaveSeedAsync(seed);
+		}
+
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher(), TimeProvider.System);
+		await service.UpdateStatusAsync(rowId, NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.Rejected, CancellationToken.None);
+
+		// Act
+		await service.UpdateStatusAsync(rowId, NormalizedDescriptionStatus.Rejected, NormalizedDescriptionStatus.Active, CancellationToken.None);
+
+		// Assert
+		using ApplicationDbContext verify = _contextFactory.CreateDbContext();
+		ReceiptItemEntity item = await verify.ReceiptItems.IgnoreAutoIncludes().SingleAsync(i => i.Id == itemId);
+		item.NormalizedDescriptionId.Should().Be(rowId);
+		item.NormalizationOrigin.Should().Be(after);
+		item.NormalizationMappingId.Should().BeNull();
+	}
+
+	[Fact]
+	public async Task GetOrCreateForTemplateAsync_ReinstatingARejectedRow_RelinksWhatTheRejectionUnlinked()
+	{
+		// Arrange
+		Guid rowId = Guid.NewGuid();
+		Guid itemId = Guid.NewGuid();
+		Guid templateId = Guid.NewGuid();
+		using (ApplicationDbContext seed = _contextFactory.CreateDbContext())
+		{
+			seed.NormalizedDescriptions.Add(BuildDescription(rowId, "Gallon of Milk", NormalizedDescriptionStatus.Active));
+			seed.ReceiptItems.Add(BuildReceiptItem(itemId, Guid.NewGuid(), "gallon milk", rowId));
+			seed.ItemTemplates.Add(new ItemTemplateEntity { Id = templateId, Name = "Gallon of Milk", NormalizedDescriptionId = rowId });
+			await SaveSeedAsync(seed);
+		}
+
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher(), TimeProvider.System);
+		await service.UpdateStatusAsync(rowId, NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.Rejected, CancellationToken.None);
+
+		// Act
+		NormalizedDescription result = await service.GetOrCreateForTemplateAsync("Gallon of Milk", CancellationToken.None);
+
+		// Assert
+		result.Id.Should().Be(rowId);
+		result.Status.Should().Be(NormalizedDescriptionStatus.Active);
+		using ApplicationDbContext verify = _contextFactory.CreateDbContext();
+		(await verify.ReceiptItems.IgnoreAutoIncludes().SingleAsync(i => i.Id == itemId)).NormalizedDescriptionId.Should().Be(rowId);
+		(await verify.ItemTemplates.SingleAsync(t => t.Id == templateId)).NormalizedDescriptionId.Should().Be(rowId);
+		(await verify.RejectionDetachedItems.CountAsync()).Should().Be(0);
+		(await verify.RejectionDetachedTemplates.CountAsync()).Should().Be(0);
+		(await RestoreAuditFieldsAsync(verify, rowId))["relinkedItemCount"].Should().Be("1");
+	}
+
+	[Fact]
+	public async Task UpdateStatusAsync_RejectingARowWithStaleRecords_ReplacesThemWithThisRejectionsSet()
+	{
+		// Arrange: records left behind by a reinstatement that predates them — one for an item still
+		// linked (same key as the record this rejection writes) and one for an item and template no
+		// longer linked to the row.
+		Guid rowId = Guid.NewGuid();
+		Guid linkedItemId = Guid.NewGuid();
+		Guid staleItemId = Guid.NewGuid();
+		Guid linkedTemplateId = Guid.NewGuid();
+		Guid staleTemplateId = Guid.NewGuid();
+		using (ApplicationDbContext seed = _contextFactory.CreateDbContext())
+		{
+			seed.NormalizedDescriptions.Add(BuildDescription(rowId, "Gallon of Milk", NormalizedDescriptionStatus.Active));
+			seed.ReceiptItems.AddRange(
+				BuildReceiptItem(linkedItemId, Guid.NewGuid(), "gallon milk", rowId),
+				BuildReceiptItem(staleItemId, Guid.NewGuid(), "old milk", null));
+			seed.ItemTemplates.AddRange(
+				new ItemTemplateEntity { Id = linkedTemplateId, Name = "Gallon of Milk", NormalizedDescriptionId = rowId },
+				new ItemTemplateEntity { Id = staleTemplateId, Name = "Old Milk" });
+			seed.RejectionDetachedItems.AddRange(
+				new RejectionDetachedItemEntity { NormalizedDescriptionId = rowId, ReceiptItemId = linkedItemId, Description = "stale text", Origin = NormalizationOrigin.Mapped },
+				new RejectionDetachedItemEntity { NormalizedDescriptionId = rowId, ReceiptItemId = staleItemId, Description = "old milk", Origin = NormalizationOrigin.Manual });
+			seed.RejectionDetachedTemplates.AddRange(
+				new RejectionDetachedTemplateEntity { NormalizedDescriptionId = rowId, ItemTemplateId = linkedTemplateId, Name = "stale name" },
+				new RejectionDetachedTemplateEntity { NormalizedDescriptionId = rowId, ItemTemplateId = staleTemplateId, Name = "Old Milk" });
+			await SaveSeedAsync(seed);
+		}
+
+		NormalizedDescriptionService service = new(_contextFactory, _embeddingServiceMock.Object, _mapper, new NullCommittedChangePublisher(), TimeProvider.System);
+
+		// Act
+		Func<Task<NormalizedDescriptionStatusChange>> act = () => service.UpdateStatusAsync(
+			rowId, NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.Rejected, CancellationToken.None);
+
+		// Assert
+		(await act.Should().NotThrowAsync()).Subject.Outcome.Should().Be(NormalizedDescriptionStatusChangeOutcome.Changed);
+		using ApplicationDbContext verify = _contextFactory.CreateDbContext();
+		RejectionDetachedItemEntity itemRecord = (await verify.RejectionDetachedItems.ToListAsync()).Should().ContainSingle().Subject;
+		itemRecord.Should().BeEquivalentTo(new RejectionDetachedItemEntity { NormalizedDescriptionId = rowId, ReceiptItemId = linkedItemId, Description = "gallon milk", Origin = NormalizationOrigin.Manual });
+		RejectionDetachedTemplateEntity templateRecord = (await verify.RejectionDetachedTemplates.ToListAsync()).Should().ContainSingle().Subject;
+		templateRecord.Should().BeEquivalentTo(new RejectionDetachedTemplateEntity { NormalizedDescriptionId = rowId, ItemTemplateId = linkedTemplateId, Name = "Gallon of Milk" });
+	}
+
+	private static async Task<Dictionary<string, string?>> RestoreAuditFieldsAsync(ApplicationDbContext context, Guid rowId)
+	{
+		string entityId = rowId.ToString();
+		List<AuditLogEntity> entries = await context.AuditLogs
+			.Where(a => a.EntityType == "NormalizedDescription" && a.EntityId == entityId)
+			.ToListAsync();
+		AuditLogEntity restore = entries.Should().ContainSingle(a => a.GetChanges()
+			.Any(c => c.FieldName == "operation" && c.NewValue == "RestoreRejectedLinks")).Subject;
+		restore.Action.Should().Be(AuditAction.Update);
+		return restore.GetChanges().ToDictionary(c => c.FieldName, c => c.NewValue);
+	}
+
+	private static ReceiptItemEntity BuildReceiptItemWithOrigin(Guid id, string description, Guid normalizedId, NormalizationOrigin origin)
+	{
+		ReceiptItemEntity item = BuildReceiptItem(id, Guid.NewGuid(), description, normalizedId);
+		item.NormalizationOrigin = origin;
+		item.NormalizationAssignmentId = Guid.NewGuid();
+		return item;
+	}
+
 	private sealed class LaneRecordingEmbeddingService : IEmbeddingService, IBackgroundEmbeddingService
 	{
 		public bool IsConfigured => true;

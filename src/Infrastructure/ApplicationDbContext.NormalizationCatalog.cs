@@ -11,6 +11,8 @@ public partial class ApplicationDbContext
 	public DbSet<NormalizationCatalogMemberEntity> NormalizationCatalogMembers { get; set; } = null!;
 	public DbSet<PendingNamePromotionEntity> PendingNamePromotions { get; set; } = null!;
 	public DbSet<PendingNamePromotionEntryEntity> PendingNamePromotionEntries { get; set; } = null!;
+	public DbSet<RejectionDetachedItemEntity> RejectionDetachedItems { get; set; } = null!;
+	public DbSet<RejectionDetachedTemplateEntity> RejectionDetachedTemplates { get; set; } = null!;
 
 	private void PrepareNormalizationProvenance()
 	{

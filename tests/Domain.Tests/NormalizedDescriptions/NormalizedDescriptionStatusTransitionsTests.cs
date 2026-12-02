@@ -45,4 +45,14 @@ public sealed class NormalizedDescriptionStatusTransitionsTests
 	[InlineData(NormalizedDescriptionStatus.Active, false)]
 	public void DetachesLinks_OnlyRejection(NormalizedDescriptionStatus to, bool expected)
 		=> NormalizedDescriptionStatusTransitions.DetachesLinks(to).Should().Be(expected);
+
+	[Theory]
+	[InlineData(NormalizedDescriptionStatus.Rejected, NormalizedDescriptionStatus.Active, true)]
+	[InlineData(NormalizedDescriptionStatus.PendingReview, NormalizedDescriptionStatus.Active, false)]
+	[InlineData(NormalizedDescriptionStatus.PendingReview, NormalizedDescriptionStatus.Rejected, false)]
+	[InlineData(NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.PendingReview, false)]
+	[InlineData(NormalizedDescriptionStatus.Active, NormalizedDescriptionStatus.Rejected, false)]
+	[InlineData(NormalizedDescriptionStatus.Rejected, NormalizedDescriptionStatus.PendingReview, false)]
+	public void RestoresLinks_OnlyReinstatement(NormalizedDescriptionStatus from, NormalizedDescriptionStatus to, bool expected)
+		=> NormalizedDescriptionStatusTransitions.RestoresLinks(from, to).Should().Be(expected);
 }
