@@ -959,6 +959,35 @@ describe("MergeCardsDialog", () => {
       expectFreshDialog();
     });
 
+    it("deletes the account once when the caller closes during a rename that then succeeds", async () => {
+      businessPost
+        .mockResolvedValueOnce(createdResponse)
+        .mockResolvedValueOnce(mergeRejected);
+      const user = userEvent.setup();
+      const { setOpen } = renderCallerControlled();
+      await fillAndSubmitNewAccount(user);
+      // The rejected merge leaves the dialog open and still owning the account.
+      await vi.waitFor(() => expect(callsTo("/api/cards/merge")).toHaveLength(1));
+
+      const rename = deferred<unknown>();
+      (client.PUT as Mock).mockReturnValueOnce(rename.promise);
+      const nameInput = screen.getByLabelText(/new account name/i);
+      await user.clear(nameInput);
+      await user.type(nameInput, "Corrected Account");
+      await user.click(screen.getByRole("button", { name: /^merge$/i }));
+      await vi.waitFor(() => expect(client.PUT).toHaveBeenCalledTimes(1));
+
+      // No merge is in flight, so the close releases the account straight away.
+      setOpen(false);
+      await vi.waitFor(() => expect(createdAccountDeletes()).toHaveLength(1));
+
+      // A late rename must not bring the deleted account back to be released again.
+      rename.resolve(okEmpty);
+      await letAttemptSettle();
+      expect(createdAccountDeletes()).toHaveLength(1);
+      expect(callsTo("/api/cards/merge")).toHaveLength(1);
+    });
+
     it("deletes the account once when the caller reopens mid-merge and the abandoned merge then conflicts", async () => {
       const merge = deferred<unknown>();
       businessPost.mockImplementation((url: string) =>
