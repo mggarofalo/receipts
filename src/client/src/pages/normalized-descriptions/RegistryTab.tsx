@@ -16,6 +16,7 @@ import {
   useNormalizedDescriptions,
 } from "@/hooks/useNormalizedDescriptions";
 import { useServerPagination } from "@/hooks/useServerPagination";
+import { useDialogState } from "@/hooks/useDialogState";
 import { useState } from "react";
 import { MergeDialog } from "./MergeDialog";
 import {
@@ -37,6 +38,12 @@ import type { NormalizedDescription } from "./types";
  * of a few thousand descriptions. And the tab stopped being read-only: it is the only place an
  * already-approved entry can be corrected, so without actions here every approval was permanent.
  */
+// One target dialog at a time: the row action that opened it, and the row.
+type DescriptionDialog = {
+  kind: "merge" | "split" | "retire";
+  target: NormalizedDescription;
+};
+
 export function RegistryTab() {
   const pagination = useServerPagination({
     tableId: "normalized-registry",
@@ -52,14 +59,11 @@ export function RegistryTab() {
     limit: pagination.limit,
   });
 
-  const [mergeTarget, setMergeTarget] = useState<NormalizedDescription | null>(
-    null,
-  );
-  const [splitTarget, setSplitTarget] = useState<NormalizedDescription | null>(
-    null,
-  );
-  const [retireTarget, setRetireTarget] =
-    useState<NormalizedDescription | null>(null);
+  const { dialog, open: openDialog, close: closeDialog } =
+    useDialogState<DescriptionDialog>();
+  const mergeTarget = dialog?.kind === "merge" ? dialog.target : null;
+  const splitTarget = dialog?.kind === "split" ? dialog.target : null;
+  const retireTarget = dialog?.kind === "retire" ? dialog.target : null;
 
   function handleSearchChange(value: string) {
     setSearch(value);
@@ -157,12 +161,12 @@ export function RegistryTab() {
                     <ActionButton
                       label="Merge into…"
                       hint={mergeHint(row.linkedItemCount)}
-                      onClick={() => setMergeTarget(row)}
+                      onClick={() => openDialog({ kind: "merge", target: row })}
                     />
                     <ActionButton
                       label="Split"
                       hint="Move some of the linked items into a new entry of their own. Everything you leave unselected stays here."
-                      onClick={() => setSplitTarget(row)}
+                      onClick={() => openDialog({ kind: "split", target: row })}
                     />
                     {/* Send back to review rather than reject: an entry that looks wrong on
                         second thought is a judgement to redo, not a decision to record. Reject
@@ -170,7 +174,7 @@ export function RegistryTab() {
                     <ActionButton
                       label="Send back to review"
                       hint={`Put this back in the review queue. Nothing is unlinked — its ${itemsPhrase(row.linkedItemCount)} stay attached — but its spending is reported as unreviewed again until you approve it.`}
-                      onClick={() => setRetireTarget(row)}
+                      onClick={() => openDialog({ kind: "retire", target: row })}
                     />
                   </TableCell>
                 </TableRow>
@@ -193,21 +197,21 @@ export function RegistryTab() {
         <MergeDialog
           key={mergeTarget.id}
           source={mergeTarget}
-          onClose={() => setMergeTarget(null)}
+          onClose={() => closeDialog("merge")}
         />
       )}
       {splitTarget && (
         <SplitDialog
           key={splitTarget.id}
           source={splitTarget}
-          onClose={() => setSplitTarget(null)}
+          onClose={() => closeDialog("split")}
         />
       )}
       {retireTarget && (
         <RetireDialog
           key={retireTarget.id}
           source={retireTarget}
-          onClose={() => setRetireTarget(null)}
+          onClose={() => closeDialog("retire")}
         />
       )}
     </div>
