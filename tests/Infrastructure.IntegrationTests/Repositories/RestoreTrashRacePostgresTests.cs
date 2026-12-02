@@ -2,6 +2,7 @@ using Common;
 using FluentAssertions;
 using Infrastructure.Entities.Core;
 using Infrastructure.IntegrationTests.Fixtures;
+using Infrastructure.Interfaces;
 using Infrastructure.Interfaces.Repositories;
 using Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -13,7 +14,8 @@ namespace Infrastructure.IntegrationTests.Repositories;
 // Restores of transactions, adjustments, receipt items and item templates racing Empty Trash.
 // Each restore takes the write gate Empty Trash holds, then locks and re-reads its row: one queued
 // behind Empty Trash reports not found instead of failing on a purged row, and Empty Trash queued
-// behind a transaction restore keeps the transaction and its YNAB sync records.
+// behind a transaction restore keeps the transaction and its YNAB sync records. Empty Trash also
+// meets writers that skip the gate and write while it waits for a transaction's lock.
 [Trait("Category", "Integration")]
 [Trait("Prerequisite", "Postgres")]
 public class RestoreTrashRacePostgresTests(PostgresFixture server) : TrashRacePostgresTest(server), IClassFixture<PostgresFixture>
@@ -146,6 +148,103 @@ public class RestoreTrashRacePostgresTests(PostgresFixture server) : TrashRacePo
 	}
 
 	[Fact]
+	public async Task EmptyTrash_WhenAnUngatedWriterHoldingTheLockRevivesTheTransaction_KeepsItAndItsSyncRecords()
+	{
+		// Arrange — the session holding the transaction's row lock never takes the write gate, so
+		// unlike a restore it is not held back by Empty Trash: it revives the transaction and its
+		// trashed sync record and commits while Empty Trash waits for that lock. Empty Trash decides
+		// from the row it re-reads under the lock, so it finds the transaction live and leaves it whole.
+		(TransactionEntity transaction, YnabSyncRecordEntity cascaded, YnabSyncRecordEntity active) = await SeedTrashedTransactionAsync();
+		using CancellationTokenSource deadline = new(Deadline);
+
+		await using ApplicationDbContext holder = fixture.CreateDbContext();
+		IDbContextTransaction held = await holder.Database.BeginTransactionAsync(deadline.Token);
+		Task? purge = null;
+		try
+		{
+			await LockRowAsync<TransactionEntity>(holder, transaction.Id, deadline.Token);
+			purge = PurgeAsync(deadline.Token);
+			await AssertBlockedByAsync(holder, purge, deadline.Token);
+
+			// Act
+			TransactionEntity revived = await holder.Transactions.IgnoreQueryFilters()
+				.SingleAsync(row => row.Id == transaction.Id, deadline.Token);
+			YnabSyncRecordEntity revivedSync = await holder.YnabSyncRecords.IgnoreQueryFilters()
+				.SingleAsync(row => row.Id == cascaded.Id, deadline.Token);
+			ClearSoftDelete(revived);
+			ClearSoftDelete(revivedSync);
+			await holder.SaveChangesAsync(deadline.Token);
+			await held.CommitAsync(deadline.Token);
+			await purge.WaitAsync(deadline.Token);
+		}
+		finally
+		{
+			await held.DisposeAsync();
+			await DrainAsync(purge);
+		}
+
+		// Assert
+		await using ApplicationDbContext verify = fixture.CreateDbContext();
+		TransactionEntity? stored = await verify.Transactions.IgnoreQueryFilters().SingleOrDefaultAsync(row => row.Id == transaction.Id);
+		stored.Should().NotBeNull("Empty Trash must not purge a transaction revived while it waited for its lock");
+		stored!.DeletedAt.Should().BeNull();
+		List<YnabSyncRecordEntity> syncRecords = await verify.YnabSyncRecords.IgnoreQueryFilters()
+			.Where(row => row.LocalTransactionId == transaction.Id).ToListAsync();
+		syncRecords.Select(row => row.Id).Should().BeEquivalentTo([cascaded.Id, active.Id], "a live transaction keeps its YNAB sync history");
+		syncRecords.Should().OnlyContain(row => row.DeletedAt == null);
+	}
+
+	[Fact]
+	public async Task EmptyTrash_WhenATrashedReceiptsTransactionIsTrashedWhileItWaits_KeepsThatReceiptAndPurgesTheRest()
+	{
+		// Arrange — a trashed receipt still holding a live transaction with a sync record (the
+		// admission guard keeps this out of new data). The transaction is trashed after Empty Trash
+		// read its candidates, so it is not purged. Before the fix the receipt was purged anyway: its
+		// FK cascade took the transaction, the sync record failed the YnabSyncRecords FK, and the
+		// whole Empty Trash rolled back.
+		(TransactionEntity waitedFor, _, _) = await SeedTrashedTransactionAsync();
+		ReceiptEntity receipt = await SeedReceiptAsync();
+		(TransactionEntity late, YnabSyncRecordEntity lateSync) = await SeedLiveTransactionAsync(receipt.Id, waitedFor.CardId);
+		await using (ApplicationDbContext trash = fixture.CreateDbContext())
+		{
+			await trash.Receipts.IgnoreQueryFilters().Where(row => row.Id == receipt.Id)
+				.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.DeletedAt, DateTimeOffset.UtcNow));
+		}
+		using CancellationTokenSource deadline = new(Deadline);
+
+		await using ApplicationDbContext holder = fixture.CreateDbContext();
+		IDbContextTransaction held = await holder.Database.BeginTransactionAsync(deadline.Token);
+		Task? purge = null;
+		try
+		{
+			await LockRowAsync<TransactionEntity>(holder, waitedFor.Id, deadline.Token);
+			purge = PurgeAsync(deadline.Token);
+			await AssertBlockedByAsync(holder, purge, deadline.Token);
+
+			// Act
+			await new TransactionRepository(Factory()).DeleteAsync([late.Id], deadline.Token).WaitAsync(deadline.Token);
+			await held.RollbackAsync(deadline.Token);
+			await purge.WaitAsync(deadline.Token);
+		}
+		finally
+		{
+			await held.DisposeAsync();
+			await DrainAsync(purge);
+		}
+
+		// Assert
+		await using ApplicationDbContext verify = fixture.CreateDbContext();
+		(await verify.Transactions.IgnoreQueryFilters().AnyAsync(row => row.Id == waitedFor.Id)).Should().BeFalse("the locked candidate is purged");
+		ReceiptEntity? keptReceipt = await verify.Receipts.IgnoreQueryFilters().SingleOrDefaultAsync(row => row.Id == receipt.Id);
+		keptReceipt.Should().NotBeNull("a receipt whose transaction was not purged stays in the trash");
+		keptReceipt!.DeletedAt.Should().NotBeNull();
+		TransactionEntity? keptTransaction = await verify.Transactions.IgnoreQueryFilters().SingleOrDefaultAsync(row => row.Id == late.Id);
+		keptTransaction.Should().NotBeNull();
+		keptTransaction!.DeletedAt.Should().NotBeNull();
+		(await verify.YnabSyncRecords.IgnoreQueryFilters().AnyAsync(row => row.Id == lateSync.Id)).Should().BeTrue();
+	}
+
+	[Fact]
 	public async Task AdjustmentRestore_QueuedBehindEmptyTrash_ReturnsFalse()
 	{
 		// Arrange
@@ -271,6 +370,15 @@ public class RestoreTrashRacePostgresTests(PostgresFixture server) : TrashRacePo
 			await DrainAsync(purge);
 			await DrainAsync(restore);
 		}
+	}
+
+	/// <summary>Revives a row the way a backup import's upsert does, without a restore's write gate.</summary>
+	private static void ClearSoftDelete(ISoftDeletable row)
+	{
+		row.DeletedAt = null;
+		row.DeletedByUserId = null;
+		row.DeletedByApiKeyId = null;
+		row.CascadeDeletedByParentId = null;
 	}
 
 	private async Task SeedAsync(Action<ApplicationDbContext> add)

@@ -90,9 +90,15 @@ public class TrashService(ApplicationDbContext context) : ITrashService
 			.Where(e => trashedTransactionIds.Contains(e.Id))
 			.ExecuteDeleteAsync(cancellationToken);
 
+		// Only receipts left with no transaction: the delete above took just the locked set. The
+		// Transactions -> Receipts FK cascades, so purging a receipt would also delete a transaction
+		// that is not in that set (one trashed after the candidates were read, or a live one), and
+		// that transaction's sync records would then fail the YnabSyncRecords FK and abort the whole
+		// purge. Such a receipt stays in the trash for a later Empty Trash.
 		await context.Receipts
 			.IgnoreQueryFilters()
-			.Where(e => e.DeletedAt != null && !retainedReceiptIds.Contains(e.Id))
+			.Where(e => e.DeletedAt != null && !retainedReceiptIds.Contains(e.Id)
+				&& !context.Transactions.IgnoreQueryFilters().Any(t => t.ReceiptId == e.Id))
 			.ExecuteDeleteAsync(cancellationToken);
 
 		await context.ItemTemplates
