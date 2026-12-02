@@ -21,6 +21,8 @@ steps, in this order.
 2. **Existing rows.** Every NeedsReview row with any evidence column set has those columns cleared. The rows are marked
    prepared for the migration's transaction (as a save does), so the guard does not rewrite them: the pending reason
    and the source hash stay, and the review-work row keeps its age.
+   Like any update of a purchase, the clear gives each touched row a new `NormalizationRevision`, so an AI proposal
+   pending for one of them is re-proposed.
 3. **Constraint.** `CK_ReceiptItems_ReviewEvidence` is replaced. Its NeedsReview branch now also requires all seven
    evidence columns to be null. The decided branches are unchanged.
 
