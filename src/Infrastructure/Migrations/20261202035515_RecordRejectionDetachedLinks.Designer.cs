@@ -13,7 +13,7 @@ using Pgvector;
 namespace Infrastructure.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20261202033005_RecordRejectionDetachedLinks")]
+    [Migration("20261202035515_RecordRejectionDetachedLinks")]
     partial class RecordRejectionDetachedLinks
     {
         /// <inheritdoc />
@@ -1700,6 +1700,9 @@ namespace Infrastructure.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("ReceiptItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AssignmentId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Description")

@@ -110,10 +110,22 @@ internal static class NormalizedDescriptionStatusWriter
 
 			record.Description = item.Description;
 			record.Origin = item.NormalizationOrigin;
+			record.AssignmentId = Guid.NewGuid();
+			// The same unassigned provenance a save would stamp, written here so the record knows the assignment id.
 			item.NormalizedDescriptionId = null;
+			item.NormalizationOrigin = NormalizationOrigin.Unassigned;
+			item.NormalizationMappingId = null;
+			item.NormalizationAssignmentId = record.AssignmentId;
 		}
 
 		context.RejectionDetachedItems.RemoveRange(staleItems.Values);
+
+		// This rejection is now the latest decision about these items and templates. A record an earlier rejection of
+		// another row left for them would let reinstating that row overrule this one.
+		Guid[] unlinkedItemIds = [.. items.Select(item => item.Id)];
+		context.RejectionDetachedItems.RemoveRange(await context.RejectionDetachedItems
+			.Where(detached => unlinkedItemIds.Contains(detached.ReceiptItemId) && detached.NormalizedDescriptionId != entity.Id)
+			.ToListAsync(cancellationToken));
 
 		// Templates declaring this text are unlinked too (RECEIPTS-881). The row survives as a
 		// tombstone, so nothing in the database forces this — a template would keep pointing at a
@@ -147,6 +159,10 @@ internal static class NormalizedDescriptionStatusWriter
 		}
 
 		context.RejectionDetachedTemplates.RemoveRange(staleTemplates.Values);
+		Guid[] unlinkedTemplateIds = [.. templates.Select(template => template.Id)];
+		context.RejectionDetachedTemplates.RemoveRange(await context.RejectionDetachedTemplates
+			.Where(detached => unlinkedTemplateIds.Contains(detached.ItemTemplateId) && detached.NormalizedDescriptionId != entity.Id)
+			.ToListAsync(cancellationToken));
 
 		// A rejection is a reviewer's judgement, not the mechanical status flip the automatic
 		// audit would record. Naming it explicitly keeps "who decided this text was garbage, and
@@ -182,18 +198,21 @@ internal static class NormalizedDescriptionStatusWriter
 		DateTimeOffset now,
 		CancellationToken cancellationToken)
 	{
-		List<RejectionDetachedItemEntity> detachedItems = await context.RejectionDetachedItems
+		// Lock the items and templates before reading the records that are acted on. Deleting an item or template
+		// cascades to its record, so a record read before the lock could already be gone by the time it is removed.
+		Guid[] itemIds = await context.RejectionDetachedItems.AsNoTracking()
 			.Where(detached => detached.NormalizedDescriptionId == entity.Id)
-			.ToListAsync(cancellationToken);
-		List<RejectionDetachedTemplateEntity> detachedTemplates = await context.RejectionDetachedTemplates
+			.Select(detached => detached.ReceiptItemId)
+			.ToArrayAsync(cancellationToken);
+		Guid[] templateIds = await context.RejectionDetachedTemplates.AsNoTracking()
 			.Where(detached => detached.NormalizedDescriptionId == entity.Id)
-			.ToListAsync(cancellationToken);
-		if (detachedItems.Count == 0 && detachedTemplates.Count == 0)
+			.Select(detached => detached.ItemTemplateId)
+			.ToArrayAsync(cancellationToken);
+		if (itemIds.Length == 0 && templateIds.Length == 0)
 		{
 			return;
 		}
 
-		Guid[] itemIds = [.. detachedItems.Select(detached => detached.ReceiptItemId)];
 		IQueryable<ReceiptItemEntity> itemQuery = context.Database.IsNpgsql()
 			? context.ReceiptItems.FromSqlInterpolated($"""
 				SELECT * FROM receipts."ReceiptItems" WHERE "Id" = ANY({itemIds})
@@ -203,12 +222,28 @@ internal static class NormalizedDescriptionStatusWriter
 		Dictionary<Guid, ReceiptItemEntity> items = await itemQuery.IgnoreQueryFilters().IgnoreAutoIncludes()
 			.ToDictionaryAsync(item => item.Id, cancellationToken);
 
+		IQueryable<ItemTemplateEntity> templateQuery = context.Database.IsNpgsql()
+			? context.ItemTemplates.FromSqlInterpolated($"""
+				SELECT * FROM library."ItemTemplates" WHERE "Id" = ANY({templateIds})
+				ORDER BY "Id" FOR UPDATE
+				""")
+			: context.ItemTemplates.Where(template => templateIds.Contains(template.Id));
+		Dictionary<Guid, ItemTemplateEntity> templates = await templateQuery.IgnoreQueryFilters()
+			.ToDictionaryAsync(template => template.Id, cancellationToken);
+
+		List<RejectionDetachedItemEntity> detachedItems = await context.RejectionDetachedItems
+			.Where(detached => detached.NormalizedDescriptionId == entity.Id)
+			.ToListAsync(cancellationToken);
+		List<RejectionDetachedTemplateEntity> detachedTemplates = await context.RejectionDetachedTemplates
+			.Where(detached => detached.NormalizedDescriptionId == entity.Id)
+			.ToListAsync(cancellationToken);
+
 		int relinkedItemCount = 0;
 		foreach (RejectionDetachedItemEntity detached in detachedItems)
 		{
 			if (items.TryGetValue(detached.ReceiptItemId, out ReceiptItemEntity? item)
 				&& item.NormalizedDescriptionId is null
-				&& item.NormalizationOrigin == NormalizationOrigin.Unassigned
+				&& item.NormalizationAssignmentId == detached.AssignmentId
 				&& item.Description == detached.Description)
 			{
 				item.NormalizedDescriptionId = entity.Id;
@@ -222,16 +257,6 @@ internal static class NormalizedDescriptionStatusWriter
 				relinkedItemCount++;
 			}
 		}
-
-		Guid[] templateIds = [.. detachedTemplates.Select(detached => detached.ItemTemplateId)];
-		IQueryable<ItemTemplateEntity> templateQuery = context.Database.IsNpgsql()
-			? context.ItemTemplates.FromSqlInterpolated($"""
-				SELECT * FROM library."ItemTemplates" WHERE "Id" = ANY({templateIds})
-				ORDER BY "Id" FOR UPDATE
-				""")
-			: context.ItemTemplates.Where(template => templateIds.Contains(template.Id));
-		Dictionary<Guid, ItemTemplateEntity> templates = await templateQuery.IgnoreQueryFilters()
-			.ToDictionaryAsync(template => template.Id, cancellationToken);
 
 		int relinkedTemplateCount = 0;
 		foreach (RejectionDetachedTemplateEntity detached in detachedTemplates)

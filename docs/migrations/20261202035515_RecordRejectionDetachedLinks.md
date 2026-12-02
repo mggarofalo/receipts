@@ -1,6 +1,6 @@
 # Migration: RecordRejectionDetachedLinks
 
-**Migration id:** `20261202033005_RecordRejectionDetachedLinks`
+**Migration id:** `20261202035515_RecordRejectionDetachedLinks`
 **Date:** 2026-12-02
 
 ## What it does
@@ -13,7 +13,7 @@ This migration adds two tables in the `matching` schema. Nothing else changes, a
 
 | Table | Key | Other columns |
 |---|---|---|
-| `RejectionDetachedItems` | `NormalizedDescriptionId`, `ReceiptItemId` | `Description` (the item's text at rejection), `Origin` (its `NormalizationOrigin` before rejection, checked by `CK_RejectionDetachedItems_Origin`) |
+| `RejectionDetachedItems` | `NormalizedDescriptionId`, `ReceiptItemId` | `Description` (the item's text at rejection), `Origin` (its `NormalizationOrigin` before rejection, checked by `CK_RejectionDetachedItems_Origin`), `AssignmentId` (the `NormalizationAssignmentId` the rejection gave the item) |
 | `RejectionDetachedTemplates` | `NormalizedDescriptionId`, `ItemTemplateId` | `Name` (the template's name at rejection) |
 
 Every foreign key cascades on delete. Hard-deleting the normalized description, the receipt item or the template removes
@@ -22,9 +22,11 @@ the record, because there is then nothing to relink or nowhere to relink it to.
 ## Behaviour that ships with it
 
 `NormalizedDescriptionStatusWriter` writes a record for each item (trashed ones included) and template a rejection
-unlinks. Reinstating the row links back each item that is still unlinked, still has origin `Unassigned` and still has the
-same description, and each template that is still unlinked and still has the same name. Anything changed since keeps its
-newer state. The records are then deleted, and a `RestoreRejectedLinks` audit entry gives the relinked and kept counts.
+unlinks. Reinstating the row links back each item that is still unlinked, still carries the assignment id the rejection
+gave it and still has the same description, and each template that is still unlinked and still has the same name. Any
+later link change, by hand or by review, gives an item a new assignment id, so anything changed since keeps its newer
+state. A rejection also drops records other rows hold for the items and templates it unlinks, because it is now the
+latest decision about them. The records are then deleted, and a `RestoreRejectedLinks` audit entry gives the relinked and kept counts.
 
 A relinked item awaits review again, through the ordinary save path. The rejection cleared its review evidence, and
 reinstatement does not create new evidence. Its origin is restored when it was `Automatic` or `Template` and becomes

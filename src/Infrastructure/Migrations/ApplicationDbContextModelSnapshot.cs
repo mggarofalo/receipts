@@ -1699,6 +1699,9 @@ namespace Infrastructure.Migrations
                     b.Property<Guid>("ReceiptItemId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid>("AssignmentId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasColumnType("text");

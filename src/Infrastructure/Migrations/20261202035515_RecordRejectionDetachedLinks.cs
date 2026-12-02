@@ -7,7 +7,7 @@ namespace Infrastructure.Migrations;
 
 /// <summary>
 /// Records the receipt items and templates a rejection unlinks, so reinstating the normalized description can link them
-/// back. Two new tables, no change to existing rows. See docs/migrations/20261202033005_RecordRejectionDetachedLinks.md.
+/// back. Two new tables, no change to existing rows. See docs/migrations/20261202035515_RecordRejectionDetachedLinks.md.
 /// </summary>
 public partial class RecordRejectionDetachedLinks : Migration
 {
@@ -22,7 +22,8 @@ public partial class RecordRejectionDetachedLinks : Migration
 				NormalizedDescriptionId = table.Column<Guid>(type: "uuid", nullable: false),
 				ReceiptItemId = table.Column<Guid>(type: "uuid", nullable: false),
 				Description = table.Column<string>(type: "text", nullable: false),
-				Origin = table.Column<string>(type: "text", maxLength: 32, nullable: false)
+				Origin = table.Column<string>(type: "text", maxLength: 32, nullable: false),
+				AssignmentId = table.Column<Guid>(type: "uuid", nullable: false)
 			},
 			constraints: table =>
 			{

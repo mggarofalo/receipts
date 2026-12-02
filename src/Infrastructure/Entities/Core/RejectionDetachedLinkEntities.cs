@@ -16,6 +16,12 @@ public sealed class RejectionDetachedItemEntity
 
 	/// <summary>How the item came to be linked, so reinstatement keeps that provenance where it still holds.</summary>
 	public NormalizationOrigin Origin { get; set; }
+
+	/// <summary>
+	/// The assignment the rejection gave the item. Every later link change, by hand or by review, gives it a new one,
+	/// so a match means nothing has decided anything about the item since.
+	/// </summary>
+	public Guid AssignmentId { get; set; }
 }
 
 /// <summary>
