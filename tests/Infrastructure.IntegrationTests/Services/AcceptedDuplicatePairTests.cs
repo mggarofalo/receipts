@@ -216,9 +216,11 @@ public class AcceptedDuplicatePairTests(PostgresFixture server) : IsolatedPostgr
 			(await seeded.AcceptedDuplicatePairs.CountAsync()).Should().Be(3);
 		}
 
-		// Act — soft-delete one receipt, then purge.
+		// Act — soft-delete one receipt with its transaction, as the receipt repository does, then
+		// purge. Empty Trash keeps a receipt that still holds a live transaction.
 		await using (ApplicationDbContext deleteContext = fixture.CreateDbContext())
 		{
+			await deleteContext.Transactions.IgnoreAutoIncludes().Where(t => t.ReceiptId == ids[2]).LoadAsync();
 			ReceiptEntity receipt = await deleteContext.Receipts.SingleAsync(r => r.Id == ids[2]);
 			deleteContext.Receipts.Remove(receipt);
 			await deleteContext.SaveChangesAsync();

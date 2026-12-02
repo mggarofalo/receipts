@@ -205,10 +205,23 @@ public class RestoreTrashRacePostgresTests(PostgresFixture server) : TrashRacePo
 		(TransactionEntity waitedFor, _, _) = await SeedTrashedTransactionAsync();
 		ReceiptEntity receipt = await SeedReceiptAsync();
 		(TransactionEntity late, YnabSyncRecordEntity lateSync) = await SeedLiveTransactionAsync(receipt.Id, waitedFor.CardId);
+		ReceiptItemEntity item = ReceiptItemEntityGenerator.Generate(receipt.Id);
+		AdjustmentEntity adjustment = AdjustmentEntityGenerator.Generate();
+		adjustment.ReceiptId = receipt.Id;
+		await SeedAsync(context =>
+		{
+			context.ReceiptItems.Add(item);
+			context.Adjustments.Add(adjustment);
+		});
 		await using (ApplicationDbContext trash = fixture.CreateDbContext())
 		{
+			DateTimeOffset trashedAt = DateTimeOffset.UtcNow;
 			await trash.Receipts.IgnoreQueryFilters().Where(row => row.Id == receipt.Id)
-				.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.DeletedAt, DateTimeOffset.UtcNow));
+				.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.DeletedAt, trashedAt));
+			await trash.ReceiptItems.IgnoreQueryFilters().Where(row => row.Id == item.Id)
+				.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.DeletedAt, trashedAt));
+			await trash.Adjustments.IgnoreQueryFilters().Where(row => row.Id == adjustment.Id)
+				.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.DeletedAt, trashedAt));
 		}
 		using CancellationTokenSource deadline = new(Deadline);
 
@@ -242,6 +255,10 @@ public class RestoreTrashRacePostgresTests(PostgresFixture server) : TrashRacePo
 		keptTransaction.Should().NotBeNull();
 		keptTransaction!.DeletedAt.Should().NotBeNull();
 		(await verify.YnabSyncRecords.IgnoreQueryFilters().AnyAsync(row => row.Id == lateSync.Id)).Should().BeTrue();
+		(await verify.ReceiptItems.IgnoreQueryFilters().AnyAsync(row => row.Id == item.Id)).Should().BeTrue(
+			"a receipt kept in the trash keeps its trashed items, so restoring it brings them back");
+		(await verify.Adjustments.IgnoreQueryFilters().AnyAsync(row => row.Id == adjustment.Id)).Should().BeTrue(
+			"a receipt kept in the trash keeps its trashed adjustments");
 	}
 
 	[Fact]
