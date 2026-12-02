@@ -1,8 +1,9 @@
 import { sumAmounts } from "@/lib/receipt-arithmetic";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { generateId } from "@/lib/id";
 import { formatCurrency } from "@/lib/format";
 import { useEnumMetadata } from "@/hooks/useEnumMetadata";
+import { useDialogState } from "@/hooks/useDialogState";
 import {
   AdjustmentForm,
   type AdjustmentFormValues,
@@ -37,12 +38,16 @@ interface AdjustmentsSectionProps {
   onChange: (adjustments: ReceiptAdjustment[]) => void;
 }
 
+type AdjustmentDialog =
+  | { kind: "create" }
+  | { kind: "edit"; adjustment: ReceiptAdjustment };
+
 export function AdjustmentsSection({
   adjustments,
   onChange,
 }: AdjustmentsSectionProps) {
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [editing, setEditing] = useState<ReceiptAdjustment | null>(null);
+  const { dialog, open, close } = useDialogState<AdjustmentDialog>();
+  const editing = dialog?.kind === "edit" ? dialog.adjustment : null;
   const { adjustmentTypeLabels } = useEnumMetadata();
 
   const total = useMemo(
@@ -51,13 +56,11 @@ export function AdjustmentsSection({
   );
 
   function openCreate() {
-    setEditing(null);
-    setDialogOpen(true);
+    open({ kind: "create" });
   }
 
   function openEdit(adjustment: ReceiptAdjustment) {
-    setEditing(adjustment);
-    setDialogOpen(true);
+    open({ kind: "edit", adjustment });
   }
 
   function handleSubmit(values: AdjustmentFormValues) {
@@ -72,7 +75,7 @@ export function AdjustmentsSection({
     } else {
       onChange([...adjustments, { id: generateId(), ...values }]);
     }
-    setDialogOpen(false);
+    close();
   }
 
   function handleRemove(id: string) {
@@ -157,7 +160,12 @@ export function AdjustmentsSection({
         </CardContent>
       )}
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog
+        open={dialog !== null}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) close();
+        }}
+      >
         <DialogContent aria-describedby={undefined}>
           <DialogHeader>
             <DialogTitle>
@@ -168,7 +176,7 @@ export function AdjustmentsSection({
             mode={editing ? "edit" : "create"}
             defaultValues={editing ?? undefined}
             onSubmit={handleSubmit}
-            onCancel={() => setDialogOpen(false)}
+            onCancel={() => close()}
           />
         </DialogContent>
       </Dialog>

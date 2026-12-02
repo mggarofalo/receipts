@@ -29,6 +29,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
+import { useDialogState } from "@/hooks/useDialogState";
 import {
   Table,
   TableBody,
@@ -63,6 +64,11 @@ interface ReceiptTransactionsCardProps {
   transactionsTotal: number;
 }
 
+type TransactionsDialog =
+  | { kind: "create" }
+  | { kind: "edit"; row: TransactionRow }
+  | { kind: "delete" };
+
 export function ReceiptTransactionsCard({
   receiptId,
   receiptDate,
@@ -82,9 +88,9 @@ export function ReceiptTransactionsCard({
     return map;
   }, [cards]);
 
-  const [createOpen, setCreateOpen] = useState(false);
-  const [editTxn, setEditTxn] = useState<TransactionRow | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  const { dialog, open: openDialog, close: closeDialog } =
+    useDialogState<TransactionsDialog>();
+  const editTxn = dialog?.kind === "edit" ? dialog.row : null;
   const [selectedTxns, setSelectedTxns] = useState<Set<string>>(new Set());
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
 
@@ -100,7 +106,7 @@ export function ReceiptTransactionsCard({
         },
       },
       {
-        onSuccess: () => setCreateOpen(false),
+        onSuccess: () => closeDialog("create"),
         onError: (error) => {
           const problem = parseProblemDetails(error);
           if (problem) setServerErrors(extractFieldErrors(problem));
@@ -122,7 +128,7 @@ export function ReceiptTransactionsCard({
         },
       },
       {
-        onSuccess: () => setEditTxn(null),
+        onSuccess: () => closeDialog("edit"),
         onError: (error) => {
           const problem = parseProblemDetails(error);
           if (problem) setServerErrors(extractFieldErrors(problem));
@@ -151,12 +157,12 @@ export function ReceiptTransactionsCard({
                 <Button
                   variant="destructive"
                   size="sm"
-                  onClick={() => setDeleteOpen(true)}
+                  onClick={() => openDialog({ kind: "delete" })}
                 >
                   Delete ({selectedTxns.size})
                 </Button>
               )}
-              <Button size="sm" onClick={() => { setServerErrors({}); setCreateOpen(true); }}>
+              <Button size="sm" onClick={() => { setServerErrors({}); openDialog({ kind: "create" }); }}>
                 Add Transaction
               </Button>
             </div>
@@ -239,7 +245,7 @@ export function ReceiptTransactionsCard({
                           aria-label="Edit"
                           onClick={() => {
                             setServerErrors({});
-                            setEditTxn(ta);
+                            openDialog({ kind: "edit", row: ta });
                           }}
                         >
                           <Pencil className="h-4 w-4" />
@@ -266,7 +272,12 @@ export function ReceiptTransactionsCard({
       </Card>
 
       {/* Create Dialog */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog
+        open={dialog?.kind === "create"}
+        onOpenChange={(open) => {
+          if (!open) closeDialog("create");
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Add Transaction</DialogTitle>
@@ -276,7 +287,7 @@ export function ReceiptTransactionsCard({
             defaultValues={receiptDate ? { date: receiptDate } : undefined}
             isSubmitting={createTransaction.isPending}
             serverErrors={serverErrors}
-            onCancel={() => setCreateOpen(false)}
+            onCancel={() => closeDialog("create")}
             onSubmit={handleCreate}
           />
         </DialogContent>
@@ -285,7 +296,9 @@ export function ReceiptTransactionsCard({
       {/* Edit Dialog */}
       <Dialog
         open={editTxn !== null}
-        onOpenChange={(open) => !open && setEditTxn(null)}
+        onOpenChange={(open) => {
+          if (!open) closeDialog("edit");
+        }}
       >
         <DialogContent>
           <DialogHeader>
@@ -302,7 +315,7 @@ export function ReceiptTransactionsCard({
               }}
               isSubmitting={updateTransaction.isPending}
               serverErrors={serverErrors}
-              onCancel={() => setEditTxn(null)}
+              onCancel={() => closeDialog("edit")}
               onSubmit={handleUpdate}
             />
           )}
@@ -310,15 +323,17 @@ export function ReceiptTransactionsCard({
       </Dialog>
 
       <ConfirmDeleteDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
+        open={dialog?.kind === "delete"}
+        onOpenChange={(open) => {
+          if (!open) closeDialog("delete");
+        }}
         title="Delete Transactions"
         description={`Are you sure you want to delete ${selectedTxns.size} transaction(s)? This action can be undone by restoring.`}
         isPending={deleteTransactions.isPending}
         onConfirm={() => {
           const ids = [...selectedTxns];
           setSelectedTxns(new Set());
-          setDeleteOpen(false);
+          closeDialog("delete");
           deleteTransactions.mutate(ids);
         }}
       />
