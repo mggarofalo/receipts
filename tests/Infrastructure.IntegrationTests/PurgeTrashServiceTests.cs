@@ -15,6 +15,8 @@ public class PurgeTrashServiceTests(PostgresFixture fixture) : IClassFixture<Pos
 {
 	private const string RetainedCategoryReason =
 		"Categories that still have active subcategories stay in trash so those subcategories are kept. Restore the category to keep both.";
+	private const string LinkedReceiptReason =
+		"Receipts still linked to a transaction that was not emptied stay in trash with their records. Restore the receipt to recover it.";
 
 	[Fact]
 	public async Task PurgeAllDeletedAsync_RemovesSoftDeletedRowsFromEverySoftDeletableTable_AndPreservesActiveRows()
@@ -337,5 +339,132 @@ public class PurgeTrashServiceTests(PostgresFixture fixture) : IClassFixture<Pos
 		{
 			await database.DisposeAsync();
 		}
+	}
+
+	[Fact]
+	public async Task PurgeAllDeletedAsync_TrashedReceiptWithLiveTransaction_IsRetainedWhole_AndReportedWithItsOwnReason()
+	{
+		// Arrange — legacy data: a receipt trashed without its transaction (the admission guard keeps
+		// this out of new data), so the transaction and its sync record are live under a trashed
+		// receipt. The receipt also has a trashed item. Purging the receipt would cascade-delete the
+		// live transaction and fail on its sync record.
+		PostgresFixture database = await fixture.CreateIsolatedAsync();
+		try
+		{
+			LinkedReceipt linked = await SeedReceiptWithLiveTransactionAsync(database);
+			await TrashReceiptOnlyAsync(database, linked.Receipt.Id);
+
+			// Act
+			PurgeTrashResult result;
+			await using (ApplicationDbContext act = database.CreateDbContext())
+			{
+				result = await new TrashService(act).PurgeAllDeletedAsync(CancellationToken.None);
+			}
+
+			// Assert — the receipt and its trashed item are what stays, for the linked-receipt reason only.
+			result.RetainedReceipts.Should().Be(1);
+			result.RetainedItems.Should().Be(1);
+			result.RetainedRecords.Should().Be(2);
+			result.Reason.Should().Be(LinkedReceiptReason);
+
+			await using ApplicationDbContext verify = database.CreateDbContext();
+			(await verify.Receipts.IgnoreQueryFilters().AnyAsync(e => e.Id == linked.Receipt.Id && e.DeletedAt != null)).Should().BeTrue();
+			(await verify.ReceiptItems.IgnoreQueryFilters().AnyAsync(e => e.Id == linked.TrashedItem.Id)).Should().BeTrue();
+			(await verify.Transactions.IgnoreQueryFilters().AnyAsync(e => e.Id == linked.Transaction.Id && e.DeletedAt == null)).Should().BeTrue();
+			(await verify.YnabSyncRecords.IgnoreQueryFilters().AnyAsync(e => e.Id == linked.SyncRecord.Id && e.DeletedAt == null)).Should().BeTrue();
+		}
+		finally
+		{
+			await database.DisposeAsync();
+		}
+	}
+
+	[Fact]
+	public async Task PurgeAllDeletedAsync_TrashedReceiptWithLiveTransaction_KeepsItsTrashedDuplicatePartnerAndTheirPair()
+	{
+		// Arrange — the legacy receipt above, accepted as a duplicate of another trashed receipt, plus
+		// an unrelated trashed receipt. Purging the partner would cascade-delete the accepted pair,
+		// so the partner stays too, as it would beside a receipt kept for classification history.
+		PostgresFixture database = await fixture.CreateIsolatedAsync();
+		try
+		{
+			LinkedReceipt linked = await SeedReceiptWithLiveTransactionAsync(database);
+			DateTimeOffset deletedAt = DateTimeOffset.UtcNow;
+			ReceiptEntity partner = ReceiptEntityGenerator.Generate();
+			partner.DeletedAt = deletedAt;
+			ReceiptEntity unrelated = ReceiptEntityGenerator.Generate();
+			unrelated.DeletedAt = deletedAt;
+			AcceptedDuplicatePairEntity pair = new()
+			{
+				Id = Guid.NewGuid(),
+				ReceiptIdA = linked.Receipt.Id < partner.Id ? linked.Receipt.Id : partner.Id,
+				ReceiptIdB = linked.Receipt.Id < partner.Id ? partner.Id : linked.Receipt.Id,
+				AcceptedAt = deletedAt,
+			};
+			await using (ApplicationDbContext setup = database.CreateDbContext())
+			{
+				setup.Receipts.AddRange(partner, unrelated);
+				await setup.SaveChangesAsync();
+				setup.AcceptedDuplicatePairs.Add(pair);
+				await setup.SaveChangesAsync();
+			}
+			await TrashReceiptOnlyAsync(database, linked.Receipt.Id);
+
+			// Act
+			PurgeTrashResult result;
+			await using (ApplicationDbContext act = database.CreateDbContext())
+			{
+				result = await new TrashService(act).PurgeAllDeletedAsync(CancellationToken.None);
+			}
+
+			// Assert
+			result.RetainedReceipts.Should().Be(2, "the linked receipt and its duplicate partner stay");
+			result.Reason.Should().Be(LinkedReceiptReason);
+
+			await using ApplicationDbContext verify = database.CreateDbContext();
+			(await verify.Receipts.IgnoreQueryFilters().AnyAsync(e => e.Id == partner.Id)).Should().BeTrue();
+			(await verify.AcceptedDuplicatePairs.IgnoreQueryFilters().AnyAsync(e => e.Id == pair.Id)).Should().BeTrue();
+			(await verify.Receipts.IgnoreQueryFilters().AnyAsync(e => e.Id == unrelated.Id)).Should().BeFalse("an unrelated trashed receipt is still purged");
+		}
+		finally
+		{
+			await database.DisposeAsync();
+		}
+	}
+
+	private sealed record LinkedReceipt(ReceiptEntity Receipt, ReceiptItemEntity TrashedItem, TransactionEntity Transaction, YnabSyncRecordEntity SyncRecord);
+
+	/// <summary>A live receipt with a live transaction, that transaction's sync record, and a trashed item.</summary>
+	private static async Task<LinkedReceipt> SeedReceiptWithLiveTransactionAsync(PostgresFixture database)
+	{
+		AccountEntity account = AccountEntityGenerator.Generate();
+		CardEntity card = CardEntityGenerator.Generate();
+		card.Id = account.Id;
+		card.AccountId = account.Id;
+		ReceiptEntity receipt = ReceiptEntityGenerator.Generate();
+		ReceiptItemEntity trashedItem = ReceiptItemEntityGenerator.Generate(receipt.Id);
+		trashedItem.DeletedAt = DateTimeOffset.UtcNow;
+		TransactionEntity transaction = TransactionEntityGenerator.Generate(receipt.Id, account.Id);
+		YnabSyncRecordEntity syncRecord = YnabSyncRecordEntityGenerator.Generate(localTransactionId: transaction.Id);
+
+		await using ApplicationDbContext setup = database.CreateDbContext();
+		setup.Accounts.Add(account);
+		setup.Cards.Add(card);
+		setup.Receipts.Add(receipt);
+		await setup.SaveChangesAsync();
+		setup.ReceiptItems.Add(trashedItem);
+		setup.Transactions.Add(transaction);
+		await setup.SaveChangesAsync();
+		setup.YnabSyncRecords.Add(syncRecord);
+		await setup.SaveChangesAsync();
+		return new(receipt, trashedItem, transaction, syncRecord);
+	}
+
+	/// <summary>Trashes only the receipt row, leaving its transaction live, as legacy data can.</summary>
+	private static async Task TrashReceiptOnlyAsync(PostgresFixture database, Guid receiptId)
+	{
+		await using ApplicationDbContext trash = database.CreateDbContext();
+		await trash.Receipts.IgnoreQueryFilters().Where(e => e.Id == receiptId)
+			.ExecuteUpdateAsync(setters => setters.SetProperty(e => e.DeletedAt, DateTimeOffset.UtcNow));
 	}
 }
