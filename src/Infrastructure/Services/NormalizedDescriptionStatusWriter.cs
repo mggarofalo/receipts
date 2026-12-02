@@ -1,3 +1,4 @@
+using Application.Normalization;
 using Domain.NormalizedDescriptions;
 using Infrastructure.Entities.Audit;
 using Infrastructure.Entities.Core;
@@ -16,10 +17,21 @@ namespace Infrastructure.Services;
 /// </remarks>
 internal static class NormalizedDescriptionStatusWriter
 {
+	/// <summary>What a reinstatement does with the links the rejection recorded.</summary>
+	internal enum RejectedLinks
+	{
+		/// <summary>Leave them recorded. A template reinstating its own name links only itself, through its own save.</summary>
+		Keep,
+
+		/// <summary>Link back every recorded item and template nothing has changed since. Only an admin's explicit status change does this.</summary>
+		Restore,
+	}
+
 	public static async Task ChangeStatusAsync(
 		ApplicationDbContext context,
 		IReadOnlyCollection<NormalizedDescriptionEntity> entities,
 		NormalizedDescriptionStatus to,
+		RejectedLinks rejectedLinks,
 		DateTimeOffset now,
 		CancellationToken cancellationToken)
 	{
@@ -52,7 +64,7 @@ internal static class NormalizedDescriptionStatusWriter
 			{
 				await DetachForRejectionAsync(context, entity, previous[entity.Id], now, cancellationToken);
 			}
-			else if (NormalizedDescriptionStatusTransitions.RestoresLinks(previous[entity.Id], to))
+			else if (rejectedLinks == RejectedLinks.Restore && NormalizedDescriptionStatusTransitions.RestoresLinks(previous[entity.Id], to))
 			{
 				await RestoreRejectedLinksAsync(context, entity, now, cancellationToken);
 			}
@@ -83,6 +95,7 @@ internal static class NormalizedDescriptionStatusWriter
 				""")
 			: context.ReceiptItems.Where(item => item.NormalizedDescriptionId == entity.Id);
 		List<ReceiptItemEntity> items = await itemQuery.IgnoreQueryFilters().IgnoreAutoIncludes().ToListAsync(cancellationToken);
+		Dictionary<Guid, string> locations = await ReceiptLocationsAsync(context, items, cancellationToken);
 
 		// Reinstatement deletes a row's records, so normally there are none. A reinstatement by a release that predates
 		// them leaves them behind; this rejection's records replace them.
@@ -108,7 +121,7 @@ internal static class NormalizedDescriptionStatusWriter
 				context.RejectionDetachedItems.Add(record);
 			}
 
-			record.Description = item.Description;
+			record.SourceHash = SourceHashOf(item, locations);
 			record.Origin = item.NormalizationOrigin;
 			record.AssignmentId = Guid.NewGuid();
 			// The same unassigned provenance a save would stamp, written here so the record knows the assignment id.
@@ -221,6 +234,7 @@ internal static class NormalizedDescriptionStatusWriter
 			: context.ReceiptItems.Where(item => itemIds.Contains(item.Id));
 		Dictionary<Guid, ReceiptItemEntity> items = await itemQuery.IgnoreQueryFilters().IgnoreAutoIncludes()
 			.ToDictionaryAsync(item => item.Id, cancellationToken);
+		Dictionary<Guid, string> locations = await ReceiptLocationsAsync(context, items.Values, cancellationToken);
 
 		IQueryable<ItemTemplateEntity> templateQuery = context.Database.IsNpgsql()
 			? context.ItemTemplates.FromSqlInterpolated($"""
@@ -241,10 +255,7 @@ internal static class NormalizedDescriptionStatusWriter
 		int relinkedItemCount = 0;
 		foreach (RejectionDetachedItemEntity detached in detachedItems)
 		{
-			if (items.TryGetValue(detached.ReceiptItemId, out ReceiptItemEntity? item)
-				&& item.NormalizedDescriptionId is null
-				&& item.NormalizationAssignmentId == detached.AssignmentId
-				&& item.Description == detached.Description)
+			if (items.TryGetValue(detached.ReceiptItemId, out ReceiptItemEntity? item) && UnchangedSinceRejection(item, detached, locations))
 			{
 				item.NormalizedDescriptionId = entity.Id;
 				// The resolver's or a template's link was theirs before the rejection and is again. Any other origin
@@ -284,5 +295,53 @@ internal static class NormalizedDescriptionStatusWriter
 				new FieldChange { FieldName = "keptTemplateCount", OldValue = null, NewValue = (detachedTemplates.Count - relinkedTemplateCount).ToString() },
 			],
 			now);
+	}
+
+	/// <summary>
+	/// The item is exactly as the rejection left it: unlinked, unassigned and awaiting review, under the assignment the
+	/// rejection gave it, with the same source. A link, review or exclusion since gives it a new assignment or another
+	/// state, and an edit of its description, item code or receipt location changes its source.
+	/// </summary>
+	private static bool UnchangedSinceRejection(
+		ReceiptItemEntity item, RejectionDetachedItemEntity detached, IReadOnlyDictionary<Guid, string> locations) =>
+		item.NormalizedDescriptionId is null
+		&& item.NormalizationOrigin == NormalizationOrigin.Unassigned
+		&& item.NormalizationReviewState == NormalizationReviewState.NeedsReview
+		&& item.NormalizationAssignmentId == detached.AssignmentId
+		&& detached.SourceHash is not null
+		&& SourceHashOf(item, locations) == detached.SourceHash;
+
+	/// <summary>The item's normalization source hash, computed as a save computes it. Null when the source is not hashable.</summary>
+	private static string? SourceHashOf(ReceiptItemEntity item, IReadOnlyDictionary<Guid, string> locations)
+	{
+		if (!locations.TryGetValue(item.ReceiptId, out string? location))
+		{
+			return null;
+		}
+
+		try
+		{
+			return NormalizationCatalogPolicy.Hash(new NormalizationSourceKey(location, item.Description, item.ReceiptItemCode));
+		}
+		catch (NormalizationCatalogException)
+		{
+			return null;
+		}
+	}
+
+	private static async Task<Dictionary<Guid, string>> ReceiptLocationsAsync(
+		ApplicationDbContext context, IEnumerable<ReceiptItemEntity> items, CancellationToken cancellationToken)
+	{
+		Guid[] receiptIds = [.. items.Select(item => item.ReceiptId).Distinct()];
+		Dictionary<Guid, string> locations = await context.Receipts.IgnoreQueryFilters().IgnoreAutoIncludes().AsNoTracking()
+			.Where(receipt => receiptIds.Contains(receipt.Id))
+			.ToDictionaryAsync(receipt => receipt.Id, receipt => receipt.Location, cancellationToken);
+		// A receipt edited in this same save wins over its stored location, as in the save path.
+		foreach (ReceiptEntity tracked in context.ChangeTracker.Entries<ReceiptEntity>().Select(entry => entry.Entity).Where(receipt => locations.ContainsKey(receipt.Id)))
+		{
+			locations[tracked.Id] = tracked.Location;
+		}
+
+		return locations;
 	}
 }

@@ -17,6 +17,7 @@ public sealed class RejectionDetachedItemConfiguration : IEntityTypeConfiguratio
 		// Either side going away ends the record: there is nothing left to relink, or nowhere to relink it to.
 		builder.HasOne<NormalizedDescriptionEntity>().WithMany().HasForeignKey(e => e.NormalizedDescriptionId).OnDelete(DeleteBehavior.Cascade);
 		builder.HasOne<ReceiptItemEntity>().WithMany().HasForeignKey(e => e.ReceiptItemId).OnDelete(DeleteBehavior.Cascade);
+		builder.Property(e => e.SourceHash).HasMaxLength(64);
 		builder.HasIndex(e => e.ReceiptItemId);
 	}
 }

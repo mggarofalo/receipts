@@ -119,8 +119,11 @@ public class NormalizedDescriptionService(
 			return mapper.ToDomain(existing);
 		}
 
+		// Only this template's own link comes back, through the template's save. Relinking every purchase the rejection
+		// unlinked is an admin's decision (the status endpoint), not a side effect of naming a template.
 		DateTimeOffset now = timeProvider.GetUtcNow();
-		await NormalizedDescriptionStatusWriter.ChangeStatusAsync(context, [existing], NormalizedDescriptionStatus.Active, now, cancellationToken);
+		await NormalizedDescriptionStatusWriter.ChangeStatusAsync(
+			context, [existing], NormalizedDescriptionStatus.Active, NormalizedDescriptionStatusWriter.RejectedLinks.Keep, now, cancellationToken);
 		context.AddSemanticAuditEntry(
 			NormalizedDescriptionEntityType,
 			existing.Id.ToString(),
@@ -690,7 +693,8 @@ public class NormalizedDescriptionService(
 			return new(NormalizedDescriptionStatusChangeOutcome.NotAllowed, entity.Status);
 		}
 
-		await NormalizedDescriptionStatusWriter.ChangeStatusAsync(context, [entity], status, timeProvider.GetUtcNow(), cancellationToken);
+		await NormalizedDescriptionStatusWriter.ChangeStatusAsync(
+			context, [entity], status, NormalizedDescriptionStatusWriter.RejectedLinks.Restore, timeProvider.GetUtcNow(), cancellationToken);
 		await context.SaveChangesAsync(cancellationToken);
 		if (transaction is not null)
 		{

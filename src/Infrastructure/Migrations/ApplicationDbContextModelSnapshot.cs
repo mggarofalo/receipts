@@ -1702,13 +1702,13 @@ namespace Infrastructure.Migrations
                     b.Property<Guid>("AssignmentId")
                         .HasColumnType("uuid");
 
-                    b.Property<string>("Description")
-                        .IsRequired()
-                        .HasColumnType("text");
-
                     b.Property<string>("Origin")
                         .IsRequired()
                         .HasMaxLength(32)
+                        .HasColumnType("text");
+
+                    b.Property<string>("SourceHash")
+                        .HasMaxLength(64)
                         .HasColumnType("text");
 
                     b.HasKey("NormalizedDescriptionId", "ReceiptItemId");

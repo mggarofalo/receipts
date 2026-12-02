@@ -17,6 +17,7 @@ public partial class ApplicationDbContext
 	private void PrepareNormalizationProvenance()
 	{
 		ChangeTracker.DetectChanges();
+		ForgetRejectionRecordsOfLinkedTemplates();
 		// Load changed-location assignments before audit collection. The database trigger remains
 		// a defense for direct SQL; ordinary application writes produce child audit entries too.
 		Guid[] movedReceipts = ChangeTracker.Entries<ReceiptEntity>().Where(entry => entry.State == EntityState.Modified
@@ -63,5 +64,31 @@ public partial class ApplicationDbContext
 				item.NormalizationAssignmentId = Guid.NewGuid();
 			}
 		}
+	}
+
+	/// <summary>
+	/// A template that a save leaves linked has had a decision since any rejection unlinked it, so the rejection's
+	/// records for it are dropped. A record therefore only exists while its template has stayed unlinked since the
+	/// rejection, and a later unlink by another path (a failed relink, or its row deleted) can never bring it back.
+	/// </summary>
+	private void ForgetRejectionRecordsOfLinkedTemplates()
+	{
+		Guid[] linked = [.. ChangeTracker.Entries<ItemTemplateEntity>()
+			.Where(entry => entry.State is EntityState.Added or EntityState.Modified && entry.Entity.NormalizedDescriptionId is not null)
+			.Select(entry => entry.Entity.Id)];
+		if (linked.Length == 0)
+		{
+			return;
+		}
+
+		foreach (RejectionDetachedTemplateEntity record in RejectionDetachedTemplates.Where(record => linked.Contains(record.ItemTemplateId)).ToList())
+		{
+			if (Entry(record).State != EntityState.Deleted)
+			{
+				RejectionDetachedTemplates.Remove(record);
+			}
+		}
+
+		ChangeTracker.DetectChanges();
 	}
 }

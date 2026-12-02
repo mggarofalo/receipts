@@ -11,8 +11,12 @@ public sealed class RejectionDetachedItemEntity
 	public Guid NormalizedDescriptionId { get; set; }
 	public Guid ReceiptItemId { get; set; }
 
-	/// <summary>The item's text at rejection. An item edited since is no longer the purchase the row was rejected for.</summary>
-	public string Description { get; set; } = string.Empty;
+	/// <summary>
+	/// The item's source hash at rejection (receipt location, description, item code). An item whose source has changed
+	/// since is no longer the purchase the row was rejected for. Null when the source could not be hashed; such an item
+	/// is never relinked.
+	/// </summary>
+	public string? SourceHash { get; set; }
 
 	/// <summary>How the item came to be linked, so reinstatement keeps that provenance where it still holds.</summary>
 	public NormalizationOrigin Origin { get; set; }
