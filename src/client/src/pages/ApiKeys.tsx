@@ -210,10 +210,16 @@ export function ApiKeys() {
   const isEmpty = isSuccess && !isLoading && !isError && apiKeys.length === 0;
   const hasFilters = nameFilter !== "" || statusFilter !== "all";
 
+  const createForm = useForm<CreateKeyFormValues>({
+    resolver: zodResolver(createKeySchema),
+    defaultValues: { name: "", expiresAt: "", bypassRateLimit: false },
+  });
+
   const createMutation = useCreateApiKey({
     onSuccess: (data) => {
       // The raw key is shown exactly once, so it takes over whatever dialog
       // is open rather than waiting behind it.
+      createForm.reset();
       if (data) {
         replaceDialog({ kind: "createdKey", rawKey: data.rawKey });
       } else {
@@ -235,18 +241,12 @@ export function ApiKeys() {
     },
   });
 
-  const createForm = useForm<CreateKeyFormValues>({
-    resolver: zodResolver(createKeySchema),
-    defaultValues: { name: "", expiresAt: "", bypassRateLimit: false },
-  });
-
-  const handleCreateOpen = useCallback(() => {
-    // Leave an open dialog (and the create form's typed values) alone when
-    // the shortcut fires on top of it.
-    if (anyDialogOpen) return;
-    createForm.reset();
-    openDialog({ kind: "create" });
-  }, [anyDialogOpen, createForm, openDialog]);
+  // The create form is reset whenever its dialog closes, so opening needs no
+  // reset — and a shortcut ignored over an open dialog cannot wipe the form.
+  const handleCreateOpen = useCallback(
+    () => openDialog({ kind: "create" }),
+    [openDialog],
+  );
 
   useOpenNewItem(handleCreateOpen);
 
@@ -430,7 +430,10 @@ export function ApiKeys() {
         <Dialog
           open={dialog?.kind === "create"}
           onOpenChange={(open) => {
-            if (!open) closeDialog("create");
+            if (!open) {
+              closeDialog("create");
+              createForm.reset();
+            }
           }}
         >
           <DialogContent

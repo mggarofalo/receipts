@@ -209,6 +209,8 @@ export function AdminUsers() {
   }
 
   function openEdit(user: (typeof items)[0]) {
+    // Opening is ignored while another dialog is open; leave its form alone too.
+    if (dialog !== null) return;
     const primaryRole = user.roles[0] ?? "User";
     openDialog({
       kind: "edit",
