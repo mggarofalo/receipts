@@ -22,10 +22,12 @@ decided reason is derived from that, never set separately.
 `ReviewedBy`, `ReviewedAt`, `ReviewMappingRevision`). They are init-only, so persistence and read projections can
 hydrate them. After construction `ReceiptItemEntity.RecordReview(NormalizationReview)` is the only way to change them,
 and it writes all nine every time. `RequireReview(reason)` is `RecordReview(new NeedsReview(reason))`.
+The save adapter persists all nine whenever any one changed (`ApplicationDbContext.WriteWholeReview`), so a trigger
+that downgraded the row earlier in the same save cannot leave half of the old review behind.
 
 `ReceiptItemEntity.NormalizationReview` reads the columns back through `NormalizationReview.FromStored`. A NeedsReview row
-ignores leftover evidence columns, because NeedsReview evidence is never trusted (see the SQL guards below). A decided
-row that is incomplete, or whose columns disagree with its reason, is corrupt and fails fast. "Blank" text is defined once,
+carries no evidence column; a decided row that is incomplete, or whose columns disagree with its reason, is corrupt. Both
+fail fast, and `CK_ReceiptItems_ReviewEvidence` keeps the database from storing either. "Blank" text is defined once,
 by `ReviewText.IsBlank` (empty or only ASCII whitespace), and the database check constraint uses the same definition,
 so any row the database accepts reads back.
 
@@ -61,17 +63,18 @@ writes the save adapter did not prepare (`matching.review_item_prepared`). The r
 triggers defend direct SQL, and the adapter is the normal path. Only downgrades are duplicated. No trigger can make an
 item Verified or Excluded.
 
-| Trigger function | Fires on | Writes reason | Clears |
-|---|---|---|---|
-| `guard_receipt_review_evidence` | an unprepared item insert, or an update of its source, link, assignment or evidence | `source_changed`, or `unavailable` when trashed | decision id, reviewed target, reviewed source hash, mapping revision, source hash |
-| `invalidate_catalog_location` | a receipt location or trash change | `source_changed` or `unavailable` | the same |
-| `invalidate_mapping_review_evidence` | a mapping change or delete, for `approved_mapping` items | `mapping_changed` | decision id, reviewed source hash, reviewed target, mapping revision |
-| `invalidate_target_review_evidence` | a product leaving Active, for Verified items | `target_changed` | the same |
+| Trigger function | Fires on | Writes reason |
+|---|---|---|
+| `guard_receipt_review_evidence` | an unprepared item insert, or an update of its source, link, assignment or evidence | `source_changed`, or `unavailable` when trashed |
+| `invalidate_catalog_location` | a receipt location or trash change | `source_changed` or `unavailable` |
+| `invalidate_mapping_review_evidence` | a mapping change or delete, for `approved_mapping` items | `mapping_changed` |
+| `invalidate_target_review_evidence` | a product leaving Active, for Verified items | `target_changed` |
 
-The C# writer clears all nine evidence columns. The triggers leave `NormalizationExclusionReason`, `ReviewedBy` and
-`ReviewedAt` behind (RECEIPTS-1188). That is why `FromStored` ignores evidence on NeedsReview rows instead of rejecting
-them. When the triggers clear the same set, that tolerance can go.
+Every trigger clears the same seven evidence columns as `RequireReview` (exclusion reason, decision id, reviewed target,
+reviewed source hash, reviewer, review time, mapping revision). The guard and the location trigger also clear the
+item's source hash. The trigger bodies are in `20261201232526_ClearNeedsReviewEvidence`.
 
 When you change the downgrade rule, change both places: `RecordReview`/`NormalizationReview` in C#, and the four
-trigger functions in a migration. The reasons the triggers write must stay in `NormalizationReviewReason`, or the
+trigger functions in a migration. A downgrade that leaves any evidence column set is rejected by
+`CK_ReceiptItems_ReviewEvidence`. The reasons the triggers write must stay in `NormalizationReviewReason`, or the
 reason check constraint will reject the trigger's write.

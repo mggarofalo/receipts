@@ -125,10 +125,34 @@ public sealed class NormalizationReviewTests
 			.Should().Be(new NormalizationReview.Excluded("bag fee", Evidence()));
 
 	[Fact]
-	public void FromStored_NeedsReviewIgnoresLeftoverEvidenceColumns()
-		=> NormalizationReview.FromStored(NormalizationReviewState.NeedsReview, NormalizationReviewReason.SourceChanged, "old exclusion",
-				Decision, Target, "hash", "reviewer", At, MappingRevision)
+	public void FromStored_HydratesANeedsReviewRowWithOnlyItsPendingReason()
+		=> NormalizationReview.FromStored(NormalizationReviewState.NeedsReview, NormalizationReviewReason.SourceChanged, null,
+				null, null, null, null, null, null)
 			.Should().Be(new NormalizationReview.NeedsReview(NormalizationReviewReason.SourceChanged));
+
+	[Theory]
+	[InlineData("NormalizationExclusionReason")]
+	[InlineData("NormalizationReviewDecisionId")]
+	[InlineData("ReviewedTargetId")]
+	[InlineData("ReviewedSourceHash")]
+	[InlineData("ReviewedBy")]
+	[InlineData("ReviewedAt")]
+	[InlineData("ReviewMappingRevision")]
+	public void FromStored_RejectsANeedsReviewRowCarryingAnyEvidenceColumn(string column)
+	{
+		// Arrange
+		Action act = () => NormalizationReview.FromStored(NormalizationReviewState.NeedsReview, NormalizationReviewReason.SourceChanged,
+			column == "NormalizationExclusionReason" ? "old exclusion" : null,
+			column == "NormalizationReviewDecisionId" ? Decision : null,
+			column == "ReviewedTargetId" ? Target : null,
+			column == "ReviewedSourceHash" ? "hash" : null,
+			column == "ReviewedBy" ? "reviewer" : null,
+			column == "ReviewedAt" ? At : null,
+			column == "ReviewMappingRevision" ? MappingRevision : null);
+
+		// Act / Assert
+		act.Should().Throw<InvalidOperationException>();
+	}
 
 	public static TheoryData<NormalizationReviewState, NormalizationReviewReason?, string?, Guid?, Guid?, string?, string?, DateTimeOffset?, Guid?> CorruptDecidedRows => new()
 	{

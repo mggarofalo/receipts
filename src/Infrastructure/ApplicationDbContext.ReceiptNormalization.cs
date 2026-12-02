@@ -280,10 +280,35 @@ public partial class ApplicationDbContext
 			{ throw new InvalidOperationException($"Review authority {review.Reason} disagrees with the policy decision {decision.Reason}."); }
 			item.RecordReview(review);
 		}
+		foreach (var entry in entries.Where(entry => entry.State == EntityState.Modified))
+		{
+			WriteWholeReview(entry);
+		}
 		if (Database.IsNpgsql())
 		{
 			await PrepareReviewEvidenceAsync([.. entries.Select(entry => entry.Entity.Id)], ct).ConfigureAwait(false);
 		}
+	}
+
+	private static readonly string[] ReviewColumns =
+	[
+		nameof(ReceiptItemEntity.NormalizationReviewState), nameof(ReceiptItemEntity.NormalizationReviewReason),
+		nameof(ReceiptItemEntity.NormalizationExclusionReason), nameof(ReceiptItemEntity.NormalizationReviewDecisionId),
+		nameof(ReceiptItemEntity.ReviewedTargetId), nameof(ReceiptItemEntity.ReviewedSourceHash), nameof(ReceiptItemEntity.ReviewedBy),
+		nameof(ReceiptItemEntity.ReviewedAt), nameof(ReceiptItemEntity.ReviewMappingRevision),
+	];
+
+	/// <summary>
+	/// When any review column changed, writes all nine, as <see cref="ReceiptItemEntity.RecordReview"/> set them. EF
+	/// otherwise skips a column whose value matches the loaded one, and a SQL trigger earlier in the same save (a
+	/// redirected mapping, say) may have downgraded the row; a partial write would then leave NeedsReview beside the new
+	/// evidence, which CK_ReceiptItems_ReviewEvidence rejects.
+	/// </summary>
+	private static void WriteWholeReview(EntityEntry<ReceiptItemEntity> entry)
+	{
+		entry.DetectChanges();
+		if (!ReviewColumns.Any(column => entry.Property(column).IsModified)) { return; }
+		foreach (string column in ReviewColumns) { entry.Property(column).IsModified = true; }
 	}
 
 	/// <summary>

@@ -64,4 +64,60 @@ public sealed partial class NormalizationCatalogTests
 		(await service.ListMappingsAsync(Actor, Source, CancellationToken.None)).Count(x => x.State == "active").Should().Be(1);
 		(await ReadAsync(ids)).Should().OnlyContain(x => x.NormalizedDescriptionId == survivor.Id);
 	}
+
+	[Fact]
+	public async Task CanonicalMerge_ReappliesTheRedirectedMappingAndReissuesIndependentReviews()
+	{
+		// Arrange: three purchases verified by an approved mapping, and one verified by its own purchase review.
+		await ResetAsync();
+		var original = await CanonicalAsync("Original beef franks");
+		var survivor = await CanonicalAsync("Surviving beef franks");
+		var mapped = await ItemsAsync(Source, 3);
+		var service = Service();
+		var preview = await service.PreviewAsync(Actor, Request(original), CancellationToken.None);
+		(await service.ApproveAsync(Actor, preview.Id, preview.Revision, CancellationToken.None)).Applied.Should().Be(3);
+		var reviewed = await EntryWriter().CreateAsync(EntryReceipt(), [], [EntryItem(new(ReceiptNormalizationIntentKind.ConfirmExisting,
+			Guid.NewGuid(), NormalizationCatalogPolicy.Hash(Source), original.Id, original.NormalizationRevision))], [], CancellationToken.None);
+		Guid independent = reviewed.Items.Single().Id;
+		var before = await ReadAsync([.. mapped, independent]);
+		before.Where(x => mapped.Contains(x.Id)).Should().OnlyContain(x => x.NormalizationReviewState == NormalizationReviewState.Verified
+			&& x.NormalizationReviewReason == NormalizationReviewReason.ApprovedMapping);
+		var independentBefore = before.Single(x => x.Id == independent);
+		independentBefore.NormalizationReviewState.Should().Be(NormalizationReviewState.Verified);
+		independentBefore.NormalizationReviewReason.Should().Be(NormalizationReviewReason.PurchaseReview);
+
+		// Act
+		using (var provider = OfflineProvider())
+		{
+			await provider.GetRequiredService<INormalizedDescriptionService>().MergeAsync(survivor.Id, original.Id, CancellationToken.None);
+		}
+
+		// Assert: the merge drops the review that rested on the old mapping revision, and the same save re-applies the
+		// redirected mapping, which is still active and unambiguous, so each purchase is verified against its new revision.
+		var mapping = (await service.ListMappingsAsync(Actor, Source, CancellationToken.None)).Single();
+		mapping.TargetId.Should().Be(survivor.Id);
+		var after = await ReadAsync([.. mapped, independent]);
+		foreach (var item in after.Where(x => mapped.Contains(x.Id)))
+		{
+			var previous = before.Single(x => x.Id == item.Id);
+			item.NormalizedDescriptionId.Should().Be(survivor.Id);
+			item.NormalizationReviewState.Should().Be(NormalizationReviewState.Verified);
+			item.NormalizationReviewReason.Should().Be(NormalizationReviewReason.ApprovedMapping);
+			item.NormalizationMappingId.Should().Be(mapping.Id);
+			item.ReviewMappingRevision.Should().Be(mapping.Revision);
+			item.ReviewMappingRevision.Should().NotBe(previous.ReviewMappingRevision!.Value, "the old mapping revision no longer holds");
+			item.ReviewedTargetId.Should().Be(survivor.Id);
+			item.NormalizationReviewDecisionId.Should().Be(item.NormalizationAssignmentId);
+			item.NormalizationReviewDecisionId.Should().NotBe(previous.NormalizationReviewDecisionId!.Value);
+		}
+		var reissued = after.Single(x => x.Id == independent);
+		reissued.NormalizedDescriptionId.Should().Be(survivor.Id);
+		reissued.NormalizationReviewState.Should().Be(NormalizationReviewState.Verified);
+		reissued.NormalizationReviewReason.Should().Be(NormalizationReviewReason.PurchaseReview);
+		reissued.ReviewedTargetId.Should().Be(survivor.Id);
+		reissued.ReviewMappingRevision.Should().BeNull();
+		reissued.NormalizationReviewDecisionId.Should().Be(reissued.NormalizationAssignmentId);
+		reissued.NormalizationReviewDecisionId.Should().NotBe(independentBefore.NormalizationReviewDecisionId!.Value, "the review is re-issued for the survivor");
+		reissued.ReviewedBy.Should().Be(independentBefore.ReviewedBy);
+	}
 }
