@@ -28,6 +28,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
+import { useDialogState } from "@/hooks/useDialogState";
 import {
   Table,
   TableBody,
@@ -75,6 +76,11 @@ interface ReceiptItemsCardProps {
   occasionId?: string | null;
 }
 
+type ItemsDialog =
+  | { kind: "create" }
+  | { kind: "edit"; item: ReceiptItem }
+  | { kind: "delete" };
+
 function categoryLabel(item: ReceiptItem): string {
   const classification = item.currentClassification;
   if (classification) {
@@ -107,9 +113,10 @@ export function ReceiptItemsCard({
   const updateReceiptItem = useUpdateReceiptItem();
   const deleteReceiptItems = useDeleteReceiptItems();
 
-  const [createOpen, setCreateOpen] = useState(false);
-  const [editItem, setEditItem] = useState<ReceiptItem | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  const { dialog, open: openDialog, close: closeDialog } =
+    useDialogState<ItemsDialog>();
+  const createOpen = dialog?.kind === "create";
+  const editItem = dialog?.kind === "edit" ? dialog.item : null;
   const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   const [saveError, setSaveError] = useState<unknown>();
@@ -119,8 +126,7 @@ export function ReceiptItemsCard({
 
   function closeEditor() {
     dialogSession.current++;
-    setCreateOpen(false);
-    setEditItem(null);
+    closeDialog();
     setSaveError(undefined);
   }
 
@@ -223,7 +229,7 @@ export function ReceiptItemsCard({
                 <Button
                   variant="destructive"
                   size="sm"
-                  onClick={() => setDeleteOpen(true)}
+                  onClick={() => openDialog({ kind: "delete" })}
                 >
                   Delete ({selectedItems.size})
                 </Button>
@@ -234,7 +240,7 @@ export function ReceiptItemsCard({
                   dialogSession.current++;
                   setSaveError(undefined);
                   setServerErrors({});
-                  setCreateOpen(true);
+                  openDialog({ kind: "create" });
                 }}
               >
                 Add Item
@@ -367,7 +373,7 @@ export function ReceiptItemsCard({
                             dialogSession.current++;
                             setSaveError(undefined);
                             setServerErrors({});
-                            setEditItem(item);
+                            openDialog({ kind: "edit", item });
                           }}
                         >
                           <Pencil className="h-4 w-4" />
@@ -481,15 +487,17 @@ export function ReceiptItemsCard({
       </Dialog>
 
       <ConfirmDeleteDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
+        open={dialog?.kind === "delete"}
+        onOpenChange={(open) => {
+          if (!open) closeDialog("delete");
+        }}
         title="Delete Items"
         description={`Are you sure you want to delete ${selectedItems.size} item(s)? This action can be undone by restoring.`}
         isPending={deleteReceiptItems.isPending}
         onConfirm={() => {
           const ids = [...selectedItems];
           setSelectedItems(new Set());
-          setDeleteOpen(false);
+          closeDialog("delete");
           deleteReceiptItems.mutate(ids);
         }}
       />

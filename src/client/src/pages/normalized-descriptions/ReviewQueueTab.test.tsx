@@ -1,6 +1,6 @@
 import { Link, useSearchParams } from "react-router";
 import { CatalogSourceList } from "./CatalogSourceList";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithQueryClient } from "@/test/test-utils";
 import { ReviewQueueTab } from "./ReviewQueueTab";
@@ -331,4 +331,25 @@ it("recovers from a pending source through explicit approval and returns with fr
       },
     }),
   );
+});
+it("closing a row action dialog leaves no dialog open and lets another action open", async () => {
+  const user = userEvent.setup();
+  renderWithQueryClient(<ReviewQueueTab />, {
+    route: pendingReviewHref(target, source),
+  });
+  await user.click(await screen.findByRole("button", { name: "Reject" }));
+  const dialog = screen.getByRole("dialog");
+  expect(dialog).toHaveTextContent("Reject “Different Product B”?");
+
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+
+  await user.click(screen.getByRole("button", { name: "Reject" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent(
+    "Reject “Different Product B”?",
+  );
+  expect(client.PATCH).not.toHaveBeenCalled();
+  expect(client.PUT).not.toHaveBeenCalled();
 });

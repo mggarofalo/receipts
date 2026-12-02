@@ -19,12 +19,11 @@ function Entities() {
 
   // 2. Client state
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [createOpen, setCreateOpen] = useState(false);
-  const [editEntity, setEditEntity] = useState<Entity | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  const { dialog, open: openDialog, close: closeDialog } = useDialogState<EntityDialog>();
+  const editEntity = dialog?.kind === "edit" ? dialog.entity : null;
   const [filterValues, setFilterValues] = useState<FilterValues>({});
 
-  const anyDialogOpen = createOpen || editEntity !== null || deleteOpen;
+  const anyDialogOpen = dialog !== null;
 
   // 3. Search and filters
   const { search, setSearch, results, totalCount, clearSearch } = useFuzzySearch({ data, config: SEARCH_CONFIG });
@@ -34,6 +33,32 @@ function Entities() {
   const { focusedId, setFocusedIndex, tableRef } = useListKeyboardNav({ items: filteredResults, ... });
 }
 ```
+
+### Dialog state
+
+A page or card that owns several dialogs holds them in **one** value from
+`useDialogState` (`src/client/src/hooks/useDialogState.ts`), never in one
+`useState` per dialog. Each dialog is a member of a discriminated union that
+carries its own target:
+
+```tsx
+type EntityDialog =
+  | { kind: "create" }
+  | { kind: "edit"; entity: Entity }
+  | { kind: "delete" };
+```
+
+- `open(next)` opens from the closed state and is ignored while another dialog
+  is open, so the Shift+N shortcut, a keyboard-nav action or a stray click
+  cannot stack a second dialog.
+- `close(kind)` closes only when that kind is open. Pass the kind from mutation
+  callbacks and `onOpenChange`, so a late success from a dismissed dialog
+  cannot close a different one opened since.
+- `replace(next)` swaps one dialog for another in a single step (API keys:
+  "create" → "show the new secret").
+
+Derive each dialog's `open` prop and target from `dialog`
+(`open={dialog?.kind === "create"}`) rather than storing them.
 
 ### Sort + pagination reset
 
@@ -96,15 +121,20 @@ type EntityFormValues = z.infer<typeof schema>;
 ### Parent handles mutations
 
 ```tsx
-<Dialog open={createOpen} onOpenChange={setCreateOpen}>
+<Dialog
+  open={dialog?.kind === "create"}
+  onOpenChange={(open) => {
+    if (!open) closeDialog("create");
+  }}
+>
   <EntityForm
     mode="create"
     onSubmit={(values) => {
       createEntity.mutate(values, {
-        onSuccess: () => setCreateOpen(false),
+        onSuccess: () => closeDialog("create"),
       });
     }}
-    onCancel={() => setCreateOpen(false)}
+    onCancel={() => closeDialog("create")}
     isSubmitting={createEntity.isPending}
   />
 </Dialog>

@@ -19,7 +19,7 @@ import {
   useNormalizedDescriptionById,
 } from "@/hooks/useNormalizedDescriptions";
 import { useServerPagination } from "@/hooks/useServerPagination";
-import { useState } from "react";
+import { useDialogState } from "@/hooks/useDialogState";
 import { LinkTemplateDialog } from "./LinkTemplateDialog";
 import { MergeDialog } from "./MergeDialog";
 import {
@@ -117,6 +117,12 @@ export function ReviewQueueTab() {
   );
 }
 
+// One target dialog at a time: the row action that opened it, and the row.
+type DescriptionDialog = {
+  kind: "merge" | "split" | "reject" | "link";
+  target: NormalizedDescription;
+};
+
 function ReviewQueueResults({
   targetId,
   query,
@@ -146,17 +152,12 @@ function ReviewQueueResults({
   const isLoading = current.isLoading;
   const isError = current.isError;
   const updateStatus = useUpdateStatusMutation();
-  const [mergeTarget, setMergeTarget] = useState<NormalizedDescription | null>(
-    null,
-  );
-  const [splitTarget, setSplitTarget] = useState<NormalizedDescription | null>(
-    null,
-  );
-  const [rejectTarget, setRejectTarget] =
-    useState<NormalizedDescription | null>(null);
-  const [linkTarget, setLinkTarget] = useState<NormalizedDescription | null>(
-    null,
-  );
+  const { dialog, open: openDialog, close: closeDialog } =
+    useDialogState<DescriptionDialog>();
+  const mergeTarget = dialog?.kind === "merge" ? dialog.target : null;
+  const splitTarget = dialog?.kind === "split" ? dialog.target : null;
+  const rejectTarget = dialog?.kind === "reject" ? dialog.target : null;
+  const linkTarget = dialog?.kind === "link" ? dialog.target : null;
 
   // The queue used to re-sort each fetch newest-first in the browser. Once the list is paged that
   // is no longer a sort — it only reorders the rows in hand, so "newest" would mean "newest on
@@ -292,19 +293,19 @@ function ReviewQueueResults({
                     <ActionButton
                       label="Link to template…"
                       hint={linkTemplateHint(row.linkedItemCount)}
-                      onClick={() => setLinkTarget(row)}
+                      onClick={() => openDialog({ kind: "link", target: row })}
                     />
                     {/* "Merge into…" rather than "Merge": the ellipsis says a picker follows, and
                       "into" says the direction, which decides which of the two rows survives. */}
                     <ActionButton
                       label="Merge into…"
                       hint={mergeHint(row.linkedItemCount)}
-                      onClick={() => setMergeTarget(row)}
+                      onClick={() => openDialog({ kind: "merge", target: row })}
                     />
                     <ActionButton
                       label="Split"
                       hint="Move some of the linked items into a new entry of their own. Everything you leave unselected stays here."
-                      onClick={() => setSplitTarget(row)}
+                      onClick={() => openDialog({ kind: "split", target: row })}
                     />
                     {/* Reject sits apart from Merge deliberately. Merge says "this is the same as
                       X" and re-points the items; Reject says "this text is not worth a canonical
@@ -313,7 +314,7 @@ function ReviewQueueResults({
                     <ActionButton
                       label="Reject"
                       hint={rejectHint(row.linkedItemCount)}
-                      onClick={() => setRejectTarget(row)}
+                      onClick={() => openDialog({ kind: "reject", target: row })}
                     />
                   </div>
                 </TableCell>
@@ -337,28 +338,28 @@ function ReviewQueueResults({
         <MergeDialog
           key={mergeTarget.id}
           source={mergeTarget}
-          onClose={() => setMergeTarget(null)}
+          onClose={() => closeDialog("merge")}
         />
       )}
       {splitTarget && (
         <SplitDialog
           key={splitTarget.id}
           source={splitTarget}
-          onClose={() => setSplitTarget(null)}
+          onClose={() => closeDialog("split")}
         />
       )}
       {rejectTarget && (
         <RejectDialog
           key={rejectTarget.id}
           source={rejectTarget}
-          onClose={() => setRejectTarget(null)}
+          onClose={() => closeDialog("reject")}
         />
       )}
       {linkTarget && (
         <LinkTemplateDialog
           key={linkTarget.id}
           source={linkTarget}
-          onClose={() => setLinkTarget(null)}
+          onClose={() => closeDialog("link")}
         />
       )}
     </div>

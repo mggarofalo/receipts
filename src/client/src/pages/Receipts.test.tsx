@@ -1322,6 +1322,57 @@ describe("Receipts", () => {
     ).toBeInTheDocument();
   });
 
+  it("ignores shortcut:new-item while the edit dialog is open", async () => {
+    const { act } = await import("@testing-library/react");
+    const user = (await import("@testing-library/user-event")).default.setup();
+    await mockReceiptTable([
+      mockReceiptListItemResponse({ id: "1", location: "Walmart", date: "2024-01-15" }),
+    ]);
+
+    renderWithProviders(<Receipts />);
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    expect(
+      screen.getByRole("heading", { name: /edit receipt/i }),
+    ).toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new Event("shortcut:new-item"));
+    });
+
+    expect(
+      screen.queryByRole("heading", { name: /create receipt/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /edit receipt/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("ignores shortcut:new-item while the delete confirmation is open", async () => {
+    const { act } = await import("@testing-library/react");
+    const user = (await import("@testing-library/user-event")).default.setup();
+    await mockReceiptTable([
+      mockReceiptListItemResponse({ id: "1", location: "Walmart", date: "2024-01-15" }),
+    ]);
+
+    renderWithProviders(<Receipts />);
+    await user.click(screen.getByLabelText("Select Walmart"));
+    await user.click(screen.getByRole("button", { name: /delete/i }));
+    expect(
+      screen.getByRole("alertdialog", { name: /delete receipts/i }),
+    ).toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new Event("shortcut:new-item"));
+    });
+
+    expect(
+      screen.queryByRole("heading", { name: /create receipt/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("alertdialog", { name: /delete receipts/i }),
+    ).toBeInTheDocument();
+  });
+
   // RECEIPTS-784: a failed query must render an error state (with retry), not
   // the "No receipts yet" empty state.
   it("renders an ErrorState with a working Retry button when the query fails", async () => {

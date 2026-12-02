@@ -28,6 +28,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
+import { useDialogState } from "@/hooks/useDialogState";
 import {
   Table,
   TableBody,
@@ -55,6 +56,11 @@ interface AdjustmentsCardProps {
   adjustmentTotal: number;
 }
 
+type AdjustmentsDialog =
+  | { kind: "create" }
+  | { kind: "edit"; adj: AdjustmentRow }
+  | { kind: "delete" };
+
 export function AdjustmentsCard({
   receiptId,
   adjustments,
@@ -65,9 +71,9 @@ export function AdjustmentsCard({
   const updateAdjustment = useUpdateAdjustment();
   const deleteAdjustments = useDeleteAdjustments();
 
-  const [createOpen, setCreateOpen] = useState(false);
-  const [editAdj, setEditAdj] = useState<AdjustmentRow | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  const { dialog, open: openDialog, close: closeDialog } =
+    useDialogState<AdjustmentsDialog>();
+  const editAdj = dialog?.kind === "edit" ? dialog.adj : null;
   const [selectedAdjs, setSelectedAdjs] = useState<Set<string>>(new Set());
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
 
@@ -83,7 +89,7 @@ export function AdjustmentsCard({
         },
       },
       {
-        onSuccess: () => setCreateOpen(false),
+        onSuccess: () => closeDialog("create"),
         onError: (error) => {
           const problem = parseProblemDetails(error);
           if (problem) setServerErrors(extractFieldErrors(problem));
@@ -105,7 +111,7 @@ export function AdjustmentsCard({
         },
       },
       {
-        onSuccess: () => setEditAdj(null),
+        onSuccess: () => closeDialog("edit"),
         onError: (error) => {
           const problem = parseProblemDetails(error);
           if (problem) setServerErrors(extractFieldErrors(problem));
@@ -134,12 +140,12 @@ export function AdjustmentsCard({
                 <Button
                   variant="destructive"
                   size="sm"
-                  onClick={() => setDeleteOpen(true)}
+                  onClick={() => openDialog({ kind: "delete" })}
                 >
                   Delete ({selectedAdjs.size})
                 </Button>
               )}
-              <Button size="sm" onClick={() => { setServerErrors({}); setCreateOpen(true); }}>
+              <Button size="sm" onClick={() => { setServerErrors({}); openDialog({ kind: "create" }); }}>
                 Add Adjustment
               </Button>
             </div>
@@ -203,7 +209,7 @@ export function AdjustmentsCard({
                           aria-label="Edit"
                           onClick={() => {
                             setServerErrors({});
-                            setEditAdj(adj);
+                            openDialog({ kind: "edit", adj });
                           }}
                         >
                           <Pencil className="h-4 w-4" />
@@ -230,7 +236,12 @@ export function AdjustmentsCard({
       </Card>
 
       {/* Create Dialog */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog
+        open={dialog?.kind === "create"}
+        onOpenChange={(open) => {
+          if (!open) closeDialog("create");
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Add Adjustment</DialogTitle>
@@ -239,7 +250,7 @@ export function AdjustmentsCard({
             mode="create"
             isSubmitting={createAdjustment.isPending}
             serverErrors={serverErrors}
-            onCancel={() => setCreateOpen(false)}
+            onCancel={() => closeDialog("create")}
             onSubmit={handleCreate}
           />
         </DialogContent>
@@ -248,7 +259,9 @@ export function AdjustmentsCard({
       {/* Edit Dialog */}
       <Dialog
         open={editAdj !== null}
-        onOpenChange={(open) => !open && setEditAdj(null)}
+        onOpenChange={(open) => {
+          if (!open) closeDialog("edit");
+        }}
       >
         <DialogContent>
           <DialogHeader>
@@ -264,7 +277,7 @@ export function AdjustmentsCard({
               }}
               isSubmitting={updateAdjustment.isPending}
               serverErrors={serverErrors}
-              onCancel={() => setEditAdj(null)}
+              onCancel={() => closeDialog("edit")}
               onSubmit={handleUpdate}
             />
           )}
@@ -272,15 +285,17 @@ export function AdjustmentsCard({
       </Dialog>
 
       <ConfirmDeleteDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
+        open={dialog?.kind === "delete"}
+        onOpenChange={(open) => {
+          if (!open) closeDialog("delete");
+        }}
         title="Delete Adjustments"
         description={`Are you sure you want to delete ${selectedAdjs.size} adjustment(s)? This action can be undone by restoring.`}
         isPending={deleteAdjustments.isPending}
         onConfirm={() => {
           const ids = [...selectedAdjs];
           setSelectedAdjs(new Set());
-          setDeleteOpen(false);
+          closeDialog("delete");
           deleteAdjustments.mutate(ids);
         }}
       />
