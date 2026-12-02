@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, beforeAll, type Mock } from "vite
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState } from "react";
+import { Profiler, StrictMode, useState, type ProfilerOnRenderCallback } from "react";
 import { MergeCardsDialog } from "./MergeCardsDialog";
 
 // jsdom polyfills required by Radix UI Select/Dialog
@@ -787,18 +787,21 @@ describe("MergeCardsDialog", () => {
      * A caller that drives `open` itself, as /cards does with `mergeOpen && canMerge`:
      * the dialog can be closed without its own onOpenChange ever being asked.
      */
-    function renderCallerControlled() {
+    function renderCallerControlled(
+      { onCommit, strict = false }: { onCommit?: ProfilerOnRenderCallback; strict?: boolean } = {},
+    ) {
       const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
       const onOpenChange = vi.fn();
       const selectedCards = [
         { id: "c1", name: "Primary Visa", cardCode: "1234", accountId: "a-source" },
         { id: "c2", name: "Reissued Visa", cardCode: "5678", accountId: "a-source" },
       ];
-      const tree = (open: boolean) => (
-        <QueryClientProvider client={queryClient}>
-          <MergeCardsDialog open={open} onOpenChange={onOpenChange} selectedCards={selectedCards} />
-        </QueryClientProvider>
-      );
+      const tree = (open: boolean) => {
+        let dialog = <MergeCardsDialog open={open} onOpenChange={onOpenChange} selectedCards={selectedCards} />;
+        if (onCommit) dialog = <Profiler id="merge-dialog" onRender={onCommit}>{dialog}</Profiler>;
+        const app = <QueryClientProvider client={queryClient}>{dialog}</QueryClientProvider>;
+        return strict ? <StrictMode>{app}</StrictMode> : app;
+      };
       const { rerender } = render(tree(true));
       return { onOpenChange, setOpen: (open: boolean) => rerender(tree(open)) };
     }
@@ -1045,6 +1048,124 @@ describe("MergeCardsDialog", () => {
       await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
       await letAttemptSettle();
       expect(createdAccountDeletes()).toHaveLength(0);
+    });
+
+    it("a caller close with a created account commits once", async () => {
+      businessPost.mockImplementation((url: string) =>
+        Promise.resolve(url === "/api/accounts" ? createdResponse : mergeConflict));
+      // Radix's own layout effects (Presence, focus scope, …) add nested commits to any
+      // close, so counting every commit under the Profiler would mostly measure Radix.
+      // Count instead the commits in which MergeCardsDialog itself rendered. The stubbed
+      // preview hook runs exactly once per render pass of the dialog, so a commit that
+      // follows a new call to it is one the dialog took part in.
+      const dialogRenders = () => (useMergeCardsPreview as Mock).mock.calls.length;
+      let seenRenders = 0;
+      const dialogCommits: string[] = [];
+      const user = userEvent.setup();
+      const { setOpen } = renderCallerControlled({
+        onCommit: (_id, phase) => {
+          if (dialogRenders() > seenRenders) dialogCommits.push(phase);
+          seenRenders = dialogRenders();
+        },
+      });
+      await fillAndSubmitNewAccount(user);
+      expect(await screen.findByText(/ynab mapping conflict/i)).toBeInTheDocument();
+      // Drain the attempt's tail and any batched query notifications, so the only
+      // commits counted below are the ones the close itself causes.
+      await letAttemptSettle();
+      dialogCommits.length = 0;
+
+      // rerender runs inside a synchronous act(), so every commit the close causes —
+      // including one forced by a setState in a layout effect — has happened by now.
+      setOpen(false);
+      const closeCommits = [...dialogCommits];
+
+      // The reset happens during render, inside the close's own commit. Releasing the
+      // account is a side effect, not state: it must not cost the dialog a second one.
+      expect(closeCommits).toEqual(["update"]);
+      await vi.waitFor(() => expect(createdAccountDeletes()).toHaveLength(1));
+    });
+
+    it("success after a caller reopen closes the reopened dialog", async () => {
+      const merge = deferred<unknown>();
+      businessPost.mockImplementation((url: string) =>
+        url === "/api/accounts" ? Promise.resolve(createdResponse) : merge.promise);
+      const user = userEvent.setup();
+      const { setOpen, onOpenChange } = renderCallerControlled();
+      await fillAndSubmitNewAccount(user);
+      await vi.waitFor(() => expect(callsTo("/api/cards/merge")).toHaveLength(1));
+
+      setOpen(false);
+      setOpen(true);
+      expect(await screen.findByRole("dialog")).toBeInTheDocument();
+
+      merge.resolve(mergeOk);
+
+      // Pins current behaviour: a merge that lands while the dialog is mounted asks the
+      // caller to close it, even though the caller reopened it in between.
+      await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+      await letAttemptSettle();
+      // The merge landed on the created account, so it holds the cards and is kept.
+      expect(createdAccountDeletes()).toHaveLength(0);
+    });
+
+    it("a user close followed by a caller close deletes the account once", async () => {
+      businessPost.mockImplementation((url: string) =>
+        Promise.resolve(url === "/api/accounts" ? createdResponse : mergeConflict));
+      const user = userEvent.setup();
+      const { setOpen, onOpenChange } = renderCallerControlled();
+      await fillAndSubmitNewAccount(user);
+      expect(await screen.findByText(/ynab mapping conflict/i)).toBeInTheDocument();
+
+      // The user closes first; this caller's onOpenChange does not flip `open` itself.
+      await user.keyboard("{Escape}");
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      // Then the caller closes through `open`, as it would on hearing onOpenChange.
+      setOpen(false);
+
+      await vi.waitFor(() => expect(createdAccountDeletes()).toHaveLength(1));
+      await letAttemptSettle();
+      expect(createdAccountDeletes()).toHaveLength(1);
+
+      setOpen(true);
+      expect(await screen.findByRole("dialog")).toBeInTheDocument();
+      expectFreshDialog();
+    });
+
+
+    describe("under StrictMode", () => {
+      it("a caller close deletes the created account once and a reopen is fresh", async () => {
+        businessPost.mockImplementation((url: string) =>
+          Promise.resolve(url === "/api/accounts" ? createdResponse : mergeConflict));
+        const user = userEvent.setup();
+        const { setOpen } = renderCallerControlled({ strict: true });
+        await fillAndSubmitNewAccount(user);
+        expect(await screen.findByText(/ynab mapping conflict/i)).toBeInTheDocument();
+
+        setOpen(false);
+        await vi.waitFor(() => expect(createdAccountDeletes()).toHaveLength(1));
+        await letAttemptSettle();
+        expect(createdAccountDeletes()).toHaveLength(1);
+
+        setOpen(true);
+        expect(await screen.findByRole("dialog")).toBeInTheDocument();
+        expectFreshDialog();
+        await letAttemptSettle();
+        expect(createdAccountDeletes()).toHaveLength(1);
+      });
+
+      it("keeps the created account after a successful merge into it", async () => {
+        businessPost.mockImplementation((url: string) =>
+          Promise.resolve(url === "/api/accounts" ? createdResponse : mergeOk));
+        const user = userEvent.setup();
+        const { onOpenChange } = renderCallerControlled({ strict: true });
+        await fillAndSubmitNewAccount(user);
+
+        await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+        await letAttemptSettle();
+        expect(callsTo("/api/cards/merge")).toHaveLength(1);
+        expect(createdAccountDeletes()).toHaveLength(0);
+      });
     });
   });
 });

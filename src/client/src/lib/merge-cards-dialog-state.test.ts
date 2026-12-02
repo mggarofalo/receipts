@@ -191,23 +191,9 @@ describe("dialogReset", () => {
     expect(isTargetLocked(state)).toBe(false);
   });
 
-  it("keeps the created account so the component can still release it", () => {
-    const state = from(
-      resolving(),
-      { type: "accountCreated", account: { id: "new-1", name: "Fresh" } },
-      { type: "dialogReset" },
-    );
-    expect(state.createdAccount).toEqual({ id: "new-1", name: "Fresh" });
-  });
-
-  it("keeps preparingTarget and the created account, but resets the inputs", () => {
-    const state = from(
-      preparing(),
-      { type: "accountCreated", account: { id: "new-1", name: "Fresh" } },
-      { type: "dialogReset" },
-    );
+  it("keeps preparingTarget, but resets the inputs", () => {
+    const state = from(preparing(), { type: "dialogReset" });
     expect(state.submission).toEqual({ phase: "preparingTarget" });
-    expect(state.createdAccount).toEqual({ id: "new-1", name: "Fresh" });
     expect(state).toMatchObject({ targetMode: "existing", newAccountName: "", includedCardIds: [] });
     expect(isBusy(state)).toBe(true);
   });
@@ -246,18 +232,6 @@ describe("dialogReset", () => {
     const state = from(resubmitting(), { type: "dialogReset" }, { type: "attemptEnded" });
     expect(state.submission).toEqual({ phase: "idle" });
     expect(isTargetLocked(state)).toBe(false);
-  });
-
-  it.each<[string, () => MergeCardsDialogState]>([
-    ["a first merge", merging],
-    ["a conflict resubmit", resubmitting],
-  ])("keeps the created account while %s is in flight", (_, build) => {
-    const state = from(
-      build(),
-      { type: "accountCreated", account: { id: "new-1", name: "Fresh" } },
-      { type: "dialogReset" },
-    );
-    expect(state.createdAccount).toEqual({ id: "new-1", name: "Fresh" });
   });
 
   it.each<[string, () => MergeCardsDialogState]>([
@@ -325,7 +299,6 @@ describe("mergeConflicted", () => {
     const state = run(
       ...newTarget,
       { type: "submitStarted", createsTarget: true },
-      { type: "accountCreated", account: { id: "new-1", name: "Fresh" } },
       { type: "mergeDispatched" },
       { type: "mergeConflicted", conflict, targetAccountId: "new-1" },
     );
@@ -335,7 +308,6 @@ describe("mergeConflicted", () => {
       phase: "resolvingConflict",
       resolution: { conflict, winnerAccountId: null },
     });
-    expect(state.createdAccount).toEqual({ id: "new-1", name: "Fresh" });
   });
 
   it("keeps the winner a conflicted resubmit was sent with", () => {
@@ -401,39 +373,6 @@ describe("attemptEnded", () => {
   ])("is ignored when %s", (_, build) => {
     const state = build();
     expect(mergeCardsDialogReducer(state, { type: "attemptEnded" })).toBe(state);
-  });
-});
-
-describe("created account", () => {
-  it("records the account the dialog created", () => {
-    const state = run({ type: "accountCreated", account: { id: "new-1", name: "Fresh" } });
-    expect(state.createdAccount).toEqual({ id: "new-1", name: "Fresh" });
-  });
-
-  it("tracks a rename of the created account", () => {
-    const state = run(
-      { type: "accountCreated", account: { id: "new-1", name: "Fresh" } },
-      { type: "accountRenamed", name: "Corrected" },
-    );
-    expect(state.createdAccount).toEqual({ id: "new-1", name: "Corrected" });
-  });
-
-  it("ignores a rename when nothing was created", () => {
-    const state = initialMergeCardsDialogState;
-    expect(mergeCardsDialogReducer(state, { type: "accountRenamed", name: "X" })).toBe(state);
-  });
-
-  it("forgets the account once released", () => {
-    const state = run(
-      { type: "accountCreated", account: { id: "new-1", name: "Fresh" } },
-      { type: "createdAccountReleased" },
-    );
-    expect(state.createdAccount).toBeNull();
-  });
-
-  it("ignores a release when nothing was created", () => {
-    const state = initialMergeCardsDialogState;
-    expect(mergeCardsDialogReducer(state, { type: "createdAccountReleased" })).toBe(state);
   });
 });
 

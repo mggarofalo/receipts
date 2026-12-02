@@ -65,6 +65,9 @@ interface MergeCardsDialogProps {
   onIncludeCards?: (cardIds: string[]) => void;
 }
 
+/** An account the dialog created as its merge target. See createdAccountRef. */
+type CreatedAccount = { id: string; name: string };
+
 export function MergeCardsDialog({
   open,
   onOpenChange,
@@ -77,6 +80,14 @@ export function MergeCardsDialog({
   // `closes` counts the times the dialog's session ended while mounted. An attempt that
   // sees it move knows its session was abandoned, even if the dialog has reopened since.
   const ownershipRef = useRef({ generation: 0, closes: 0, key: "", open: false, failed: false });
+  // The account this dialog created as the merge target and is still responsible for.
+  // It must either merge into it or delete it; leaving it behind leaks an empty account
+  // into the user's data. `name` is what it was created (or last renamed) with, so an
+  // edit after a failed merge is told apart from a plain retry (RECEIPTS-894).
+  //
+  // A ref, not reducer state: nothing renders it, and the close paths release it from
+  // a layout effect, where a state update would cost the closed dialog another render.
+  const createdAccountRef = useRef<CreatedAccount | null>(null);
 
   // The dialog's lifecycle lives in one reducer (see merge-cards-dialog-state.ts).
   // `latest` mirrors it synchronously because handleSubmit and the cleanup paths
@@ -89,8 +100,13 @@ export function MergeCardsDialog({
     latest.current = mergeCardsDialogReducer(latest.current, action);
     setState(latest.current);
   }, []);
-  // The close reset below sets state during render, where a ref must not be written.
-  // This brings the mirror up to date before any handler or awaited step can read it.
+  // `latest` has two writers: dispatch above, and this mirror. The close reset below
+  // sets state during render, where a ref must not be written, so until this runs
+  // `latest` still holds the pre-reset inputs. Layout effects run before any event
+  // handler or awaited continuation, so a dispatch never reduces from those stale
+  // inputs. The layout effects below only read `latest` for isMerging, which a reset
+  // never changes, and none of them dispatch. Keep it that way, or keep this mirror
+  // declared before any layout effect that does.
   useLayoutEffect(() => {
     latest.current = state;
   }, [state]);
@@ -149,11 +165,11 @@ export function MergeCardsDialog({
    * created one and then merged into an existing account, or gave up.
    */
   const releaseCreatedAccount = useCallback((mergedInto?: string) => {
-    const created = latest.current.createdAccount;
+    const created = createdAccountRef.current;
     if (!created) return;
-    dispatch({ type: "createdAccountReleased" });
+    createdAccountRef.current = null;
     if (created.id !== mergedInto) void discardCreatedAccount(created.id);
-  }, [dispatch, discardCreatedAccount]);
+  }, [discardCreatedAccount]);
 
   /**
    * Releases the created account once the dialog is abandoned — closed by the user,
@@ -381,12 +397,12 @@ export function MergeCardsDialog({
    * cannot leak a second empty account.
    */
   async function resolveNewAccountTarget(name: string): Promise<string | null> {
-    const existing = latest.current.createdAccount;
+    const existing = createdAccountRef.current;
 
     if (!existing) {
       const created = await createAccount.mutateAsync({ name, isActive: true });
       if (!created?.id) return null;
-      dispatch({ type: "accountCreated", account: { id: created.id, name } });
+      createdAccountRef.current = { id: created.id, name };
       return created.id;
     }
 
@@ -397,7 +413,9 @@ export function MergeCardsDialog({
         if (!isAbortError(error)) handleGlobalError(error);
         throw error;
       }
-      dispatch({ type: "accountRenamed", name });
+      // Only while it is still owned: a close during the rename released (and deleted)
+      // it, and recording the new name must not bring it back.
+      if (createdAccountRef.current === existing) createdAccountRef.current = { ...existing, name };
     }
 
     return existing.id;
