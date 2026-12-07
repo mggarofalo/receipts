@@ -14,8 +14,12 @@ This migration brings stored entries in line. It changes data only; the schema i
 
 1. Every `audit."AuditLogs"` row with `EntityType` `ApplicationUser` that holds a field outside the list is rewritten
    to keep only listed fields. Kept fields stay in their original order with their original text.
-2. `ApplicationUser` `Update` rows left with no field are deleted. These were sign-in, token refresh, password and role
-   bookkeeping saves; new saves of that kind write no entry. `Create` and `Delete` rows are kept even when empty.
+2. `ApplicationUser` `Update` rows left with no field are deleted when the user made them or no signed-in user did
+   (sign-in, token refresh, the user's own password change); new saves of that kind write no entry. A row another
+   signed-in user made (an Admin's role change or password reset) is kept with an empty list, as the record that the
+   Admin acted. `Create` and `Delete` rows are kept even when empty.
+
+Role changes now write their own `Roles` field, so new role changes show which roles changed.
 
 Rows for other entity types are not touched. Portable backups never include `AuditLogs`, so restoring a backup cannot
 bring the removed values back.

@@ -2,6 +2,7 @@
 
 - [x] 1.1 Record only the listed `ApplicationUser` fields in change entries (`ApplicationDbContext.AuditedUserFields`)
 - [x] 1.2 Tests: password change, sign-in bookkeeping, user creation and name edit
+- [x] 1.3 Record role changes as a `Roles` field (`RoleManagementService`), with a test
 
 ## 2. Existing rows
 

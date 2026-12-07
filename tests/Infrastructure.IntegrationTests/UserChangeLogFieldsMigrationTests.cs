@@ -43,6 +43,7 @@ public class UserChangeLogFieldsMigrationTests(PostgresFixture fixture) : IClass
 			["rename"] = ("ApplicationUser", "Update", Json(firstName, Field("ConcurrencyStamp", "c1", "c2"))),
 			["disable"] = ("ApplicationUser", "Update", Json(lockoutEnd)),
 			["delete"] = ("ApplicationUser", "Delete", "[]"),
+			["adminRoleChange"] = ("ApplicationUser", "Update", Json(Field("SecurityStamp", "s1", "s2"), Field("ConcurrencyStamp", "c2", "c3"))),
 			["receipt"] = ("Receipt", "Update", Json(Field("PasswordHash", "a", "b"))),
 		};
 		Dictionary<string, Guid> ids = await SeedAsync(connection, rows);
@@ -57,6 +58,7 @@ public class UserChangeLogFieldsMigrationTests(PostgresFixture fixture) : IClass
 		after[ids["rename"]].Should().Be(Json(firstName));
 		after[ids["disable"]].Should().Be(rows["disable"].Json, "an entry with only recorded fields is untouched");
 		after[ids["delete"]].Should().Be("[]", "only Update entries are deleted when empty");
+		after[ids["adminRoleChange"]].Should().Be("[]", "an emptied Update another user made is kept as the record that they acted");
 		after[ids["receipt"]].Should().Be(rows["receipt"].Json, "other entity types are untouched");
 		after.Values.Should().AllSatisfy(json => json.Should().NotContain("SecurityStamp").And.NotContain("RefreshToken"));
 	}
@@ -70,13 +72,15 @@ public class UserChangeLogFieldsMigrationTests(PostgresFixture fixture) : IClass
 			Guid rowId = Guid.NewGuid();
 			ids[key] = rowId;
 			await using NpgsqlCommand insert = new("""
-				INSERT INTO audit."AuditLogs" ("Id", "EntityType", "EntityId", "Action", "ChangesJson", "ChangedAt")
-				VALUES (@id, @entityType, 'user-1', @action, @json, now())
+				INSERT INTO audit."AuditLogs" ("Id", "EntityType", "EntityId", "Action", "ChangesJson", "ChangedAt", "ChangedByUserId")
+				VALUES (@id, @entityType, 'user-1', @action, @json, now(), @changedBy)
 				""", connection);
 			insert.Parameters.AddWithValue("id", rowId);
 			insert.Parameters.AddWithValue("entityType", entityType);
 			insert.Parameters.AddWithValue("action", action);
 			insert.Parameters.AddWithValue("json", json);
+			// A sign-in or refresh is made by the user themself or by no one; the role change by an Admin.
+			insert.Parameters.AddWithValue("changedBy", key switch { "adminRoleChange" => "admin-1", "rename" => "user-1", _ => DBNull.Value });
 			await insert.ExecuteNonQueryAsync();
 		}
 		return ids;

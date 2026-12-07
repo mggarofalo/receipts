@@ -187,6 +187,9 @@ public partial class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 	// Honours AuditingEnabled for the same reason the automatic collector does: when a bulk path
 	// turns auditing off, "no audit rows" has to mean no audit rows, or the flag silently stops
 	// meaning anything.
+	internal void AddSemanticAuditEntry(string entityType, string entityId, AuditAction action, List<FieldChange> changes) =>
+		AddSemanticAuditEntry(entityType, entityId, action, changes, _timeProvider.GetUtcNow());
+
 	internal void AddSemanticAuditEntry(
 		string entityType,
 		string entityId,

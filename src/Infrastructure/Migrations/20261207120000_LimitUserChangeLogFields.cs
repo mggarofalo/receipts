@@ -6,7 +6,8 @@ namespace Infrastructure.Migrations;
 
 /// <summary>
 /// User-account change entries keep only the fields the change log records for <c>ApplicationUser</c>. Existing entries
-/// lose every other field, and <c>Update</c> entries left with none are deleted. Data only; the schema is unchanged.
+/// lose every other field. <c>Update</c> entries left with none are deleted unless another signed-in user made them (an
+/// Admin's role change or reset, kept as the record that the Admin acted). Data only; the schema is unchanged.
 /// See docs/migrations/20261207120000_LimitUserChangeLogFields.md.
 /// </summary>
 public partial class LimitUserChangeLogFields : Migration
@@ -36,7 +37,8 @@ public partial class LimitUserChangeLogFields : Migration
 			WHERE a."Id" = kept."Id";
 
 			DELETE FROM audit."AuditLogs"
-			WHERE "EntityType" = 'ApplicationUser' AND "Action" = 'Update' AND "ChangesJson" = '[]';
+			WHERE "EntityType" = 'ApplicationUser' AND "Action" = 'Update' AND "ChangesJson" = '[]'
+				AND ("ChangedByUserId" IS NULL OR "ChangedByUserId" = "EntityId");
 			""");
 	}
 
