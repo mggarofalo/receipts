@@ -599,19 +599,38 @@ export function useYnabSplitComparison(
   });
 }
 
+type PushYnabTransactionsResponse =
+  components["schemas"]["PushYnabTransactionsResponse"];
+
+function isPushYnabResult(body: unknown): body is PushYnabTransactionsResponse {
+  if (typeof body !== "object" || body === null) return false;
+  const candidate = body as Record<string, unknown>;
+  return (
+    typeof candidate.success === "boolean" &&
+    typeof candidate.operationStatus === "string" &&
+    Array.isArray(candidate.pushedTransactions)
+  );
+}
+
 export function usePushYnabTransactions() {
   const repairOnSettled = useYnabSettlementRepair(ynabSyncChanges);
   return useSessionMutation({
     ...localErrorPolicy.mutation,
     mutationFn: async (receiptId: string) => {
-      const { data, error } = await client.POST("/api/ynab/push-transactions", {
-        ...localErrorPolicy.request,
-        body: { receiptId },
-      });
-      if (error) throw error;
-      if (!data) throw new Error("YNAB push response was empty");
+      const { data, error, response } = await client.POST(
+        "/api/ynab/push-transactions",
+        { ...localErrorPolicy.request, body: { receiptId } },
+      );
+      // A refused push answers 400 with a push result, not a problem document: its
+      // error, unmapped envelopes and per-transaction status are the outcome to show.
+      const outcome =
+        error && response?.status === 400 && isPushYnabResult(error)
+          ? error
+          : data;
+      if (error && !outcome) throw error;
+      if (!outcome) throw new Error("YNAB push response was empty");
       // Stamp arrival so readers can tell a later persisted status from this one.
-      return { ...data, receivedAt: Date.now() };
+      return { ...outcome, receivedAt: Date.now() };
     },
     onSuccess: (data) => {
       const unsettled = isUnsettledYnabSyncStatus(data.operationStatus);

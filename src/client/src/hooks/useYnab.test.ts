@@ -1076,40 +1076,61 @@ describe("useYnab", () => {
     vi.mocked(Date.now).mockRestore();
   });
 
-  it("usePushYnabTransactions does not add a hook toast on transport failure (owned by the component) response", async () => {
+  // The server refuses a push with 400 and a push-result body (not a problem
+  // document); openapi-fetch hands that body back as `error`.
+  it("usePushYnabTransactions returns a refused push's 400 body as its result", async () => {
     const pushResult = {
       success: false,
       operationStatus: "failed" as const,
       pushedTransactions: [],
       unmappedCategories: ["Electronics"],
+      itemsWithoutEnvelope: ["Cable"],
       error: "Unmapped envelopes found.",
     };
     (client.POST as Mock).mockResolvedValue({
-      data: pushResult,
-      error: undefined,
+      data: undefined,
+      error: pushResult,
+      response: new Response(null, { status: 400 }),
     });
 
     const { result } = renderHook(() => usePushYnabTransactions(), {
       wrapper: createWrapper(),
     });
 
-    await result.current.mutateAsync("receipt-123");
+    const outcome = await result.current.mutateAsync("receipt-123");
 
+    expect(outcome).toMatchObject(pushResult);
     expect(toast.error).toHaveBeenCalledWith("Unmapped envelopes found.");
+  });
+
+  it("usePushYnabTransactions still throws a 400 problem document", async () => {
+    const problem = { status: 400, title: "Bad Request", detail: "receiptId is required" };
+    (client.POST as Mock).mockResolvedValue({
+      data: undefined,
+      error: problem,
+      response: new Response(null, { status: 400 }),
+    });
+
+    const { result } = renderHook(() => usePushYnabTransactions(), {
+      wrapper: createWrapper(),
+    });
+
+    await expect(result.current.mutateAsync("receipt-123")).rejects.toBe(problem);
   });
 
   it.each(["unknown", "pending"] as const)(
     "usePushYnabTransactions warns for a retryable %s operation instead of reporting success or failure",
     async (operationStatus) => {
       (client.POST as Mock).mockResolvedValue({
-        data: {
+        data: undefined,
+        error: {
           success: false,
           operationStatus,
           pushedTransactions: [],
           unmappedCategories: null,
           error: "Refresh status before retrying",
         },
-        error: undefined,
+        response: new Response(null, { status: 400 }),
       });
       const { result } = renderHook(() => usePushYnabTransactions(), {
         wrapper: createWrapper(),
