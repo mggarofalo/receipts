@@ -2,6 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
 import { mockQueryResult, mockMutationResult } from "@/test/mock-hooks";
 import { RecycleBin } from "./RecycleBin";
+import { TRASH_CHANGED_MESSAGE } from "@/lib/fetch-all-trashed";
 
 vi.mock("@/hooks/usePageTitle", () => ({
   usePageTitle: vi.fn(),
@@ -691,5 +692,75 @@ describe("RecycleBin", () => {
     expect(screen.getByText("Store 69 - 2026-01-01")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /empty trash/i }));
     expect(screen.getByText(/70 items currently listed/i)).toBeInTheDocument();
+  });
+
+  async function mockOneListFailing(error: Error) {
+    const { usePurgeTrash } = await import("@/hooks/useTrash");
+    vi.mocked(usePurgeTrash).mockReturnValue(mockMutationResult());
+    const { useDeletedReceipts } = await import("@/hooks/useReceipts");
+    const { useDeletedReceiptItems } = await import("@/hooks/useReceiptItems");
+    const { useDeletedTransactions } = await import("@/hooks/useTransactions");
+    const { useDeletedItemTemplates } =
+      await import("@/hooks/useItemTemplates");
+    const { useDeletedCategories } = await import("@/hooks/useCategories");
+    const { useDeletedSubcategories } =
+      await import("@/hooks/useSubcategories");
+    const refetch = vi.fn();
+
+    vi.mocked(useDeletedReceipts).mockReturnValue(
+      mockQueryResult({
+        data: undefined,
+        total: 0,
+        isLoading: false,
+        isError: true,
+        error,
+        refetch,
+      }),
+    );
+    vi.mocked(useDeletedTransactions).mockReturnValue(
+      mockQueryResult({
+        data: [{ id: "t1", amount: 5, date: "2026-01-02" }],
+        total: 1,
+        isLoading: false,
+        refetch,
+      }),
+    );
+    for (const hook of [
+      useDeletedReceiptItems,
+      useDeletedItemTemplates,
+      useDeletedCategories,
+      useDeletedSubcategories,
+    ]) {
+      vi.mocked(hook).mockReturnValue(
+        mockQueryResult({ data: [], total: 0, isLoading: false, refetch }),
+      );
+    }
+    return refetch;
+  }
+
+  // A failed list adds no rows, so its records would be purged uncounted.
+  it("blocks Empty trash and offers Retry when one list fails and others load", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup();
+    const refetch = await mockOneListFailing(new Error("Server error"));
+
+    renderWithProviders(<RecycleBin />);
+
+    expect(screen.getByText(/\$5\.00 - 2026-01-02/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/some deleted items couldn't load/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /empty trash/i })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: /^retry$/i }));
+    expect(refetch).toHaveBeenCalledTimes(6);
+  });
+
+  it("says the trash changed when a list read saw it change between pages", async () => {
+    await mockOneListFailing(new Error(TRASH_CHANGED_MESSAGE));
+
+    renderWithProviders(<RecycleBin />);
+
+    expect(screen.getByText(TRASH_CHANGED_MESSAGE)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /empty trash/i })).toBeDisabled();
   });
 });
