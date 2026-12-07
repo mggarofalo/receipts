@@ -1,3 +1,4 @@
+using System.Text.Json;
 using API.Authentication;
 using API.Generated.Dtos;
 using Application.Interfaces.Services;
@@ -175,22 +176,29 @@ public class UsersController(
 			return TypedResults.NotFound();
 		}
 
-		await userManager.RemovePasswordAsync(user);
-		IdentityResult result = await userManager.AddPasswordAsync(user, request.NewPassword);
-		if (!result.Succeeded)
+		// Check the password before touching the account, so a rejected one leaves the old password working.
+		List<IdentityError> rejections = [];
+		foreach (IPasswordValidator<ApplicationUser> validator in userManager.PasswordValidators)
 		{
-			return ApiProblem.BadRequest(result.Errors.Select(e => e.Description));
+			IdentityResult check = await validator.ValidateAsync(userManager, user, request.NewPassword);
+			rejections.AddRange(check.Errors);
+		}
+		if (rejections.Count > 0)
+		{
+			return ApiProblem.BadRequest(rejections.Select(e => e.Description));
 		}
 
+		// One save: the new password, the forced change and the cleared session land with a new security stamp,
+		// so JWT access tokens minted under the old password fail per-request revalidation (RECEIPTS-800).
+		user.PasswordHash = userManager.PasswordHasher.HashPassword(user, request.NewPassword);
 		user.MustResetPassword = true;
 		user.RefreshToken = null;
 		user.RefreshTokenExpiresAt = null;
-		await userManager.UpdateAsync(user);
-
-		// Rotate the security stamp so JWT access tokens minted under the old password fail per-request
-		// revalidation immediately (explicit and independent of Identity's internal stamp rotation on
-		// password change, RECEIPTS-800).
-		await userManager.UpdateSecurityStampAsync(user);
+		IdentityResult saved = await userManager.UpdateSecurityStampAsync(user);
+		if (!saved.Succeeded)
+		{
+			return ApiProblem.BadRequest(saved.Errors.Select(e => e.Description));
+		}
 		liveConnections.RevokeUser(user.Id);
 
 		// Force-resetting a password invalidates the old credential; revoke API keys too so
@@ -229,7 +237,7 @@ public class UsersController(
 				HttpContext.Connection.RemoteIpAddress?.ToString(),
 				Request.Headers.UserAgent.ToString(),
 				timeProvider.GetUtcNow(),
-				null));
+				RoleChangeActor.GetSubject(User) is string actorId ? JsonSerializer.Serialize(new { actorUserId = actorId }) : null));
 		}
 		catch (Exception ex)
 		{

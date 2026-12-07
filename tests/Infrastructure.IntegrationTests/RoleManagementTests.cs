@@ -968,6 +968,56 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 
 	private const string NotAnEnabledAdmin = "You are no longer an enabled Admin.";
 
+	[Fact]
+	public async Task AdminResetPassword_RejectedByIdentity_KeepsTheOldPassword_AndAnAcceptedOneReplacesIt()
+	{
+		ApplicationUser target = await CreateUserAsync(AppRoles.User);
+		await using (AsyncServiceScope scope = _app.Services.CreateAsyncScope())
+		{
+			UserManager<ApplicationUser> manager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+			(await manager.AddPasswordAsync((await manager.FindByIdAsync(target.Id))!, "Original#Pass1")).Succeeded.Should().BeTrue();
+		}
+		using HttpClient client = Client(await MintAsync(_actorId));
+
+		// Eight characters pass the request check; Identity's rules reject a password with no uppercase letter or symbol.
+		using HttpResponseMessage rejected = await client.PostAsJsonAsync($"/api/users/{target.Id}/reset-password", new AdminResetPasswordRequest { NewPassword = "password1" });
+		using HttpResponseMessage accepted = await client.PostAsJsonAsync($"/api/users/{target.Id}/reset-password", new AdminResetPasswordRequest { NewPassword = "Temp#Pass9" });
+
+		rejected.StatusCode.Should().Be(HttpStatusCode.BadRequest, await rejected.Content.ReadAsStringAsync());
+		accepted.StatusCode.Should().Be(HttpStatusCode.NoContent, await accepted.Content.ReadAsStringAsync());
+		await using AsyncServiceScope check = _app.Services.CreateAsyncScope();
+		UserManager<ApplicationUser> users = check.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+		ApplicationUser reset = (await users.FindByIdAsync(target.Id))!;
+		(await users.CheckPasswordAsync(reset, "Temp#Pass9")).Should().BeTrue();
+		(await users.CheckPasswordAsync(reset, "Original#Pass1")).Should().BeFalse();
+		reset.MustResetPassword.Should().BeTrue();
+	}
+
+	[Fact]
+	public async Task AdminResetPassword_RejectedByIdentity_LeavesTheAccountAsItWas()
+	{
+		ApplicationUser target = await CreateUserAsync(AppRoles.User);
+		string stampBefore;
+		await using (AsyncServiceScope scope = _app.Services.CreateAsyncScope())
+		{
+			UserManager<ApplicationUser> manager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+			ApplicationUser user = (await manager.FindByIdAsync(target.Id))!;
+			(await manager.AddPasswordAsync(user, "Original#Pass1")).Succeeded.Should().BeTrue();
+			stampBefore = user.SecurityStamp!;
+		}
+		using HttpClient client = Client(await MintAsync(_actorId));
+
+		using HttpResponseMessage result = await client.PostAsJsonAsync($"/api/users/{target.Id}/reset-password", new AdminResetPasswordRequest { NewPassword = "password1" });
+
+		result.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		await using AsyncServiceScope check = _app.Services.CreateAsyncScope();
+		UserManager<ApplicationUser> users = check.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+		ApplicationUser after = (await users.FindByIdAsync(target.Id))!;
+		(await users.CheckPasswordAsync(after, "Original#Pass1")).Should().BeTrue();
+		after.MustResetPassword.Should().BeFalse();
+		after.SecurityStamp.Should().Be(stampBefore);
+	}
+
 	private async Task<ApplicationUser> CreateUserAsync(params string[] roles)
 	{
 		await using AsyncServiceScope scope = _app.Services.CreateAsyncScope();

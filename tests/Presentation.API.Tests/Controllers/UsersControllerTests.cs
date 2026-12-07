@@ -385,68 +385,100 @@ public class UsersControllerTests
 
 	// ── AdminResetPassword ──────────────────────────────────
 
+	private const string AcceptedPassword = "NewPassword1!";
+
+	private ApplicationUser ArrangeResettableUser()
+	{
+		ApplicationUser user = CreateTestUser();
+		user.PasswordHash = "old-hash";
+		user.RefreshToken = "refresh";
+		user.RefreshTokenExpiresAt = DateTimeOffset.UtcNow.AddDays(1);
+		_userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+		_userManagerMock.Setup(m => m.UpdateSecurityStampAsync(user)).ReturnsAsync(IdentityResult.Success);
+		return user;
+	}
+
+	private void RejectPassword(string password, string description)
+	{
+		Mock<IPasswordValidator<ApplicationUser>> validator = new();
+		validator.Setup(v => v.ValidateAsync(It.IsAny<UserManager<ApplicationUser>>(), It.IsAny<ApplicationUser>(), It.IsAny<string?>()))
+			.ReturnsAsync(IdentityResult.Success);
+		validator.Setup(v => v.ValidateAsync(It.IsAny<UserManager<ApplicationUser>>(), It.IsAny<ApplicationUser>(), password))
+			.ReturnsAsync(IdentityResult.Failed(new IdentityError { Description = description }));
+		_userManagerMock.Object.PasswordValidators.Add(validator.Object);
+	}
+
 	[Fact]
 	public async Task AdminResetPassword_ReturnsNoContent_WhenSuccessful()
 	{
-		ApplicationUser user = CreateTestUser();
-		_userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
-		_userManagerMock.Setup(m => m.RemovePasswordAsync(user)).ReturnsAsync(IdentityResult.Success);
-		_userManagerMock.Setup(m => m.AddPasswordAsync(user, "NewPassword1!")).ReturnsAsync(IdentityResult.Success);
-		_userManagerMock.Setup(m => m.UpdateAsync(user)).ReturnsAsync(IdentityResult.Success);
+		ApplicationUser user = ArrangeResettableUser();
 
 		Results<NoContent, NotFound, BadRequestProblem> result = await _controller.AdminResetPassword(
 			user.Id,
-			new AdminResetPasswordRequest { NewPassword = "NewPassword1!" });
+			new AdminResetPasswordRequest { NewPassword = AcceptedPassword });
 
 		Assert.IsType<NoContent>(result.Result);
 	}
 
 	[Fact]
+	public async Task AdminResetPassword_SavesPasswordForcedChangeAndClearedSessionInOneStampSave()
+	{
+		ApplicationUser user = ArrangeResettableUser();
+		_userManagerMock.Object.PasswordHasher = new PasswordHasher<ApplicationUser>();
+		(string? Hash, bool MustReset, string? RefreshToken)? atSave = null;
+		_userManagerMock.Setup(m => m.UpdateSecurityStampAsync(user))
+			.Callback(() => atSave = (user.PasswordHash, user.MustResetPassword, user.RefreshToken))
+			.ReturnsAsync(IdentityResult.Success);
+
+		await _controller.AdminResetPassword(user.Id, new AdminResetPasswordRequest { NewPassword = AcceptedPassword });
+
+		// Access tokens minted under the old password must die immediately (RECEIPTS-800).
+		_userManagerMock.Verify(m => m.UpdateSecurityStampAsync(user), Times.Once);
+		atSave.Should().NotBeNull();
+		atSave!.Value.MustReset.Should().BeTrue();
+		atSave.Value.RefreshToken.Should().BeNull();
+		new PasswordHasher<ApplicationUser>().VerifyHashedPassword(user, atSave.Value.Hash!, AcceptedPassword)
+			.Should().NotBe(PasswordVerificationResult.Failed);
+		_userManagerMock.Verify(m => m.RemovePasswordAsync(It.IsAny<ApplicationUser>()), Times.Never);
+		_userManagerMock.Verify(m => m.AddPasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()), Times.Never);
+		_userManagerMock.Verify(m => m.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never);
+	}
+
+	[Fact]
 	public async Task AdminResetPassword_RevokesAllApiKeys_WhenSuccessful()
 	{
-		ApplicationUser user = CreateTestUser();
-		_userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
-		_userManagerMock.Setup(m => m.RemovePasswordAsync(user)).ReturnsAsync(IdentityResult.Success);
-		_userManagerMock.Setup(m => m.AddPasswordAsync(user, "NewPassword1!")).ReturnsAsync(IdentityResult.Success);
-		_userManagerMock.Setup(m => m.UpdateAsync(user)).ReturnsAsync(IdentityResult.Success);
+		ApplicationUser user = ArrangeResettableUser();
 
-		await _controller.AdminResetPassword(user.Id, new AdminResetPasswordRequest { NewPassword = "NewPassword1!" });
+		await _controller.AdminResetPassword(user.Id, new AdminResetPasswordRequest { NewPassword = AcceptedPassword });
 
 		_apiKeyServiceMock.Verify(s => s.RevokeAllForUserAsync(user.Id, It.IsAny<CancellationToken>()), Times.Once);
 	}
 
 	[Fact]
-	public async Task AdminResetPassword_RotatesSecurityStamp_WhenSuccessful()
+	public async Task AdminResetPassword_RecordsTheActingAdmin()
 	{
-		ApplicationUser user = CreateTestUser();
-		_userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
-		_userManagerMock.Setup(m => m.RemovePasswordAsync(user)).ReturnsAsync(IdentityResult.Success);
-		_userManagerMock.Setup(m => m.AddPasswordAsync(user, "NewPassword1!")).ReturnsAsync(IdentityResult.Success);
-		_userManagerMock.Setup(m => m.UpdateAsync(user)).ReturnsAsync(IdentityResult.Success);
-		_userManagerMock.Setup(m => m.UpdateSecurityStampAsync(user)).ReturnsAsync(IdentityResult.Success);
+		ApplicationUser user = ArrangeResettableUser();
 
-		await _controller.AdminResetPassword(user.Id, new AdminResetPasswordRequest { NewPassword = "NewPassword1!" });
+		await _controller.AdminResetPassword(user.Id, new AdminResetPasswordRequest { NewPassword = AcceptedPassword });
 
-		// Access tokens minted under the old password must die immediately (RECEIPTS-800).
-		_userManagerMock.Verify(m => m.UpdateSecurityStampAsync(user), Times.Once);
+		_authAuditServiceMock.Verify(s => s.LogAsync(
+			It.Is<Application.Interfaces.Services.AuthAuditEntryDto>(e => e.EventType == nameof(AuthEventType.PasswordChanged) && e.UserId == user.Id
+				&& e.MetadataJson == "{\"actorUserId\":\"admin-1\"}"),
+			It.IsAny<CancellationToken>()), Times.Once);
 	}
 
 	[Fact]
 	public async Task AdminResetPassword_ClosesOnlyThatUsersLiveConnections_AfterRotatingTheStamp()
 	{
-		ApplicationUser user = CreateTestUser();
+		ApplicationUser user = ArrangeResettableUser();
 		bool stampRotated = false;
 		bool stampRotatedBeforeRevoke = false;
-		_userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
-		_userManagerMock.Setup(m => m.RemovePasswordAsync(user)).ReturnsAsync(IdentityResult.Success);
-		_userManagerMock.Setup(m => m.AddPasswordAsync(user, "NewPassword1!")).ReturnsAsync(IdentityResult.Success);
-		_userManagerMock.Setup(m => m.UpdateAsync(user)).ReturnsAsync(IdentityResult.Success);
 		_userManagerMock.Setup(m => m.UpdateSecurityStampAsync(user))
 			.Callback(() => stampRotated = true)
 			.ReturnsAsync(IdentityResult.Success);
 		_liveConnectionsMock.Setup(r => r.RevokeUser(user.Id)).Callback(() => stampRotatedBeforeRevoke = stampRotated);
 
-		await _controller.AdminResetPassword(user.Id, new AdminResetPasswordRequest { NewPassword = "NewPassword1!" });
+		await _controller.AdminResetPassword(user.Id, new AdminResetPasswordRequest { NewPassword = AcceptedPassword });
 
 		// A socket that reconnected between the revoke and the rotation would carry the old stamp (RECEIPTS-1181).
 		_liveConnectionsMock.Verify(r => r.RevokeUser(user.Id), Times.Once);
@@ -459,21 +491,7 @@ public class UsersControllerTests
 	{
 		_userManagerMock.Setup(m => m.FindByIdAsync("missing")).ReturnsAsync((ApplicationUser?)null);
 
-		await _controller.AdminResetPassword("missing", new AdminResetPasswordRequest { NewPassword = "NewPassword1!" });
-
-		_liveConnectionsMock.Verify(r => r.RevokeUser(It.IsAny<string>()), Times.Never);
-	}
-
-	[Fact]
-	public async Task AdminResetPassword_PasswordRejected_LeavesLiveConnectionsOpen()
-	{
-		ApplicationUser user = CreateTestUser();
-		_userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
-		_userManagerMock.Setup(m => m.RemovePasswordAsync(user)).ReturnsAsync(IdentityResult.Success);
-		_userManagerMock.Setup(m => m.AddPasswordAsync(user, "weak"))
-			.ReturnsAsync(IdentityResult.Failed(new IdentityError { Description = "Password too weak" }));
-
-		await _controller.AdminResetPassword(user.Id, new AdminResetPasswordRequest { NewPassword = "weak" });
+		await _controller.AdminResetPassword("missing", new AdminResetPasswordRequest { NewPassword = AcceptedPassword });
 
 		_liveConnectionsMock.Verify(r => r.RevokeUser(It.IsAny<string>()), Times.Never);
 	}
@@ -485,25 +503,64 @@ public class UsersControllerTests
 
 		Results<NoContent, NotFound, BadRequestProblem> result = await _controller.AdminResetPassword(
 			"missing",
-			new AdminResetPasswordRequest { NewPassword = "NewPassword1!" });
+			new AdminResetPasswordRequest { NewPassword = AcceptedPassword });
 
 		Assert.IsType<NotFound>(result.Result);
 	}
 
 	[Fact]
-	public async Task AdminResetPassword_ReturnsBadRequest_WhenPasswordFails()
+	public async Task AdminResetPassword_RejectedPassword_ReturnsBadRequestAndChangesNothing()
 	{
-		ApplicationUser user = CreateTestUser();
-		_userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
-		_userManagerMock.Setup(m => m.RemovePasswordAsync(user)).ReturnsAsync(IdentityResult.Success);
-		_userManagerMock.Setup(m => m.AddPasswordAsync(user, "weak"))
-			.ReturnsAsync(IdentityResult.Failed(new IdentityError { Description = "Password too weak" }));
+		ApplicationUser user = ArrangeResettableUser();
+		RejectPassword("weakpass", "Password too weak");
 
 		Results<NoContent, NotFound, BadRequestProblem> result = await _controller.AdminResetPassword(
 			user.Id,
-			new AdminResetPasswordRequest { NewPassword = "weak" });
+			new AdminResetPasswordRequest { NewPassword = "weakpass" });
 
 		BadRequestProblem badRequest = Assert.IsType<BadRequestProblem>(result.Result);
 		badRequest.Value!.Detail.Should().Contain("Password too weak");
+		user.PasswordHash.Should().Be("old-hash");
+		user.MustResetPassword.Should().BeFalse();
+		user.RefreshToken.Should().Be("refresh");
+		_userManagerMock.Verify(m => m.UpdateSecurityStampAsync(It.IsAny<ApplicationUser>()), Times.Never);
+		_userManagerMock.Verify(m => m.RemovePasswordAsync(It.IsAny<ApplicationUser>()), Times.Never);
+		_userManagerMock.Verify(m => m.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never);
+		_apiKeyServiceMock.Verify(s => s.RevokeAllForUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+		_liveConnectionsMock.Verify(r => r.RevokeUser(It.IsAny<string>()), Times.Never);
+		_authAuditServiceMock.Verify(s => s.LogAsync(It.IsAny<Application.Interfaces.Services.AuthAuditEntryDto>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task AdminResetPassword_PasswordFailingIdentityRules_KeepsTheOldPassword()
+	{
+		// The request validator accepts any 8 characters; Identity's default rules also need an uppercase letter and a symbol.
+		ApplicationUser user = ArrangeResettableUser();
+		_userManagerMock.Object.PasswordValidators.Add(new PasswordValidator<ApplicationUser>());
+
+		Results<NoContent, NotFound, BadRequestProblem> result = await _controller.AdminResetPassword(
+			user.Id,
+			new AdminResetPasswordRequest { NewPassword = "password1" });
+
+		Assert.IsType<BadRequestProblem>(result.Result);
+		user.PasswordHash.Should().Be("old-hash");
+		_userManagerMock.Verify(m => m.UpdateSecurityStampAsync(It.IsAny<ApplicationUser>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task AdminResetPassword_FailedSave_ReturnsBadRequestWithoutSideEffects()
+	{
+		ApplicationUser user = ArrangeResettableUser();
+		_userManagerMock.Setup(m => m.UpdateSecurityStampAsync(user))
+			.ReturnsAsync(IdentityResult.Failed(new IdentityError { Description = "Optimistic concurrency failure" }));
+
+		Results<NoContent, NotFound, BadRequestProblem> result = await _controller.AdminResetPassword(
+			user.Id,
+			new AdminResetPasswordRequest { NewPassword = AcceptedPassword });
+
+		Assert.IsType<BadRequestProblem>(result.Result);
+		_apiKeyServiceMock.Verify(s => s.RevokeAllForUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+		_liveConnectionsMock.Verify(r => r.RevokeUser(It.IsAny<string>()), Times.Never);
+		_authAuditServiceMock.Verify(s => s.LogAsync(It.IsAny<Application.Interfaces.Services.AuthAuditEntryDto>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 }
