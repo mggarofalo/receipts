@@ -23,6 +23,7 @@ import {
   formatDate,
   formatShortDate,
   parseDateValue,
+  toLocalDateBound,
 } from "./format";
 
 describe("unit-price display", () => {
@@ -374,5 +375,49 @@ describe("capitalize", () => {
 
   it("handles empty string", () => {
     expect(capitalize("")).toBe("");
+  });
+});
+
+describe("toLocalDateBound", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // getTimezoneOffset returns minutes WEST of UTC (New York in winter: 300).
+  function stubOffset(minutesWest: (date: Date) => number) {
+    vi.spyOn(Date.prototype, "getTimezoneOffset").mockImplementation(function (
+      this: Date,
+    ) {
+      return minutesWest(this);
+    });
+  }
+
+  it.each([
+    ["west of UTC", 300, "2026-12-05T00:00:00-05:00"],
+    ["east of UTC", -660, "2026-12-05T00:00:00+11:00"],
+    ["UTC", 0, "2026-12-05T00:00:00+00:00"],
+    ["a half-hour offset", -330, "2026-12-05T00:00:00+05:30"],
+  ])("writes the picked day with the offset %s", (_, minutesWest, expected) => {
+    stubOffset(() => minutesWest);
+    expect(toLocalDateBound(new Date(2026, 11, 5))).toBe(expected);
+  });
+
+  it("uses the offset in force at the end of a day whose offset changes", () => {
+    // Daylight saving starts at 2 am on the picked day: -05:00 before, -04:00 after.
+    const change = new Date(2026, 2, 8, 2).getTime();
+    stubOffset((date) => (date.getTime() >= change ? 240 : 300));
+    expect(toLocalDateBound(new Date(2026, 2, 8))).toBe(
+      "2026-03-08T00:00:00-04:00",
+    );
+  });
+
+  it("keeps the day's own offset when the change happens at the following midnight", () => {
+    // Where clocks spring forward at midnight, the next midnight already has the new offset,
+    // but every instant of the picked day had the old one.
+    const nextMidnight = new Date(2026, 8, 6).getTime();
+    stubOffset((date) => (date.getTime() >= nextMidnight ? 180 : 240));
+    expect(toLocalDateBound(new Date(2026, 8, 5))).toBe(
+      "2026-09-05T00:00:00-04:00",
+    );
   });
 });

@@ -20,10 +20,16 @@ import {
 } from "@/components/ui/popover";
 import { Combobox } from "@/components/ui/combobox";
 import { cn } from "@/lib/utils";
+import { toLocalDateBound } from "@/lib/format";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 
 function csvField(value: string): string {
-  if (value.includes(",") || value.includes('"') || value.includes("\n") || value.includes("\r")) {
+  if (
+    value.includes(",") ||
+    value.includes('"') ||
+    value.includes("\n") ||
+    value.includes("\r")
+  ) {
     return `"${value.replace(/"/g, '""')}"`;
   }
   return value;
@@ -153,7 +159,11 @@ export function AuditLog() {
     defaultSortBy: "changedAt",
     defaultSortDirection: "desc",
   });
-  const pagination = useServerPagination({ tableId: "audit-log", sortBy, sortDirection });
+  const pagination = useServerPagination({
+    tableId: "audit-log",
+    sortBy,
+    sortDirection,
+  });
   // `resetPage` is stable (useServerPagination memoizes it); depend on it
   // directly so these handlers don't churn when other pagination state changes.
   const { resetPage } = pagination;
@@ -194,7 +204,10 @@ export function AuditLog() {
   const entityTypeOptions = useMemo(
     () => [
       { value: "all", label: "All Types" },
-      ...entityTypes.map((t) => ({ value: t.value, label: entityTypeLabels[t.value] ?? t.value })),
+      ...entityTypes.map((t) => ({
+        value: t.value,
+        label: entityTypeLabels[t.value] ?? t.value,
+      })),
     ],
     [entityTypes, entityTypeLabels],
   );
@@ -219,7 +232,9 @@ export function AuditLog() {
     action: actionFilter !== "all" ? actionFilter : null,
     search: debouncedSearch || null,
     dateFrom: dateFrom ? dateFrom.toISOString() : null,
-    dateTo: dateTo ? dateTo.toISOString() : null,
+    // The whole chosen day in the browser's time zone; the server ends the range at the next
+    // midnight in the offset the value carries.
+    dateTo: dateTo ? toLocalDateBound(dateTo) : null,
   });
 
   const logs = (data ?? []) as AuditLogEntry[];
@@ -251,63 +266,62 @@ export function AuditLog() {
         }
       />
       <div className="space-y-4">
+        <div className="flex items-center gap-3 flex-wrap">
+          <Input
+            placeholder="Search by entity ID..."
+            aria-label="Search audit log by entity ID"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              resetPage();
+            }}
+            className="max-w-xs"
+          />
+          <Combobox
+            options={entityTypeOptions}
+            value={entityTypeFilter}
+            onValueChange={handleEntityTypeChange}
+            placeholder="Entity Type"
+            searchPlaceholder="Search types..."
+            className="w-[160px]"
+            aria-label="Filter by entity type"
+          />
+          <Combobox
+            options={actionOptions}
+            value={actionFilter}
+            onValueChange={handleActionChange}
+            placeholder="Action"
+            searchPlaceholder="Search actions..."
+            className="w-[140px]"
+            aria-label="Filter by action"
+          />
+          <DateRangePicker
+            from={dateFrom}
+            to={dateTo}
+            onFromChange={handleDateFromChange}
+            onToChange={handleDateToChange}
+          />
+        </div>
 
-      <div className="flex items-center gap-3 flex-wrap">
-        <Input
-          placeholder="Search by entity ID..."
-          aria-label="Search audit log by entity ID"
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            resetPage();
-          }}
-          className="max-w-xs"
+        <AuditLogTable
+          logs={logs}
+          isLoading={isLoading}
+          sortBy={sortBy}
+          sortDirection={sortDirection}
+          onToggleSort={toggleSort}
+          entityTypeLabels={entityTypeLabels}
+          userLabels={userLabels}
         />
-        <Combobox
-          options={entityTypeOptions}
-          value={entityTypeFilter}
-          onValueChange={handleEntityTypeChange}
-          placeholder="Entity Type"
-          searchPlaceholder="Search types..."
-          className="w-[160px]"
-          aria-label="Filter by entity type"
-        />
-        <Combobox
-          options={actionOptions}
-          value={actionFilter}
-          onValueChange={handleActionChange}
-          placeholder="Action"
-          searchPlaceholder="Search actions..."
-          className="w-[140px]"
-          aria-label="Filter by action"
-        />
-        <DateRangePicker
-          from={dateFrom}
-          to={dateTo}
-          onFromChange={handleDateFromChange}
-          onToChange={handleDateToChange}
+
+        <Pagination
+          currentPage={pagination.currentPage}
+          totalItems={total}
+          pageSize={pagination.pageSize}
+          totalPages={pagination.totalPages(total)}
+          onPageChange={(page) => pagination.setPage(page, total)}
+          onPageSizeChange={pagination.setPageSize}
         />
       </div>
-
-      <AuditLogTable
-        logs={logs}
-        isLoading={isLoading}
-        sortBy={sortBy}
-        sortDirection={sortDirection}
-        onToggleSort={toggleSort}
-        entityTypeLabels={entityTypeLabels}
-        userLabels={userLabels}
-      />
-
-      <Pagination
-        currentPage={pagination.currentPage}
-        totalItems={total}
-        pageSize={pagination.pageSize}
-        totalPages={pagination.totalPages(total)}
-        onPageChange={(page) => pagination.setPage(page, total)}
-        onPageSizeChange={pagination.setPageSize}
-      />
-    </div>
     </>
   );
 }
