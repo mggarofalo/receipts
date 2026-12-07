@@ -25,4 +25,4 @@
 - **Existing rows:** every `audit."AuditLogs"` row with `EntityType` `ApplicationUser` whose `ChangesJson` holds a field outside the list is rewritten to keep only listed fields, in their original order. `Update` rows left with an empty list are deleted. Rows for other entity types are untouched.
 - **Rehearsal:** latest released container with a restored backup, users signed in and edited on the old version so `ApplicationUser` entries exist, then upgraded in place to this branch's image. Check that the migration applied, that no `ApplicationUser` entry names a removed field, that name edits remain, and that sign-in and the Audit page work. Backups do not carry `AuditLogs`, so the entries are created during the rehearsal.
 - **Down:** a no-op. The removed values are not restored. The previous release runs against this database unchanged; it would write full user entries again until upgraded.
-- **Note:** `docs/migrations/<migration-id>.md`.
+- **Note:** `docs/migrations/20261207120000_LimitUserChangeLogFields.md`.
