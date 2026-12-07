@@ -18,12 +18,18 @@ services:
             else
               tr -dc 'A-Za-z0-9+/' < /dev/urandom | head -c 48 > "/secrets/$${secret}"
             fi
-            chmod 644 "/secrets/$${secret}"
             echo "Generated /secrets/$${secret}"
           else
             echo "/secrets/$${secret} already exists, skipping"
           fi
         done
+        # Applied every run, so files from earlier releases (mode 644) are fixed too. The app reads
+        # all three as root without CAP_DAC_OVERRIDE (owner bits); Postgres reads pg_password as
+        # uid/gid 999 (group bits).
+        chown root:root /secrets/jwt_key /secrets/admin_password
+        chmod 600 /secrets/jwt_key /secrets/admin_password
+        chown root:999 /secrets/pg_password
+        chmod 640 /secrets/pg_password
         echo "Secrets ready"
     volumes:
       - secrets:/secrets
