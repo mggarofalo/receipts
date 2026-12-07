@@ -9,4 +9,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 Archive the change
+- [x] 3.1 Archive the change

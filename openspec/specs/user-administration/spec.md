@@ -226,12 +226,12 @@ A profile, role and account-state change SHALL commit as one unit. If any step f
 - **THEN** the server returns 404 with no body
 
 ### Requirement: Rejected reset password
-A reset password that ASP.NET Identity rejects SHALL return 400 with Identity's messages in `detail`. The user's old password SHALL already be removed by then. The reset's refresh-token, API key, connection and event effects SHALL NOT happen.
+A reset password that ASP.NET Identity rejects SHALL return 400 with Identity's messages in `detail`. The server SHALL check the password before changing the account, and SHALL save the new password, the forced change, the cleared refresh token and the new security stamp together. A rejected reset SHALL leave the account unchanged: the old password SHALL still sign them in, and none of the reset's refresh-token, access-token, API key, connection or event effects SHALL happen.
 
 #### Scenario: Identity rejects the new password
 - **WHEN** an Admin resets a password to "password1", which has no uppercase letter or symbol
 - **THEN** the server returns 400 with Identity's messages in `detail`
-- **AND** the user's previous password no longer signs them in
+- **AND** the user's previous password still signs them in
 - **AND** their API keys stay active and no `PasswordChanged` event is recorded
 
 ### Requirement: Users page
