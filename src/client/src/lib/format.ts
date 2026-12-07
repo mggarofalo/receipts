@@ -263,3 +263,25 @@ export function camelToTitle(str: string): string {
 export function capitalize(str: string): string {
   return str.charAt(0).toUpperCase() + str.slice(1);
 }
+
+/**
+ * A picked calendar day as a server date bound: that date at midnight, written with the
+ * browser's UTC offset at the END of the day (e.g. "2026-12-05T00:00:00-05:00"). The audit
+ * API ends a `dateTo` range at the next midnight in the value's own offset, so this bound
+ * covers the whole local day, including one with a daylight-saving change.
+ */
+export function toLocalDateBound(day: Date): string {
+  const nextMidnight = new Date(
+    day.getFullYear(),
+    day.getMonth(),
+    day.getDate() + 1,
+  );
+  const offsetMinutes = -nextMidnight.getTimezoneOffset();
+  const sign = offsetMinutes >= 0 ? "+" : "-";
+  const abs = Math.abs(offsetMinutes);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}T00:00:00` +
+    `${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
+  );
+}
