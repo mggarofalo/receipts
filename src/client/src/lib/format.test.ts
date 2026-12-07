@@ -402,12 +402,22 @@ describe("toLocalDateBound", () => {
     expect(toLocalDateBound(new Date(2026, 11, 5))).toBe(expected);
   });
 
-  it("uses the offset at the end of a day whose offset changes", () => {
-    // Daylight saving starts during the picked day: -05:00 at its start, -04:00 at its end.
-    const endOfDay = new Date(2026, 2, 9).getTime();
-    stubOffset((date) => (date.getTime() >= endOfDay ? 240 : 300));
+  it("uses the offset in force at the end of a day whose offset changes", () => {
+    // Daylight saving starts at 2 am on the picked day: -05:00 before, -04:00 after.
+    const change = new Date(2026, 2, 8, 2).getTime();
+    stubOffset((date) => (date.getTime() >= change ? 240 : 300));
     expect(toLocalDateBound(new Date(2026, 2, 8))).toBe(
       "2026-03-08T00:00:00-04:00",
+    );
+  });
+
+  it("keeps the day's own offset when the change happens at the following midnight", () => {
+    // Where clocks spring forward at midnight, the next midnight already has the new offset,
+    // but every instant of the picked day had the old one.
+    const nextMidnight = new Date(2026, 8, 6).getTime();
+    stubOffset((date) => (date.getTime() >= nextMidnight ? 180 : 240));
+    expect(toLocalDateBound(new Date(2026, 8, 5))).toBe(
+      "2026-09-05T00:00:00-04:00",
     );
   });
 });

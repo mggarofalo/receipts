@@ -276,7 +276,11 @@ export function toLocalDateBound(day: Date): string {
     day.getMonth(),
     day.getDate() + 1,
   );
-  const offsetMinutes = -nextMidnight.getTimezoneOffset();
+  // The offset in force at the day's last instant. Reading it at the next midnight would be wrong
+  // where clocks spring forward at midnight: that midnight is skipped and already has the new offset.
+  const offsetMinutes = -new Date(
+    nextMidnight.getTime() - 1,
+  ).getTimezoneOffset();
   const sign = offsetMinutes >= 0 ? "+" : "-";
   const abs = Math.abs(offsetMinutes);
   const pad = (n: number) => String(n).padStart(2, "0");
