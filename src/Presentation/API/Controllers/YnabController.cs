@@ -1,3 +1,4 @@
+using API.Authentication;
 using API.Filters;
 using API.Generated.Dtos;
 using API.Mapping.Core;
@@ -164,6 +165,9 @@ public class YnabController(IMediator mediator, YnabMapper mapper, EnvelopeMappe
 	}
 
 	[HttpPut("settings/budget")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
+	[ProducesResponseType(StatusCodes.Status401Unauthorized)]
+	[ProducesResponseType(StatusCodes.Status403Forbidden)]
 	[EndpointSummary("Select a YNAB budget")]
 	[EndpointDescription("Sets the active YNAB budget for sync operations.")]
 	public async Task<NoContent> SelectBudget([FromBody] SelectYnabBudgetRequest request, CancellationToken cancellationToken)
@@ -319,6 +323,9 @@ public class YnabController(IMediator mediator, YnabMapper mapper, EnvelopeMappe
 	}
 
 	[HttpDelete("stale-mappings")]
+	[Authorize(Policy = AuthPolicies.RequireAdmin)]
+	[ProducesResponseType(StatusCodes.Status401Unauthorized)]
+	[ProducesResponseType(StatusCodes.Status403Forbidden)]
 	[EndpointSummary("Clear stale account/category mappings")]
 	[EndpointDescription("Deletes all account and category mappings whose YnabBudgetId does not match the currently selected budget.")]
 	public async Task<Ok<ClearStaleMappingsResponse>> ClearStaleMappings(CancellationToken cancellationToken)

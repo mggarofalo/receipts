@@ -14,6 +14,15 @@ import { clearServerErrorPageFlag } from "@/lib/server-error-bus";
 import { YnabSettings } from "./YnabSettings";
 import "@/test/setup-combobox-polyfills";
 
+// These tests act as an Admin; selecting the budget and deleting stale mappings are Admin-only.
+vi.mock("@/hooks/usePermission", () => ({
+  usePermission: () => ({
+    roles: ["Admin"],
+    hasRole: (role: string) => role === "Admin",
+    isAdmin: () => true,
+  }),
+}));
+
 let failed = false;
 let selected = "budget-a";
 let writes: unknown[] = [];
@@ -57,8 +66,8 @@ const server = setupServer(
       HttpResponse.json({ data: [], total: 0, offset: 0, limit: 500 }),
     ),
   ),
-  ...["envelopes", "ynab/envelope-mappings"].map(
-    (path) => http.get(`*/api/${path}`, () => HttpResponse.json({ data: [] })),
+  ...["envelopes", "ynab/envelope-mappings"].map((path) =>
+    http.get(`*/api/${path}`, () => HttpResponse.json({ data: [] })),
   ),
   http.get("*/api/ynab/rate-limit-status", () =>
     HttpResponse.json({ requestsUsed: 0, requestsRemaining: 200 }),
