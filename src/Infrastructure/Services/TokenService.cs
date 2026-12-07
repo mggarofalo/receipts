@@ -111,6 +111,7 @@ public class TokenService(IConfiguration configuration, TimeProvider timeProvide
 			TokenType: "Bearer",
 			Exp: exp,
 			Iat: iat,
-			Sub: sub);
+			Sub: sub,
+			SecurityStamp: identity.FindFirst(AuthClaimTypes.SecurityStamp)?.Value);
 	}
 }

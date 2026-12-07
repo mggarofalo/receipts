@@ -7,7 +7,8 @@ public record TokenIntrospectionResult(
 	string? TokenType,
 	long? Exp,
 	long? Iat,
-	string? Sub);
+	string? Sub,
+	string? SecurityStamp = null);
 
 public interface ITokenService
 {

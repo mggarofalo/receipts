@@ -43,6 +43,7 @@ public class TokenServiceTests
 		result.Scope.Should().Be("Admin");
 		result.Exp.Should().BeGreaterThan(0);
 		result.Iat.Should().NotBeNull();
+		result.SecurityStamp.Should().Be("stamp-abc");
 	}
 
 	[Fact]

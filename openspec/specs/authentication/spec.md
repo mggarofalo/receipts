@@ -135,7 +135,7 @@ The refresh endpoint SHALL return 401 without a body when the token is unknown, 
 - **THEN** the server returns 200 and nothing changes
 
 ### Requirement: Introspect a token
-`POST /api/auth/introspect` SHALL require authentication and SHALL always return 200, as RFC 7662 describes. With `tokenTypeHint` "refresh_token", a stored, unexpired refresh token SHALL be active with `tokenType` "refresh_token". Otherwise an access token SHALL be active when its signature, issuer, audience and lifetime are valid, with `tokenType` "Bearer" and `iat`. An active result SHALL include `scope`, `username`, `exp` and `sub`.
+`POST /api/auth/introspect` SHALL require authentication and SHALL always return 200 (RFC 7662). With `tokenTypeHint` "refresh_token", a stored, unexpired refresh token SHALL be active (given the live account checks) with `tokenType` "refresh_token". Otherwise an access token SHALL be active (given the live account checks) when its signature, issuer, audience and lifetime are valid, with `tokenType` "Bearer" and `iat`. An active result SHALL include `scope`, `username`, `exp` and `sub`.
 
 #### Scenario: Valid access token
 - **WHEN** an authenticated caller introspects an unexpired access token for an Admin
@@ -147,6 +147,14 @@ The refresh endpoint SHALL return 401 without a body when the token is unknown, 
 
 #### Scenario: Unknown refresh token
 - **WHEN** an authenticated caller introspects "not-a-token" with `tokenTypeHint` "refresh_token"
+- **THEN** the response is 200 with `active` false
+
+#### Scenario: Access token after a password change
+- **WHEN** a user changes their password and a caller introspects an access token issued before the change
+- **THEN** the response is 200 with `active` false
+
+#### Scenario: Locked-out user
+- **WHEN** a caller introspects an unexpired access token or refresh token of a user who is disabled or locked out
 - **THEN** the response is 200 with `active` false
 
 ### Requirement: Change password validation
@@ -275,3 +283,10 @@ Signing out SHALL clear the stored tokens first, then call logout, then open `/l
 #### Scenario: Reset required mid-session
 - **WHEN** a request returns 403 with `detail` "Password change required"
 - **THEN** the client redirects the user to `/change-password`
+
+### Requirement: Introspection applies the live account checks
+Introspection SHALL report a token active only when the token's user exists and is not disabled or locked out. An access token SHALL also need the user's current security stamp, as request authentication requires.
+
+#### Scenario: Stamp rotated by an Admin reset
+- **WHEN** an Admin resets a user's password and a caller introspects that user's earlier access token
+- **THEN** the response is 200 with `active` false
