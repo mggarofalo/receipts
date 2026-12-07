@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Introspect a token
-`POST /api/auth/introspect` SHALL require authentication and SHALL always return 200, as RFC 7662 describes. With `tokenTypeHint` "refresh_token", a stored, unexpired refresh token SHALL be active with `tokenType` "refresh_token". Otherwise an access token SHALL be active when its signature, issuer, audience and lifetime are valid, with `tokenType` "Bearer" and `iat`. An active result SHALL include `scope`, `username`, `exp` and `sub`.
+`POST /api/auth/introspect` SHALL require authentication and SHALL always return 200 (RFC 7662). With `tokenTypeHint` "refresh_token", a stored, unexpired refresh token SHALL be active (given the live account checks) with `tokenType` "refresh_token". Otherwise an access token SHALL be active (given the live account checks) when its signature, issuer, audience and lifetime are valid, with `tokenType` "Bearer" and `iat`. An active result SHALL include `scope`, `username`, `exp` and `sub`.
 
 #### Scenario: Valid access token
 - **WHEN** an authenticated caller introspects an unexpired access token for an Admin
