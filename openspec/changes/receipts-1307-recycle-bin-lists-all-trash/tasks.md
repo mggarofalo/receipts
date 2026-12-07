@@ -6,9 +6,9 @@
 
 ## 2. Fix
 
-- [ ] 2.1 Write failing tests: each deleted-list hook reads every page, and the Recycle Bin counts records past the first 50.
-- [ ] 2.2 Make the receipt, receipt item, transaction and item template deleted-list hooks read every page with `fetchAllOffsetPages`, and drop their unused paging arguments and query-key parameters.
-- [ ] 2.3 Run the client tests, lint and build.
+- [x] 2.1 Write failing tests: each deleted-list hook reads every page, and the Recycle Bin counts records past the first 50.
+- [x] 2.2 Make the receipt, receipt item, transaction and item template deleted-list hooks read every page with `fetchAllOffsetPages`, and drop their unused paging arguments and query-key parameters.
+- [x] 2.3 Run the client tests, lint and build.
 
 ## 3. Land
 

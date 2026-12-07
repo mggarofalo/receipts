@@ -667,4 +667,29 @@ describe("RecycleBin", () => {
       screen.queryByText(/couldn't load the recycle bin/i),
     ).not.toBeInTheDocument();
   });
+
+  it("counts every trashed receipt past the first page of 50", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup();
+    const { usePurgeTrash } = await import("@/hooks/useTrash");
+    vi.mocked(usePurgeTrash).mockReturnValue(mockMutationResult());
+    const { useDeletedReceipts } = await import("@/hooks/useReceipts");
+    vi.mocked(useDeletedReceipts).mockReturnValue(
+      mockQueryResult({
+        data: Array.from({ length: 70 }, (_, i) => ({
+          id: `r${i}`,
+          location: `Store ${i}`,
+          date: "2026-01-01",
+        })),
+        total: 70,
+        isLoading: false,
+      }),
+    );
+
+    renderWithProviders(<RecycleBin />);
+
+    expect(screen.getByRole("tab", { name: "Receipt (70)" })).toBeInTheDocument();
+    expect(screen.getByText("Store 69 - 2026-01-01")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /empty trash/i }));
+    expect(screen.getByText(/70 items currently listed/i)).toBeInTheDocument();
+  });
 });

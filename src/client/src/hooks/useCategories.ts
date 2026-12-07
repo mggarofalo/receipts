@@ -4,26 +4,21 @@ import { useStableQuery } from "@/hooks/useStableQuery";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { client } from "@/lib/api-client";
-import { fetchAllOffsetPages } from "@/lib/fetch-all-offset-pages";
+import { fetchAllTrashed } from "@/lib/fetch-all-trashed";
 import { toast } from "sonner";
 
 export function useDeletedCategories() {
   const query = useQuery({
     queryKey: queryKeys.deletedCategories,
-    queryFn: async ({ signal }) => {
-      const { items } = await fetchAllOffsetPages(
-        async ({ offset, limit, signal }) => {
-          const { data, error } = await client.GET("/api/categories/deleted", {
-            params: { query: { offset, limit } },
-            signal,
-          });
-          if (error) throw error;
-          return data;
-        },
-        { signal },
-      );
-      return items;
-    },
+    queryFn: ({ signal }) =>
+      fetchAllTrashed(async ({ offset, limit, signal }) => {
+        const { data, error } = await client.GET("/api/categories/deleted", {
+          params: { query: { offset, limit } },
+          signal,
+        });
+        if (error) throw error;
+        return data;
+      }, signal),
   });
   const base = useStableQuery(query);
   return useMemo(
