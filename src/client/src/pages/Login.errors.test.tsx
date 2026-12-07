@@ -13,16 +13,25 @@ import { clearServerErrorPageFlag } from "@/lib/server-error-bus";
 import { Login } from "./Login";
 
 let status = 429;
+// A refused sign-in answers with the OAuth error body the API sends, not a problem document.
+let oauthDescription: string | null = null;
 const server = setupServer(
   http.post("*/api/auth/login", () =>
-    HttpResponse.json(
-      {
-        status,
-        detail:
-          status === 429 ? "Too many login attempts" : "Invalid credentials",
-      },
-      { status },
-    ),
+    oauthDescription !== null
+      ? HttpResponse.json(
+          { error: "invalid_grant", error_description: oauthDescription },
+          { status: 401 },
+        )
+      : HttpResponse.json(
+          {
+            status,
+            detail:
+              status === 429
+                ? "Too many login attempts"
+                : "Invalid credentials",
+          },
+          { status },
+        ),
   ),
 );
 const clients: ReturnType<typeof createAppQueryClient>[] = [];
@@ -33,6 +42,7 @@ beforeEach(() => {
   clearServerErrorPageFlag();
 });
 afterEach(() => {
+  oauthDescription = null;
   cleanup();
   clients.splice(0).forEach((c) => c.clear());
   server.resetHandlers();
@@ -88,4 +98,21 @@ it("keeps server failure on the login form with retry guidance instead of invali
   expect(
     screen.queryByRole("heading", { name: "Global server error route" }),
   ).not.toBeInTheDocument();
+});
+
+it("shows the lockout reason the server gives for a locked account", async () => {
+  oauthDescription =
+    "Account is locked. Try again later or contact an administrator.";
+  const alert = await submitLogin();
+  expect(alert).toHaveTextContent(
+    "Account is locked. Try again later or contact an administrator.",
+  );
+  expect(alert).not.toHaveTextContent("Invalid email or password");
+});
+
+it("shows the server's invalid-credentials text for a wrong password", async () => {
+  oauthDescription = "Invalid email or password";
+  const alert = await submitLogin();
+  expect(alert).toHaveTextContent("Invalid email or password");
+  expect(alert).not.toHaveTextContent(/locked/i);
 });
