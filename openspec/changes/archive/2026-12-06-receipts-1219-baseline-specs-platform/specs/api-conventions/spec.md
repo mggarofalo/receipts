@@ -191,11 +191,11 @@ A non-DELETE response SHALL carry `X-Resource-Id` when the server can name the r
 - **THEN** the server returns 401
 
 ### Requirement: JSON conventions
-Request bodies SHALL bind property names without regard to case. Enum values SHALL be read and written as camelCase strings, except where an endpoint documents another form. Responses SHALL be compressed with Brotli or gzip when the caller accepts it, including over HTTPS.
+Request bodies SHALL bind property names without regard to case. Values of typed enum fields SHALL be read and written as camelCase strings. Fields that carry an enum name as a plain string SHALL accept it in any case and return the PascalCase name; an adjustment `type` and the `/api/metadata/enums` values are of this kind. Responses SHALL be compressed with Brotli or gzip when the caller accepts it, including over HTTPS.
 
 #### Scenario: Enum in a body
 - **WHEN** a client sends an adjustment with `"type": "storeCredit"`
-- **THEN** the server accepts it and returns `"type": "storeCredit"`
+- **THEN** the server accepts it and returns `"type": "StoreCredit"`
 
 ### Requirement: Serving the client
 Outside Development the API host SHALL serve the built React client. A file under `/assets` that is not HTML SHALL be sent with `Cache-Control: public, max-age=31536000, immutable`. Every other file, `index.html` above all, SHALL be sent with `Cache-Control: no-cache` and an `ETag`. A GET for a path with no file extension that matches no endpoint SHALL return `index.html` with 200, so client routes load on refresh.

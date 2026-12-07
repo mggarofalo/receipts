@@ -77,14 +77,12 @@ Each spec was drafted from the code, the tests and `openapi/spec.yaml`, with fil
 | change-audit-log | The receipt change history shows the first 50 entries, with no paging. | Older changes are unreachable from the card. |
 | change-audit-log | Field diff rows are keyed by field name. | An operation entry that repeats a field name would collide. Cosmetic. |
 | realtime-updates | Every signed-in session receives every notification. | Notifications carry the acting user's id, so user ids and activity timing are visible across users. Probably intended in a one-household app. |
-| realtime-updates | Emptying the trash sends no `card` notification. | The local purge refreshes card lists, but other sessions do not. Unverified whether a purge removes cards. |
 | realtime-updates | Change toasts add "s" to make a plural. | Several taxonomy changes read "category hierarchys". Minor. |
 | realtime-updates | Notifications always carry a null `id`. | The client type and the hub contract imply an id is meaningful. |
 | api-conventions | `X-Resource-Id` is set from the result object or the route id. | Most create routes return a result the filter does not read and have no route id, so creates probably send no header. `openapi/spec.yaml` declares it. Unverified at runtime. |
 | api-conventions | Any unmatched GET without a file extension returns `index.html` with 200. | In production that includes unknown `/api/...` paths, so a mistyped route gets HTML instead of 404. |
 | api-conventions | The global limit keys on the client address, and forwarded headers are trusted only from one private range. | Behind a proxy outside that range, all users share one 100-per-minute bucket. Static files and hub negotiation also count. |
 | api-conventions | The default 403 toast always says "You do not have permission to perform this action." | It ignores the server's `detail`, so a reasoned 403 loses its message. |
-| api-conventions | `/api/metadata/enums` returns PascalCase values. | The same enums are camelCase everywhere else on the wire. |
 | api-conventions | `X-Resource-Id` is also set on error responses that carry a route id. | A 404 for a missing id carries the header. Harmless but odd. |
 | app-shell | Breadcrumbs build one crumb per path segment. | On `/admin/category-assistance`, "Admin" links to `/admin`, which is the not-found page. |
 | app-shell | `?` opens the shortcuts help but does not close it. | Shortcuts are ignored while any dialog is open, and the help is a dialog. Ctrl+K is likewise ignored in dialogs. |
@@ -98,7 +96,6 @@ Each spec was drafted from the code, the tests and `openapi/spec.yaml`, with fil
 | portable-backup | The import page shows fixed messages for 400 and 409. | The server sends precise reasons, such as "fresh database required". The client throws away the `detail`. |
 | portable-backup | A legacy file that replays an earlier import with different evidence returns 500. | The exception escapes the controller's handling. It should be 400 or 409. Low risk, because the id comes from the file's hash. |
 | portable-backup | Some invalid-data errors during import can return 500. | They are raised outside the handled block. Probably unreachable, but the error type is inconsistent. |
-| portable-backup | The "restructure still being undone" rejection applies only to format 10 and later. | A legacy import skips the check. Mostly moot, because a legacy import needs an empty database. |
 | (all) | — | Several security-relevant findings were reported to the owner privately. |
 
 ### Left out on purpose

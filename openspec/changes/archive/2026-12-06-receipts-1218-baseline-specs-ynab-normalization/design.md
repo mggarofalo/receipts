@@ -97,7 +97,6 @@ The change adds thirteen capabilities and modifies one:
 | ynab-connection | When the selected budget is no longer in the token's budget list, `/settings/ynab` shows empty account and envelope cards. | The budget selector shows a value that is not among its options, and nothing explains why. |
 | ynab-connection | `GET /api/ynab/categories` with no budget selected returns 503. | `GET /api/ynab/accounts` returns 200 `[]` in the same state, and the 503 is documented as "not configured". |
 | ynab-connection | The rate-limit status counts each completed call once and skips calls that end with no response. | Automatic retries and failed calls are real requests, so the estimate undercounts. |
-| ynab-connection | Nothing throttles requests against the rate-limit estimate. | The tracker's "can make requests" check has no caller, so the tracker is display-only. |
 | ynab-connection | When YNAB's own rate-limit header is in use, `windowResetAt` still comes from the local count. | It can be null or wrong while `requestsUsed` reflects YNAB's count, for example after a restart. |
 | ynab-connection | `/ynab` and `/settings/ynab` always say YNAB allows 200 requests per hour. | The server can report a different limit from YNAB's header. |
 | ynab-connection | Updating an account mapping that vanished after the existence check returns 204. | The API reports success for a mapping that no longer exists. This is a race only. |
@@ -108,14 +107,12 @@ The change adds thirteen capabilities and modifies one:
 | ynab-transaction-push | The event feed shows every user's push events and errors to any signed-in caller. | The feed is not scoped to the caller. This may be intended for a single household. |
 | ynab-transaction-push | "Receipt not found." on push is a 400 with a push-result body. | It is a missing resource, and none of the push 400s are problem documents. |
 | ynab-transaction-push | An event's `httpStatus` and `requestId` come from the last YNAB response in the push. | That can be the reconcile lookup rather than the create, or a stale value when the create got no response. |
-| ynab-transaction-push | A zero-amount payment with no categories left is sent with no category and no subtransactions. | The "could not be categorized" guard skips an amount of 0. |
 | ynab-memo-sync | Resolve binds a payment to any YNAB transaction ID the caller chooses. | It checks neither account, date, amount, currency nor an existing binding, so two payments can share one transaction. A wrong binding keeps the payment out of every push. |
 | ynab-memo-sync | Resolve replaces an existing binding without warning. | The automatic path refuses to move a binding. |
 | ynab-memo-sync | A YNAB 5xx, network error or open circuit during resolve's first lookup returns 500. | Every other memo path records a `failed` entry instead. |
 | ynab-memo-sync | A memo write blocked by an open circuit is recorded `unknown`. | The write was never sent. Push treats the same case as a definite failure. |
 | ynab-memo-sync | A new memo record that the claim skips stays `pending` with no binding. | The receipt reads `pending` and the client polls every 10 seconds while it does. |
 | ynab-memo-sync | The single-receipt memo summary has no currency-skipped badge. | The bulk card shows it. |
-| envelope-catalog | The server lets a caller set a default on an unarchived item type whose ancestor is archived. | The client calls that type "Archived or unknown item type". Whether the state is reachable depends on `category-taxonomy`. |
 | envelope-catalog | The delete dialog says an unused envelope "is removed for good". | The server only soft-deletes it, and the recycle bin cannot restore envelopes. |
 | envelope-catalog | Envelope and default changes publish no realtime change. | Another open session does not refresh its envelope list. Only YNAB link changes publish. |
 | normalized-descriptions | The server requires a nonblank reason to exclude a purchase. | The chooser's "Exclude from product grouping" sends no reason, so every such save fails with 400. |
@@ -151,7 +148,6 @@ The change adds thirteen capabilities and modifies one:
 | jev-connection | An empty model list returns `connected`. | The card shows "Connected" over an empty "Available models" list. |
 | jev-connection | Any refetch of the status, such as on window focus, resets "Connected" to "Not checked". | The docs accept the reset, but the flicker may be unintended. |
 | embedding-runtime | An inference error other than a full queue fails an identity create or split with 500. | The catalog suggestion path falls back on every such error. |
-| embedding-runtime | Coverage counts receipt items whose receipt is in the trash. | It checks only the item's own deletion. |
 | embedding-runtime | The coverage warning is logged at most once per process. | A later drop, for example after a restore while running, logs nothing. |
 
 ### Left out on purpose
