@@ -292,7 +292,8 @@ public class AuthController(
 
 			if (user is null
 				|| user.RefreshTokenExpiresAt is null
-				|| user.RefreshTokenExpiresAt < timeProvider.GetUtcNow())
+				|| user.RefreshTokenExpiresAt < timeProvider.GetUtcNow()
+				|| await userManager.IsLockedOutAsync(user))
 			{
 				return TypedResults.Ok(new TokenIntrospectionResponse { Active = false });
 			}
@@ -311,6 +312,13 @@ public class AuthController(
 		}
 
 		TokenIntrospectionResult introspection = tokenService.IntrospectAccessToken(request.Token);
+		// Report active only what request authentication would accept: the same live account check
+		// (subject exists, not disabled or locked out, current security stamp) as OnTokenValidated.
+		if (introspection.Active
+			&& !(await JwtSecurityStampValidator.EvaluateAsync(userManager, introspection.Sub, introspection.SecurityStamp)).IsValid)
+		{
+			return TypedResults.Ok(new TokenIntrospectionResponse { Active = false });
+		}
 
 		return TypedResults.Ok(new TokenIntrospectionResponse
 		{

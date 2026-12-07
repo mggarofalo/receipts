@@ -539,8 +539,7 @@ public class AuthControllerTests
 	{
 		// Arrange
 		SetupUserClaims("user-123");
-		_tokenServiceMock.Setup(t => t.IntrospectAccessToken("valid-access-token"))
-			.Returns(new TokenIntrospectionResult(true, "Admin", "test@example.com", "Bearer", 1700000000, 1699990000, "user-123"));
+		ArrangeIntrospectedAccessToken("valid-access-token", tokenStamp: "stamp-1", liveStamp: "stamp-1");
 
 		// Act
 		Ok<TokenIntrospectionResponse> result = await _controller.IntrospectToken(
@@ -554,6 +553,77 @@ public class AuthControllerTests
 		response.Username.Should().Be("test@example.com");
 		response.TokenType.Should().Be("Bearer");
 		response.Sub.Should().Be("user-123");
+	}
+
+	private ApplicationUser ArrangeIntrospectedAccessToken(string token, string tokenStamp, string liveStamp, bool lockedOut = false)
+	{
+		ApplicationUser user = CreateTestUser();
+		user.Id = "user-123";
+		user.SecurityStamp = liveStamp;
+		_userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+		_userManagerMock.Setup(m => m.IsLockedOutAsync(user)).ReturnsAsync(lockedOut);
+		_tokenServiceMock.Setup(t => t.IntrospectAccessToken(token))
+			.Returns(new TokenIntrospectionResult(true, "Admin", "test@example.com", "Bearer", 1700000000, 1699990000, user.Id, tokenStamp));
+		return user;
+	}
+
+	[Fact]
+	public async Task IntrospectToken_AccessTokenWithAnOldSecurityStamp_ReturnsInactive()
+	{
+		// A password change or Admin reset rotates the stamp; request authentication then refuses the token.
+		SetupUserClaims("user-123");
+		ArrangeIntrospectedAccessToken("old-stamp-token", tokenStamp: "stamp-1", liveStamp: "stamp-2");
+
+		Ok<TokenIntrospectionResponse> result = await _controller.IntrospectToken(
+			new TokenIntrospectionRequest { Token = "old-stamp-token" },
+			CancellationToken.None);
+
+		result.Value!.Active.Should().BeFalse();
+		result.Value.Sub.Should().BeNullOrEmpty();
+	}
+
+	[Fact]
+	public async Task IntrospectToken_AccessTokenOfALockedOutUser_ReturnsInactive()
+	{
+		SetupUserClaims("user-123");
+		ArrangeIntrospectedAccessToken("locked-token", tokenStamp: "stamp-1", liveStamp: "stamp-1", lockedOut: true);
+
+		Ok<TokenIntrospectionResponse> result = await _controller.IntrospectToken(
+			new TokenIntrospectionRequest { Token = "locked-token" },
+			CancellationToken.None);
+
+		result.Value!.Active.Should().BeFalse();
+	}
+
+	[Fact]
+	public async Task IntrospectToken_AccessTokenOfADeletedUser_ReturnsInactive()
+	{
+		SetupUserClaims("user-123");
+		_tokenServiceMock.Setup(t => t.IntrospectAccessToken("orphan-token"))
+			.Returns(new TokenIntrospectionResult(true, "Admin", "gone@example.com", "Bearer", 1700000000, 1699990000, "gone-user", "stamp-1"));
+		_userManagerMock.Setup(m => m.FindByIdAsync("gone-user")).ReturnsAsync((ApplicationUser?)null);
+
+		Ok<TokenIntrospectionResponse> result = await _controller.IntrospectToken(
+			new TokenIntrospectionRequest { Token = "orphan-token" },
+			CancellationToken.None);
+
+		result.Value!.Active.Should().BeFalse();
+	}
+
+	[Fact]
+	public async Task IntrospectToken_RefreshTokenOfALockedOutUser_ReturnsInactive()
+	{
+		SetupUserClaims("user-123");
+		ApplicationUser user = CreateTestUser();
+		_userServiceMock.Setup(s => s.FindUserIdByRefreshTokenAsync("locked-refresh", It.IsAny<CancellationToken>())).ReturnsAsync(user.Id);
+		_userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+		_userManagerMock.Setup(m => m.IsLockedOutAsync(user)).ReturnsAsync(true);
+
+		Ok<TokenIntrospectionResponse> result = await _controller.IntrospectToken(
+			new TokenIntrospectionRequest { Token = "locked-refresh", TokenTypeHint = TokenIntrospectionRequestTokenTypeHint.RefreshToken },
+			CancellationToken.None);
+
+		result.Value!.Active.Should().BeFalse();
 	}
 
 	[Fact]
