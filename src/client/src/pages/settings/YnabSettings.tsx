@@ -2,6 +2,7 @@ import { RequestFailure } from "@/components/RequestFailure";
 import { formatRelativeTime } from "@/lib/format";
 import { useMemo } from "react";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { usePermission } from "@/hooks/usePermission";
 import { useAllAccounts } from "@/hooks/useAccounts";
 import {
   useYnabConnectionStatus,
@@ -50,6 +51,8 @@ const UNMAPPED_VALUE = "__unmapped__";
 
 export function YnabSettings() {
   usePageTitle("YNAB Settings");
+  // Selecting the budget and deleting previous-budget mappings are Admin-only on the server.
+  const canChangeBudget = usePermission().isAdmin();
 
   const {
     isConfigured: connectionConfigured,
@@ -383,31 +386,34 @@ export function YnabSettings() {
                 this budget is selected. Create mappings for the current budget
                 before syncing; transactions exported elsewhere are eligible for
                 a separate export here.
+                {!canChangeBudget && " An Admin can delete them."}
               </span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  if (
-                    selectedBudgetVerified &&
-                    staleMappingsQuery.isSuccess &&
-                    !staleMappingsQuery.isFetching &&
-                    !clearStaleMappings.isPending
-                  ) {
-                    clearStaleMappings.mutate();
+              {canChangeBudget && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    if (
+                      selectedBudgetVerified &&
+                      staleMappingsQuery.isSuccess &&
+                      !staleMappingsQuery.isFetching &&
+                      !clearStaleMappings.isPending
+                    ) {
+                      clearStaleMappings.mutate();
+                    }
+                  }}
+                  disabled={
+                    !selectedBudgetVerified ||
+                    !staleMappingsQuery.isSuccess ||
+                    staleMappingsQuery.isFetching ||
+                    clearStaleMappings.isPending
                   }
-                }}
-                disabled={
-                  !selectedBudgetVerified ||
-                  !staleMappingsQuery.isSuccess ||
-                  staleMappingsQuery.isFetching ||
-                  clearStaleMappings.isPending
-                }
-              >
-                {clearStaleMappings.isPending
-                  ? "Clearing..."
-                  : "Delete previous-budget mappings"}
-              </Button>
+                >
+                  {clearStaleMappings.isPending
+                    ? "Clearing..."
+                    : "Delete previous-budget mappings"}
+                </Button>
+              )}
             </AlertDescription>
           </Alert>
         )}
@@ -457,6 +463,7 @@ export function YnabSettings() {
                     value={selectedBudgetId ?? ""}
                     onValueChange={handleBudgetChange}
                     disabled={
+                      !canChangeBudget ||
                       selectBudget.isPending ||
                       budgetsError ||
                       budgetsQuery.isFetching ||
@@ -485,6 +492,11 @@ export function YnabSettings() {
                       ))}
                     </SelectContent>
                   </Select>
+                )}
+                {!canChangeBudget && (
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    Only an Admin can choose the budget.
+                  </p>
                 )}
               </CardContent>
             </Card>

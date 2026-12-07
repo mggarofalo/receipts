@@ -40,17 +40,17 @@ function settingsQuery(fields: Record<string, unknown>) {
       : "selectedBudgetId" in fields
         ? { selectedBudgetId: fields.selectedBudgetId }
         : "rateLimitStatus" in fields
-            ? fields.rateLimitStatus
-            : "isConfigured" in fields
-              ? {
-                  isConfigured: fields.isConfigured,
-                  isConnected: fields.isConnected,
-                  lastSuccessfulSyncUtc: fields.lastSuccessfulSyncUtc,
-                }
-              : {
-                  staleAccountMappingCount: fields.staleAccountMappingCount,
-                  staleCategoryMappingCount: fields.staleCategoryMappingCount,
-                });
+          ? fields.rateLimitStatus
+          : "isConfigured" in fields
+            ? {
+                isConfigured: fields.isConfigured,
+                isConnected: fields.isConnected,
+                lastSuccessfulSyncUtc: fields.lastSuccessfulSyncUtc,
+              }
+            : {
+                staleAccountMappingCount: fields.staleAccountMappingCount,
+                staleCategoryMappingCount: fields.staleCategoryMappingCount,
+              });
   return mockQueryResult({
     data: loading || error ? undefined : payload,
     isLoading: loading,
@@ -65,6 +65,16 @@ function settingsQuery(fields: Record<string, unknown>) {
     ...fields,
   });
 }
+
+const permission = vi.hoisted(() => ({ admin: true }));
+vi.mock("@/hooks/usePermission", () => ({
+  usePermission: () => ({
+    roles: permission.admin ? ["Admin"] : ["User"],
+    hasRole: (role: string) =>
+      permission.admin ? role === "Admin" : role === "User",
+    isAdmin: () => permission.admin,
+  }),
+}));
 
 vi.mock("@/hooks/usePageTitle", () => ({
   usePageTitle: vi.fn(),
@@ -796,6 +806,105 @@ describe("YnabSettings – Stale Mappings", () => {
     expect(
       screen.queryByText("Delete previous-budget mappings"),
     ).not.toBeInTheDocument();
+  });
+
+  describe("as a non-Admin", () => {
+    beforeEach(() => {
+      permission.admin = false;
+    });
+    afterEach(() => {
+      permission.admin = true;
+    });
+
+    it("says an Admin must choose the budget when none is selected", async () => {
+      const { useYnabBudgets, useSelectedYnabBudget, useStaleMappings } =
+        await import("@/hooks/useYnab");
+      vi.mocked(useYnabBudgets).mockReturnValue(
+        settingsQuery({
+          budgets: [{ id: "budget-1", name: "Household" }],
+          isLoading: false,
+          isError: false,
+        }),
+      );
+      vi.mocked(useSelectedYnabBudget).mockReturnValue(
+        settingsQuery({ selectedBudgetId: null, isLoading: false }),
+      );
+      vi.mocked(useStaleMappings).mockReturnValue(
+        settingsQuery({
+          staleAccountMappingCount: 0,
+          staleCategoryMappingCount: 0,
+          hasStaleMappings: false,
+        }),
+      );
+
+      renderWithProviders(<YnabSettings />);
+
+      expect(
+        screen.getByText("Only an Admin can choose the budget."),
+      ).toBeInTheDocument();
+    });
+
+    it("shows previous-budget counts without the delete button", async () => {
+      const { useYnabBudgets, useSelectedYnabBudget, useStaleMappings } =
+        await import("@/hooks/useYnab");
+      vi.mocked(useYnabBudgets).mockReturnValue(
+        settingsQuery({
+          budgets: [{ id: "budget-1", name: "Budget" }],
+          isLoading: false,
+          isError: false,
+        }),
+      );
+      vi.mocked(useSelectedYnabBudget).mockReturnValue(
+        settingsQuery({ selectedBudgetId: "budget-1", isLoading: false }),
+      );
+      vi.mocked(useStaleMappings).mockReturnValue(
+        settingsQuery({
+          staleAccountMappingCount: 1,
+          staleCategoryMappingCount: 0,
+          hasStaleMappings: true,
+        }),
+      );
+
+      renderWithProviders(<YnabSettings />);
+
+      expect(screen.getByText(/1 account mapping\(s\)/)).toBeInTheDocument();
+      expect(
+        screen.getByText(/An Admin can delete them\./),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText("Delete previous-budget mappings"),
+      ).not.toBeInTheDocument();
+    });
+
+    it("shows the selected budget in a disabled selector", async () => {
+      const { useYnabBudgets, useSelectedYnabBudget, useStaleMappings } =
+        await import("@/hooks/useYnab");
+      vi.mocked(useYnabBudgets).mockReturnValue(
+        settingsQuery({
+          budgets: [{ id: "budget-1", name: "Household" }],
+          isLoading: false,
+          isError: false,
+        }),
+      );
+      vi.mocked(useSelectedYnabBudget).mockReturnValue(
+        settingsQuery({ selectedBudgetId: "budget-1", isLoading: false }),
+      );
+      vi.mocked(useStaleMappings).mockReturnValue(
+        settingsQuery({
+          staleAccountMappingCount: 0,
+          staleCategoryMappingCount: 0,
+          hasStaleMappings: false,
+        }),
+      );
+
+      renderWithProviders(<YnabSettings />);
+
+      const trigger = screen.getByText("Household").closest("button");
+      expect(trigger).toBeDisabled();
+      expect(
+        screen.getByText("Only an Admin can choose the budget."),
+      ).toBeInTheDocument();
+    });
   });
 });
 

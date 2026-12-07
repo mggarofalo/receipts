@@ -8734,6 +8734,10 @@ paths:
       responses:
         "204":
           description: No Content
+        "401":
+          description: Authentication required
+        "403":
+          description: Administrator role required
 
   /api/ynab/accounts:
     get:
@@ -9308,6 +9312,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ClearStaleMappingsResponse"
+        "401":
+          description: Authentication required
+        "403":
+          description: Administrator role required
 
   /api/ynab/sync-memos:
     post:

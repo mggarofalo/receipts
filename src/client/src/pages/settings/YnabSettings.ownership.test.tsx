@@ -26,6 +26,15 @@ import { useYnabSplitComparison } from "@/hooks/useYnab";
 import { YnabSettings } from "./YnabSettings";
 import "@/test/setup-combobox-polyfills";
 
+// These tests act as an Admin; selecting the budget and deleting stale mappings are Admin-only.
+vi.mock("@/hooks/usePermission", () => ({
+  usePermission: () => ({
+    roles: ["Admin"],
+    hasRole: (role: string) => role === "Admin",
+    isAdmin: () => true,
+  }),
+}));
+
 const reads = [
   ["connection", "ynab/connection-status", ["ynab", "connection-status"]],
   ["budgets", "ynab/budgets", ["ynab", "budgets"]],
@@ -34,11 +43,7 @@ const reads = [
   ["account mappings", "ynab/account-mappings", ["ynab", "account-mappings"]],
   ["remote categories", "ynab/categories", ["ynab", "categories"]],
   ["envelopes", "envelopes", ["envelopes", "all"]],
-  [
-    "envelope links",
-    "ynab/envelope-mappings",
-    ["ynab", "envelope-mappings"],
-  ],
+  ["envelope links", "ynab/envelope-mappings", ["ynab", "envelope-mappings"]],
   ["rate limit", "ynab/rate-limit-status", ["ynab", "rate-limit-status"]],
   ["stale mappings", "ynab/stale-mappings", ["ynab", "stale-mappings"]],
 ] as const;
@@ -888,13 +893,11 @@ it.each(["Account Mapping", ENVELOPE_CARD])(
     await awaitEnvelopeRows();
     await screen.findByText("Everyday");
     const section = screen.getByText(title).closest('[data-slot="card"]')!;
-    await userEvent
-      .setup()
-      .click(
-        within(section as HTMLElement).getByRole("button", {
-          name: removeName(title),
-        }),
-      );
+    await userEvent.setup().click(
+      within(section as HTMLElement).getByRole("button", {
+        name: removeName(title),
+      }),
+    );
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toEqual({
       method: "DELETE",

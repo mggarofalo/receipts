@@ -27,6 +27,29 @@ public class AdminAuthorizationAttributeTests
 		return method!;
 	}
 
+	[Theory]
+	[InlineData(nameof(YnabController.SelectBudget))]
+	[InlineData(nameof(YnabController.ClearStaleMappings))]
+	public void YnabInstallationWideChanges_RequireAdminPolicy(string actionName)
+	{
+		MethodInfo action = GetAction(typeof(YnabController), actionName);
+
+		HasRequireAdmin(action.GetCustomAttributes<AuthorizeAttribute>())
+			.Should().BeTrue("the YNAB budget selection is installation-wide, and clearing stale mappings deletes other budgets' mappings");
+	}
+
+	[Theory]
+	[InlineData(nameof(YnabController.GetBudgetSettings))]
+	[InlineData(nameof(YnabController.GetStaleMappings))]
+	[InlineData(nameof(YnabController.GetAccountMappings))]
+	public void YnabReads_StayOpenToAnySignedInCaller(string actionName)
+	{
+		MethodInfo action = GetAction(typeof(YnabController), actionName);
+
+		HasRequireAdmin(action.GetCustomAttributes<AuthorizeAttribute>()).Should().BeFalse();
+		HasRequireAdmin(typeof(YnabController).GetCustomAttributes<AuthorizeAttribute>()).Should().BeFalse();
+	}
+
 	[Fact]
 	public void PurgeTrash_RequiresAdminPolicy()
 	{
