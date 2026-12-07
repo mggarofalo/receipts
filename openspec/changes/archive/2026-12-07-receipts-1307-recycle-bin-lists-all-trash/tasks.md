@@ -12,4 +12,4 @@
 
 ## 3. Land
 
-- [ ] 3.1 Archive the change on this branch and run `openspec validate --all --strict`.
+- [x] 3.1 Archive the change on this branch and run `openspec validate --all --strict`.
