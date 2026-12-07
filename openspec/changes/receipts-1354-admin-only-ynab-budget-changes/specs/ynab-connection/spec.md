@@ -41,7 +41,7 @@ The `/settings/ynab` page ("YNAB") SHALL be open to any signed-in user. Its Conn
 
 #### Scenario: Non-admin
 - **WHEN** a user without the `Admin` role opens `/settings/ynab` with a budget selected
-- **THEN** the selector shows the selected budget and is disabled
+- **THEN** the selector shows the selected budget and is disabled, with the note "Only an Admin can choose the budget."
 
 ### Requirement: YNAB settings page, previous-budget banner
 When the selected budget has previous-budget mappings, the settings page SHALL show a banner naming the counts ("N account mapping(s)" and "M envelope link(s)") and saying they are preserved and ignored. For an Admin it SHALL offer "Delete previous-budget mappings"; pressing it SHALL call `DELETE /api/ynab/stale-mappings` and confirm with "Cleared <total> stale mapping(s)". The button SHALL be disabled while the budget is unverified, the counts are loading or a clear is running.

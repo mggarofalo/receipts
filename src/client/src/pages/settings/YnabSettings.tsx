@@ -493,6 +493,11 @@ export function YnabSettings() {
                     </SelectContent>
                   </Select>
                 )}
+                {!canChangeBudget && (
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    Only an Admin can choose the budget.
+                  </p>
+                )}
               </CardContent>
             </Card>
 

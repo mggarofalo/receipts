@@ -816,6 +816,34 @@ describe("YnabSettings – Stale Mappings", () => {
       permission.admin = true;
     });
 
+    it("says an Admin must choose the budget when none is selected", async () => {
+      const { useYnabBudgets, useSelectedYnabBudget, useStaleMappings } =
+        await import("@/hooks/useYnab");
+      vi.mocked(useYnabBudgets).mockReturnValue(
+        settingsQuery({
+          budgets: [{ id: "budget-1", name: "Household" }],
+          isLoading: false,
+          isError: false,
+        }),
+      );
+      vi.mocked(useSelectedYnabBudget).mockReturnValue(
+        settingsQuery({ selectedBudgetId: null, isLoading: false }),
+      );
+      vi.mocked(useStaleMappings).mockReturnValue(
+        settingsQuery({
+          staleAccountMappingCount: 0,
+          staleCategoryMappingCount: 0,
+          hasStaleMappings: false,
+        }),
+      );
+
+      renderWithProviders(<YnabSettings />);
+
+      expect(
+        screen.getByText("Only an Admin can choose the budget."),
+      ).toBeInTheDocument();
+    });
+
     it("shows previous-budget counts without the delete button", async () => {
       const { useYnabBudgets, useSelectedYnabBudget, useStaleMappings } =
         await import("@/hooks/useYnab");
@@ -873,6 +901,9 @@ describe("YnabSettings – Stale Mappings", () => {
 
       const trigger = screen.getByText("Household").closest("button");
       expect(trigger).toBeDisabled();
+      expect(
+        screen.getByText("Only an Admin can choose the budget."),
+      ).toBeInTheDocument();
     });
   });
 });
