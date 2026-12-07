@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from "react";
-import { Trash2 } from "lucide-react";
+import { AlertTriangle, Trash2 } from "lucide-react";
 import { useListKeyboardNav } from "@/hooks/useListKeyboardNav";
 import { ErrorState } from "@/components/ErrorState";
 import { usePageTitle } from "@/hooks/usePageTitle";
@@ -25,9 +25,11 @@ import {
   useRestoreSubcategory,
 } from "@/hooks/useSubcategories";
 import { usePurgeTrash } from "@/hooks/useTrash";
+import { TRASH_CHANGED_MESSAGE } from "@/lib/fetch-all-trashed";
 import { truncateId } from "@/lib/audit-utils";
 import { formatCurrency } from "@/lib/format";
 import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { PageHead } from "@/components/primitives";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -266,6 +268,25 @@ export function RecycleBin() {
     categories.isError ||
     subcategories.isError;
 
+  // A failed list contributes no rows, so the counts would understate what
+  // Empty trash purges. Name the failure and block the purge until every list
+  // has loaded (RECEIPTS-1307).
+  const partialLoadMessage = [
+    receipts,
+    receiptItems,
+    transactions,
+    itemTemplates,
+    categories,
+    subcategories,
+  ].some(
+    (list) =>
+      list.isError &&
+      list.error instanceof Error &&
+      list.error.message === TRASH_CHANGED_MESSAGE,
+  )
+    ? TRASH_CHANGED_MESSAGE
+    : "Some deleted items couldn't load, so this list and its counts may be incomplete.";
+
   const isRefetching =
     receipts.isRefetching ||
     receiptItems.isRefetching ||
@@ -411,7 +432,9 @@ export function RecycleBin() {
               <Button
                 variant="destructive"
                 size="sm"
-                disabled={allItems.length === 0 || purgeTrash.isPending}
+                disabled={
+                  allItems.length === 0 || isError || purgeTrash.isPending
+                }
               >
                 {purgeTrash.isPending ? (
                   <Spinner size="sm" />
@@ -448,6 +471,23 @@ export function RecycleBin() {
         }
       />
       <div className="space-y-4">
+        {isError && (
+          <Alert variant="destructive">
+            <AlertTriangle className="size-4" />
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+              <span>{partialLoadMessage}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isRefetching}
+                onClick={refetchAll}
+              >
+                {isRefetching && <Spinner size="sm" />}
+                Retry
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
         {byType["Legacy categories"] && (
           <p className="text-sm text-muted-foreground">
             Legacy category records are shown here because Empty trash

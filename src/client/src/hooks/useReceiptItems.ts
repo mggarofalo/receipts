@@ -6,6 +6,7 @@ import { useStableQuery } from "@/hooks/useStableQuery";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { client } from "@/lib/api-client";
+import { fetchAllTrashed } from "@/lib/fetch-all-trashed";
 import { toast } from "sonner";
 import type { ClassificationRequest } from "@/lib/category-paths";
 import type { ReceiptNormalizationIntent } from "@/lib/receipt-normalization";
@@ -243,41 +244,22 @@ export function useDeleteReceiptItems() {
   });
 }
 
-export function useDeletedReceiptItems(
-  offset = 0,
-  limit = 50,
-  sortBy?: string | null,
-  sortDirection?: string | null,
-) {
+export function useDeletedReceiptItems() {
   const query = useQuery({
-    queryKey: queryKeys.deletedReceiptItems(
-      offset,
-      limit,
-      sortBy,
-      sortDirection,
-    ),
-    queryFn: async ({ signal }) => {
-      const { data, error } = await client.GET("/api/receipt-items/deleted", {
-        signal,
-        params: {
-          query: {
-            offset,
-            limit,
-            sortBy: sortBy ?? undefined,
-            sortDirection: (sortDirection ?? undefined) as
-              | "asc"
-              | "desc"
-              | undefined,
-          },
-        },
-      });
-      if (error) throw error;
-      return data;
-    },
+    queryKey: queryKeys.deletedReceiptItems,
+    queryFn: ({ signal }) =>
+      fetchAllTrashed(async ({ offset, limit, signal }) => {
+        const { data, error } = await client.GET("/api/receipt-items/deleted", {
+          params: { query: { offset, limit } },
+          signal,
+        });
+        if (error) throw error;
+        return data;
+      }, signal),
   });
   const base = useStableQuery(query);
   return useMemo(
-    () => ({ ...base, data: query.data?.data, total: query.data?.total ?? 0 }),
+    () => ({ ...base, data: query.data, total: query.data?.length ?? 0 }),
     [base, query.data],
   );
 }

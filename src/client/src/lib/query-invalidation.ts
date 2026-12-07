@@ -86,12 +86,7 @@ export const queryKeys = {
       exactLocation,
     ] as const,
   receipt: (id: unknown) => ["receipts", id] as const,
-  deletedReceipts: (
-    offset: unknown,
-    limit: unknown,
-    sortBy: unknown,
-    sortDirection: unknown,
-  ) => ["receipts", "deleted", offset, limit, sortBy, sortDirection] as const,
+  deletedReceipts: ["receipts", "deleted", "all"],
   receiptLocations: (query: unknown) =>
     ["receipts", "locations", query] as const,
   receiptPicker: (kind: unknown, search: unknown) =>
@@ -118,21 +113,9 @@ export const queryKeys = {
       offset,
       limit,
     ] as const,
-  deletedReceiptItems: (
-    offset: unknown,
-    limit: unknown,
-    sortBy: unknown,
-    sortDirection: unknown,
-  ) =>
-    ["receipt-items", "deleted", offset, limit, sortBy, sortDirection] as const,
+  deletedReceiptItems: ["receipt-items", "deleted", "all"],
   transactionLists: ["transactions", "list"],
-  deletedTransactions: (
-    offset: unknown,
-    limit: unknown,
-    sortBy: unknown,
-    sortDirection: unknown,
-  ) =>
-    ["transactions", "deleted", offset, limit, sortBy, sortDirection] as const,
+  deletedTransactions: ["transactions", "deleted", "all"],
   adjustmentLists: ["adjustments", "list"],
   tripsForReceipt: (receiptId: unknown) => ["trips", receiptId] as const,
   accountList: (
@@ -209,13 +192,7 @@ export const queryKeys = {
       sortDirection,
       search,
     ] as const,
-  deletedItemTemplates: (
-    offset: unknown,
-    limit: unknown,
-    sortBy: unknown,
-    sortDirection: unknown,
-  ) =>
-    ["itemTemplates", "deleted", offset, limit, sortBy, sortDirection] as const,
+  deletedItemTemplates: ["itemTemplates", "deleted", "all"],
   receiptItemSuggestionsFor: (
     itemCode: unknown,
     location: unknown,

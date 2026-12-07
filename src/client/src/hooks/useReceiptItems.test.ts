@@ -268,7 +268,7 @@ describe("useReceiptItems", () => {
     expect(result.current.data).toEqual(deleted);
     expect(client.GET).toHaveBeenCalledWith("/api/receipt-items/deleted", {
       signal: expect.any(AbortSignal),
-      params: { query: { offset: 0, limit: 50 } },
+      params: { query: { offset: 0, limit: 500 } },
     });
   });
 

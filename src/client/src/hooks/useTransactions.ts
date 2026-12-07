@@ -9,6 +9,7 @@ import { useStableQuery } from "@/hooks/useStableQuery";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { client } from "@/lib/api-client";
+import { fetchAllTrashed } from "@/lib/fetch-all-trashed";
 import type { components } from "@/generated/api";
 import { toast } from "sonner";
 import { getSessionVersion } from "@/lib/auth";
@@ -140,41 +141,22 @@ export function useDeleteTransactions() {
   });
 }
 
-export function useDeletedTransactions(
-  offset = 0,
-  limit = 50,
-  sortBy?: string | null,
-  sortDirection?: string | null,
-) {
+export function useDeletedTransactions() {
   const query = useQuery({
-    queryKey: queryKeys.deletedTransactions(
-      offset,
-      limit,
-      sortBy,
-      sortDirection,
-    ),
-    queryFn: async ({ signal }) => {
-      const { data, error } = await client.GET("/api/transactions/deleted", {
-        signal,
-        params: {
-          query: {
-            offset,
-            limit,
-            sortBy: sortBy ?? undefined,
-            sortDirection: (sortDirection ?? undefined) as
-              | "asc"
-              | "desc"
-              | undefined,
-          },
-        },
-      });
-      if (error) throw error;
-      return data;
-    },
+    queryKey: queryKeys.deletedTransactions,
+    queryFn: ({ signal }) =>
+      fetchAllTrashed(async ({ offset, limit, signal }) => {
+        const { data, error } = await client.GET("/api/transactions/deleted", {
+          params: { query: { offset, limit } },
+          signal,
+        });
+        if (error) throw error;
+        return data;
+      }, signal),
   });
   const base = useStableQuery(query);
   return useMemo(
-    () => ({ ...base, data: query.data?.data, total: query.data?.total ?? 0 }),
+    () => ({ ...base, data: query.data, total: query.data?.length ?? 0 }),
     [base, query.data],
   );
 }

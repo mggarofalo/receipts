@@ -87,7 +87,7 @@ describe("useItemTemplates", () => {
     expect(result.current.data).toEqual(deleted);
     expect(client.GET).toHaveBeenCalledWith("/api/item-templates/deleted", {
       signal: expect.any(AbortSignal),
-      params: { query: { offset: 0, limit: 50 } },
+      params: { query: { offset: 0, limit: 500 } },
     });
   });
 
