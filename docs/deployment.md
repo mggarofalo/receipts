@@ -128,6 +128,10 @@ These are generated automatically and stored as files in the `secrets` volume:
 | `/secrets/jwt_key` | `Jwt__Key` | JWT signing key (at least 32 UTF-8 bytes) |
 | `/secrets/admin_password` | `AdminSeed__Password` | Initial admin password |
 
+On every start the init container sets `jwt_key` and `admin_password` to `root:root` mode `0600`, and `pg_password` to
+`root:999` mode `0640` so the database (uid and gid 999) can read it. Files from earlier releases are fixed the same
+way. The first start logs the Admin's email and where to read the password, never the password itself.
+
 ### PUID / PGID
 
 Match the PUID/PGID to your host user to avoid permission issues with bind mounts:

@@ -85,10 +85,11 @@ gosu app dotnet tools/DbSeeder/DbSeeder.dll
 if [ ! -f /data/.seeded ]; then
     echo ""
     echo "========================================"
-    echo "  Admin credentials (first launch)"
+    echo "  Admin account (first launch)"
     echo "  Email:    ${AdminSeed__Email}"
-    echo "  Password: ${AdminSeed__Password}"
-    echo "  Change this password immediately."
+    echo "  Password: stored in /secrets/admin_password. Read it with"
+    echo "            docker compose exec app cat /secrets/admin_password"
+    echo "  You must change it at first sign-in."
     echo "========================================"
     echo ""
     gosu app touch /data/.seeded
