@@ -29,6 +29,18 @@ const loginSchema = z.object({
 
 type LoginFormValues = z.infer<typeof loginSchema>;
 
+// The server words a refused sign-in itself, in the OAuth body's `error_description` ("Account is
+// locked…" for a locked account; one shared text for an unknown email and a wrong password), so
+// showing it reveals nothing the response does not.
+function refusalReason(err: unknown): string | null {
+  if (err == null || typeof err !== "object") return null;
+  const description = (err as { error_description?: unknown })
+    .error_description;
+  return typeof description === "string" && description.trim() !== ""
+    ? description
+    : null;
+}
+
 export function Login() {
   usePageTitle("Sign In");
   const { user, mustResetPassword, login } = useAuth();
@@ -66,11 +78,17 @@ export function Login() {
       } else if (typeof status === "number" && status >= 500) {
         setError("Sign in is temporarily unavailable. Please try again.");
       } else if (isTimeoutError(err)) {
-        setError("Request timed out. Please check your connection and try again.");
+        setError(
+          "Request timed out. Please check your connection and try again.",
+        );
       } else if (isNetworkError(err) || err instanceof TypeError) {
-        setError("Unable to reach the server. Please check your connection and try again.");
+        setError(
+          "Unable to reach the server. Please check your connection and try again.",
+        );
       } else {
-        setError("Invalid email or password. Please try again.");
+        setError(
+          refusalReason(err) ?? "Invalid email or password. Please try again.",
+        );
       }
     }
   }

@@ -221,7 +221,7 @@ The client SHALL show a Sign In page at `/login` with Email and Password fields.
 - **THEN** the client redirects to `/`
 
 ### Requirement: Sign In errors
-The Sign In page SHALL show "Invalid email or password. Please try again." for a refused sign-in, including a locked account. It SHALL show "Too many sign-in attempts. Please wait and try again." for 429 and "Sign in is temporarily unavailable. Please try again." for a 5xx. It SHALL show separate messages for a timeout and for an unreachable server.
+For a refused sign-in, the Sign In page SHALL show the response's `error_description` when it has one, such as "Account is locked. Try again later or contact an administrator." for a locked account, and "Invalid email or password. Please try again." otherwise. It SHALL show "Too many sign-in attempts. Please wait and try again." for 429 and "Sign in is temporarily unavailable. Please try again." for a 5xx. It SHALL show separate messages for a timeout and for an unreachable server.
 
 #### Scenario: Rate limited
 - **WHEN** the login request returns 429
@@ -230,6 +230,14 @@ The Sign In page SHALL show "Invalid email or password. Please try again." for a
 #### Scenario: Server failure
 - **WHEN** the login request returns 503
 - **THEN** the page shows "Sign in is temporarily unavailable. Please try again." and keeps the entered email
+
+#### Scenario: Locked account
+- **WHEN** the login request returns 401 with `error_description` "Account is locked. Try again later or contact an administrator."
+- **THEN** the page shows that message, not the invalid-credentials message
+
+#### Scenario: Wrong password
+- **WHEN** the login request returns 401 with `error_description` "Invalid email or password"
+- **THEN** the page shows "Invalid email or password"
 
 ### Requirement: Protected routes
 Every page inside the app layout SHALL require a signed-in user. With no stored access token, the client SHALL redirect to `/login`. When the session requires a password reset, it SHALL redirect to `/change-password`.
