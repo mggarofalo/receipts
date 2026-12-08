@@ -15440,12 +15440,15 @@ components:
 
     UpdateUserRequest:
       type: object
-      required: [email, role, isDisabled]
+      required: [email, isDisabled]
       properties:
         email:
           type: string
         role:
           type: string
+          description: >-
+            Optional. When present, the user's roles become exactly this one role. When omitted,
+            the user's roles are left unchanged; change them with the role routes instead.
         isDisabled:
           type: boolean
         firstName:

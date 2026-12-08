@@ -71,28 +71,50 @@ export function useCreateUser() {
 export function useUpdateUser(currentUserId?: string) {
   const queryClient = useQueryClient();
   return useSessionMutation({
+    // The profile save leaves roles alone; each changed role then goes through the role routes,
+    // adds first so the user never holds no role. A failed step leaves the earlier ones applied.
     mutationFn: async ({
       userId,
       body,
+      addRoles = [],
+      removeRoles = [],
     }: {
       userId: string;
       body: {
         email: string;
-        role: string;
         isDisabled: boolean;
         firstName?: string | null;
         lastName?: string | null;
       };
+      addRoles?: string[];
+      removeRoles?: string[];
     }) => {
       const { error } = await client.PUT("/api/users/{userId}", {
         params: { path: { userId } },
         body,
       });
       if (error) throw error;
+      for (const role of addRoles) {
+        const { error: addError } = await client.POST(
+          "/api/users/{userId}/roles/{role}",
+          { params: { path: { userId, role } } },
+        );
+        if (addError) throw addError;
+      }
+      for (const role of removeRoles) {
+        const { error: removeError } = await client.DELETE(
+          "/api/users/{userId}/roles/{role}",
+          { params: { path: { userId, role } } },
+        );
+        if (removeError) throw removeError;
+      }
       return userId;
     },
-    onSuccess: (_, variables) => {
+    onSettled: () => {
+      // Also after a failure part-way, so the list shows what was applied.
       queryClient.invalidateQueries({ queryKey: queryKeys.users });
+    },
+    onSuccess: (_, variables) => {
       toast.success("User updated");
       if (currentUserId && variables.userId === currentUserId) {
         attemptTokenRefresh();

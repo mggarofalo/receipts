@@ -81,7 +81,7 @@ type CreateUserFormValues = z.infer<typeof createUserSchema>;
 
 const editUserSchema = z.object({
   email: z.string().email("Please enter a valid email address"),
-  role: z.string().min(1, "Role is required"),
+  roles: z.array(z.string()).min(1, "Select at least one role"),
   isDisabled: z.boolean(),
   firstName: z.string().optional(),
   lastName: z.string().optional(),
@@ -104,7 +104,7 @@ type AdminUsersDialog =
         email: string;
         firstName?: string | null;
         lastName?: string | null;
-        role: string;
+        roles: string[];
         isDisabled: boolean;
       };
     }
@@ -189,11 +189,12 @@ export function AdminUsers() {
       userId: editUser.id,
       body: {
         email: values.email,
-        role: values.role,
         isDisabled: values.isDisabled,
         firstName: values.firstName || null,
         lastName: values.lastName || null,
       },
+      addRoles: values.roles.filter((role) => !editUser.roles.includes(role)),
+      removeRoles: editUser.roles.filter((role) => !values.roles.includes(role)),
     });
     closeDialog("edit");
   }
@@ -211,7 +212,7 @@ export function AdminUsers() {
   function openEdit(user: (typeof items)[0]) {
     // Opening is ignored while another dialog is open; leave its form alone too.
     if (dialog !== null) return;
-    const primaryRole = user.roles[0] ?? "User";
+    const roles = user.roles.length > 0 ? [...user.roles] : ["User"];
     openDialog({
       kind: "edit",
       user: {
@@ -219,13 +220,13 @@ export function AdminUsers() {
         email: user.email,
         firstName: user.firstName,
         lastName: user.lastName,
-        role: primaryRole,
+        roles,
         isDisabled: user.isDisabled ?? false,
       },
     });
     editForm.reset({
       email: user.email,
-      role: primaryRole,
+      roles,
       isDisabled: user.isDisabled,
       firstName: user.firstName ?? "",
       lastName: user.lastName ?? "",
@@ -556,19 +557,32 @@ export function AdminUsers() {
               />
               <FormField
                 control={editForm.control}
-                name="role"
+                name="roles"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel required>Role</FormLabel>
-                    <FormControl>
-                      <Combobox
-                        options={ROLE_OPTIONS}
-                        value={field.value}
-                        onValueChange={field.onChange}
-                        placeholder="Select a role..."
-                        searchPlaceholder="Search roles..."
-                      />
-                    </FormControl>
+                    <FormLabel required>Roles</FormLabel>
+                    <div className="flex gap-6">
+                      {ROLE_OPTIONS.map((option) => (
+                        <label
+                          key={option.value}
+                          className="flex items-center gap-2 text-sm"
+                        >
+                          <Checkbox
+                            checked={field.value.includes(option.value)}
+                            onCheckedChange={(checked) =>
+                              field.onChange(
+                                checked === true
+                                  ? [...field.value, option.value]
+                                  : field.value.filter(
+                                      (role) => role !== option.value,
+                                    ),
+                              )
+                            }
+                          />
+                          {option.label}
+                        </label>
+                      ))}
+                    </div>
                     <FormMessage />
                   </FormItem>
                 )}

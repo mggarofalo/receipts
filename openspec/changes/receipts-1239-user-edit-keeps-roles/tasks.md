@@ -1,11 +1,11 @@
 ## 1. API
 
-- [ ] 1.1 Make `UpdateUserRequest.role` optional in `openapi/spec.yaml`
-- [ ] 1.2 PUT without `role` updates the profile only (`UpdateProfileAsync`), with controller, validator and Postgres tests
+- [x] 1.1 Make `UpdateUserRequest.role` optional in `openapi/spec.yaml`
+- [x] 1.2 PUT without `role` updates the profile only (`UpdateProfileAsync`), with controller, validator and Postgres tests
 
 ## 2. Users page
 
-- [ ] 2.1 Edit dialog with a checkbox per role; save the profile, then send changed roles to the role routes, with tests
+- [x] 2.1 Edit dialog with a checkbox per role; save the profile, then send changed roles to the role routes, with tests
 
 ## 3. Close
 

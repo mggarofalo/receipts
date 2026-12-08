@@ -228,6 +228,30 @@ public class UsersControllerTests
 		_apiKeyServiceMock.Verify(s => s.RevokeAllForUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 
+	[Fact]
+	public async Task UpdateUser_WithoutRole_UpdatesTheProfileAndLeavesRolesAlone()
+	{
+		SetupUserClaims("admin-1");
+		using CancellationTokenSource cancellation = new();
+		_controller.HttpContext.RequestAborted = cancellation.Token;
+		UserProfileUpdate profile = new("updated@example.com", "Up", "Dated", false);
+		_roleManagementServiceMock.Setup(s => s.UpdateProfileAsync("user-123", "admin-1", profile, cancellation.Token))
+			.ReturnsAsync(RoleChangeResult.Success);
+
+		var result = await _controller.UpdateUser("user-123", new UpdateUserRequest
+		{
+			Email = profile.Email,
+			FirstName = profile.FirstName,
+			LastName = profile.LastName,
+			IsDisabled = false,
+		});
+
+		Assert.IsType<NoContent>(result.Result);
+		_roleManagementServiceMock.VerifyAll();
+		_roleManagementServiceMock.Verify(s => s.ChangeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<RoleChangeMode>(),
+			It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<UserProfileUpdate>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
 	[Theory]
 	[InlineData(RoleChangeStatus.Success, 204)]
 	[InlineData(RoleChangeStatus.NotFound, 404)]

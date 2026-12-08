@@ -113,16 +113,88 @@ describe("useUpdateUser", () => {
 
     result.current.mutate({
       userId: "u1",
-      body: { email: "updated@test.com", role: "Admin", isDisabled: false },
+      body: { email: "updated@test.com", isDisabled: false },
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.PUT).toHaveBeenCalledWith("/api/users/{userId}", {
       params: { path: { userId: "u1" } },
-      body: { email: "updated@test.com", role: "Admin", isDisabled: false },
+      body: { email: "updated@test.com", isDisabled: false },
     });
     expect(toast.success).toHaveBeenCalledWith("User updated");
+  });
+
+  it("saves the profile first, then adds and removes only the changed roles", async () => {
+    const calls: string[] = [];
+    (client.PUT as Mock).mockImplementation(async () => {
+      calls.push("PUT");
+      return { error: null };
+    });
+    (client.POST as Mock).mockImplementation(async (_path, init) => {
+      calls.push(`POST ${init.params.path.role}`);
+      return { error: null };
+    });
+    (client.DELETE as Mock).mockImplementation(async (_path, init) => {
+      calls.push(`DELETE ${init.params.path.role}`);
+      return { error: null };
+    });
+
+    const { result } = renderHook(() => useUpdateUser(), {
+      wrapper: createWrapper(),
+    });
+    result.current.mutate({
+      userId: "u1",
+      body: { email: "jo@test.com", isDisabled: false },
+      addRoles: ["Admin"],
+      removeRoles: ["User"],
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(calls).toEqual(["PUT", "POST Admin", "DELETE User"]);
+    expect(client.POST).toHaveBeenCalledWith(
+      "/api/users/{userId}/roles/{role}",
+      { params: { path: { userId: "u1", role: "Admin" } } },
+    );
+    expect(client.PUT).toHaveBeenCalledWith("/api/users/{userId}", {
+      params: { path: { userId: "u1" } },
+      body: { email: "jo@test.com", isDisabled: false },
+    });
+  });
+
+  it("sends no role requests when no role changed", async () => {
+    (client.PUT as Mock).mockResolvedValue({ error: null });
+    const { result } = renderHook(() => useUpdateUser(), {
+      wrapper: createWrapper(),
+    });
+    result.current.mutate({
+      userId: "u1",
+      body: { email: "jo@test.com", isDisabled: false },
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(client.POST).not.toHaveBeenCalled();
+    expect(client.DELETE).not.toHaveBeenCalled();
+  });
+
+  it("stops at a refused role change and reports it", async () => {
+    (client.PUT as Mock).mockResolvedValue({ error: null });
+    (client.POST as Mock).mockResolvedValue({
+      error: { status: 409, detail: "conflict" },
+    });
+    const { result } = renderHook(() => useUpdateUser(), {
+      wrapper: createWrapper(),
+    });
+    result.current.mutate({
+      userId: "u1",
+      body: { email: "jo@test.com", isDisabled: false },
+      addRoles: ["Admin"],
+      removeRoles: ["User"],
+    });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(client.DELETE).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("triggers token refresh when admin updates their own account", async () => {
@@ -134,7 +206,7 @@ describe("useUpdateUser", () => {
 
     result.current.mutate({
       userId: "u1",
-      body: { email: "newemail@test.com", role: "Admin", isDisabled: false },
+      body: { email: "newemail@test.com", isDisabled: false },
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
@@ -151,7 +223,7 @@ describe("useUpdateUser", () => {
 
     result.current.mutate({
       userId: "other-user-id",
-      body: { email: "other@test.com", role: "User", isDisabled: false },
+      body: { email: "other@test.com", isDisabled: false },
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
@@ -168,7 +240,7 @@ describe("useUpdateUser", () => {
 
     result.current.mutate({
       userId: "u1",
-      body: { email: "updated@test.com", role: "Admin", isDisabled: false },
+      body: { email: "updated@test.com", isDisabled: false },
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));

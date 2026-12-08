@@ -24,6 +24,16 @@ public interface IRoleManagementService
 		UserProfileUpdate? profile = null,
 		CancellationToken cancellationToken = default);
 
+	/// <summary>
+	/// Updates the profile and disables or re-enables the account, in the same transaction and
+	/// under the same rules as <see cref="ChangeAsync"/>, without changing role membership.
+	/// </summary>
+	Task<RoleChangeResult> UpdateProfileAsync(
+		string userId,
+		string actorId,
+		UserProfileUpdate profile,
+		CancellationToken cancellationToken = default);
+
 	/// <summary>Disables the account without changing its profile or roles.</summary>
 	Task<RoleChangeResult> DeactivateAsync(string userId, string actorId, CancellationToken cancellationToken = default);
 }
