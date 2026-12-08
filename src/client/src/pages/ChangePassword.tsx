@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Navigate } from "react-router";
+import { Link, Navigate, useNavigate } from "react-router";
+import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -38,19 +39,20 @@ type ChangePasswordFormValues = z.infer<typeof changePasswordSchema>;
 export function ChangePassword() {
   usePageTitle("Change Password");
   const { user, mustResetPassword, changePassword } = useAuth();
+  const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
 
   const form = useForm<ChangePasswordFormValues>({
     resolver: zodResolver(changePasswordSchema),
-    defaultValues: { currentPassword: "", newPassword: "", confirmPassword: "" },
+    defaultValues: {
+      currentPassword: "",
+      newPassword: "",
+      confirmPassword: "",
+    },
   });
 
   if (!user) {
     return <Navigate to="/login" replace />;
-  }
-
-  if (!mustResetPassword) {
-    return <Navigate to="/" replace />;
   }
 
   async function onSubmit(values: ChangePasswordFormValues) {
@@ -73,13 +75,20 @@ export function ChangePassword() {
             "Failed to change password. Please check your current password and try again.",
         );
       }
+      return;
     }
+    toast.success("Password changed.");
+    navigate("/", { replace: true });
   }
 
   return (
     <div className="auth-card">
       <h1 className="auth-title">Change password</h1>
-      <p className="auth-sub">Required before continuing</p>
+      <p className="auth-sub">
+        {mustResetPassword
+          ? "Required before continuing"
+          : "Choose a new password"}
+      </p>
       {error && (
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>{error}</AlertDescription>
@@ -144,6 +153,11 @@ export function ChangePassword() {
             loadingLabel="Changing password…"
             className="w-full"
           />
+          {!mustResetPassword && (
+            <Link to="/" className="text-center text-sm underline">
+              Cancel
+            </Link>
+          )}
         </form>
       </Form>
     </div>
