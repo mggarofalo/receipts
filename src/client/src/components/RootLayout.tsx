@@ -8,6 +8,7 @@ import {
   hasShownServerErrorPage,
   markServerErrorPageShown,
 } from "@/lib/server-error-bus";
+import { consumePendingToast } from "@/lib/pending-toast";
 
 /**
  * On the first 5xx in a tab session we navigate to /error/500 for the full
@@ -38,12 +39,22 @@ function ServerErrorBridge() {
   return null;
 }
 
+/** Shows a success message carried across a session remount; see pending-toast. */
+function PendingToast() {
+  useEffect(() => {
+    const message = consumePendingToast();
+    if (message) toast.success(message);
+  }, []);
+  return null;
+}
+
 export function RootLayout() {
   return (
     <ErrorBoundary>
       <ServerErrorBridge />
       <Outlet />
       <Toaster />
+      <PendingToast />
     </ErrorBoundary>
   );
 }

@@ -45,7 +45,12 @@ async function fetchWithTokenRefresh(request: Request): Promise<Response> {
   ]);
   // Keep the session signal attached to the native response body, so logout
   // also cancels JSON still streaming after fetch has delivered its headers.
-  if (pathname.startsWith(new URL(apiUrl("/api/auth/"), request.url).pathname)) return fetch(request, { signal });
+  // Sign-in, refresh and logout manage tokens themselves, so they never refresh-and-retry. Changing
+  // a password is an ordinary authenticated call: an expired access token must not read as a wrong
+  // current password (that answers 400, which never refreshes).
+  const isChangePassword = pathname === new URL(apiUrl("/api/auth/change-password"), request.url).pathname;
+  const isAuthPath = pathname.startsWith(new URL(apiUrl("/api/auth/"), request.url).pathname);
+  if (isAuthPath && !isChangePassword) return fetch(request, { signal });
   // Fetch consumes body streams. Save the replay before the first dispatch,
   // after request middleware has applied all headers and serialization.
   const replay = request.clone();

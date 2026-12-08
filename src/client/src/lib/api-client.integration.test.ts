@@ -68,6 +68,72 @@ describe("auth middleware (integration)", () => {
     expect(data).toEqual({ data: [], total: 0, offset: 0, limit: 50 });
   });
 
+  it("refreshes an expired token for a password change and retries it", async () => {
+    let calls = 0;
+    let retryAuth: string | null = null;
+    server.use(
+      http.post("*/api/auth/change-password", ({ request }) => {
+        calls++;
+        if (calls === 1) {
+          return HttpResponse.json(
+            { message: "Unauthorized" },
+            { status: 401 },
+          );
+        }
+        retryAuth = request.headers.get("Authorization");
+        return HttpResponse.json({
+          accessToken: "changed-access",
+          refreshToken: "changed-refresh",
+          expiresIn: 3600,
+          mustResetPassword: false,
+          tokenType: "Bearer",
+          scope: "",
+        });
+      }),
+      http.post("*/api/auth/refresh", () =>
+        HttpResponse.json({
+          accessToken: "refreshed-access",
+          refreshToken: "refreshed-refresh",
+          expiresIn: 3600,
+          mustResetPassword: false,
+          tokenType: "Bearer",
+          scope: "",
+        }),
+      ),
+    );
+
+    setTokens("expired-access", "valid-refresh");
+    const { data, error } = await client.POST("/api/auth/change-password", {
+      body: { currentPassword: "old", newPassword: "new" },
+    });
+
+    expect(error).toBeUndefined();
+    expect(calls).toBe(2);
+    expect(retryAuth).toBe("Bearer refreshed-access");
+    expect(data?.accessToken).toBe("changed-access");
+  });
+
+  it("does not refresh-and-retry a refused sign-in", async () => {
+    let refreshes = 0;
+    server.use(
+      http.post("*/api/auth/login", () =>
+        HttpResponse.json({ error: "invalid_grant" }, { status: 401 }),
+      ),
+      http.post("*/api/auth/refresh", () => {
+        refreshes++;
+        return HttpResponse.json({}, { status: 500 });
+      }),
+    );
+
+    setTokens("some-access", "some-refresh");
+    const { error } = await client.POST("/api/auth/login", {
+      body: { email: "a@b.test", password: "x" },
+    });
+
+    expect(error).toBeDefined();
+    expect(refreshes).toBe(0);
+  });
+
   it("deduplicates concurrent refresh attempts", async () => {
     let refreshCallCount = 0;
     let nextCallId = 0;

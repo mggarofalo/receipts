@@ -251,7 +251,7 @@ Every page inside the app layout SHALL require a signed-in user. With no stored 
 - **THEN** the client redirects to `/change-password`
 
 ### Requirement: Change Password page
-The client SHALL show a Change Password page at `/change-password` with Current password, New password and Confirm new password fields. It SHALL require a current password, a new password of at least 8 characters that differs from it, and a matching confirmation. It SHALL show the server's `error_description` on failure. It SHALL redirect to `/login` when no one is signed in and to `/` when no reset is required.
+The client SHALL show a Change Password page at `/change-password` with Current password, New password and Confirm new password fields, for any signed-in user. It SHALL require a current password, a new password of at least 8 characters that differs from it, and a matching confirmation. It SHALL show the server's `error_description` on failure. On success it SHALL go to `/` and show "Password changed.". It SHALL redirect to `/login` when no one is signed in.
 
 #### Scenario: Mismatched confirmation
 - **WHEN** the new password and the confirmation differ
@@ -263,7 +263,15 @@ The client SHALL show a Change Password page at `/change-password` with Current 
 
 #### Scenario: Opened without a required reset
 - **WHEN** a signed-in user who does not need a reset chooses Change password from the user menu
-- **THEN** the client redirects to `/`
+- **THEN** the page shows the form with the subtitle "Choose a new password" and a "Cancel" link to `/`
+
+#### Scenario: Required reset
+- **WHEN** a signed-in user whose session requires a reset opens the page
+- **THEN** the page shows the subtitle "Required before continuing" and no "Cancel" link
+
+#### Scenario: Successful change
+- **WHEN** the server accepts the change
+- **THEN** the client goes to `/` and shows "Password changed."
 
 ### Requirement: Client token refresh
 The client SHALL send the stored access token as a Bearer header. When a request returns 401, the client SHALL refresh once and retry the request once, and concurrent requests SHALL share one refresh. When the refresh is refused, the client SHALL wait up to 1.5 seconds for another tab to store new tokens. Otherwise it SHALL clear the tokens and open `/login`, where "Your session expired. Please sign in again." and the toast "Session expired. Please log in again." can appear.
