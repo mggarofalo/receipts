@@ -22,6 +22,7 @@ import {
   useCreateAdjustment,
   useUpdateAdjustment,
   useDeleteAdjustments,
+  useRestoreAdjustment,
 } from "./useAdjustments";
 
 function createWrapper(
@@ -296,5 +297,49 @@ describe("useAdjustments", () => {
     ).toBe(true);
     expect(queryClient.getQueryState(["trips"])?.isInvalidated).toBe(true);
     expectReceiptDependentsInvalidated(queryClient);
+  });
+});
+
+describe("useRestoreAdjustment", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("restores the adjustment and refreshes the trashed list", async () => {
+    (client.POST as Mock).mockResolvedValue({ error: undefined });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+    queryClient.setQueryData(["adjustments", "deleted", "all"], []);
+
+    const { result } = renderHook(() => useRestoreAdjustment(), {
+      wrapper: createWrapper(queryClient),
+    });
+    result.current.mutate("a1");
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(client.POST).toHaveBeenCalledWith(
+      "/api/adjustments/{id}/restore",
+      expect.objectContaining({ params: { path: { id: "a1" } } }),
+    );
+    expect(toast.success).toHaveBeenCalledWith("Adjustment restored");
+    expect(
+      queryClient.getQueryState(["adjustments", "deleted", "all"])
+        ?.isInvalidated,
+    ).toBe(true);
+  });
+
+  it("fails when the server refuses the restore", async () => {
+    (client.POST as Mock).mockResolvedValue({
+      error: { detail: "The receipt is no longer active." },
+    });
+
+    const { result } = renderHook(() => useRestoreAdjustment(), {
+      wrapper: createWrapper(),
+    });
+    result.current.mutate("a1");
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });

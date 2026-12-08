@@ -487,8 +487,9 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
           <AlertDialogHeader>
             <AlertDialogTitle>Empty Trash?</AlertDialogTitle>
             <AlertDialogDescription>
-              Eligible items will be permanently deleted. Receipts with classification
-              history and their linked records will stay in trash and can be restored.
+              Eligible items will be permanently deleted, including trashed envelopes
+              and occasions no longer in use. Receipts with classification history and
+              their linked records will stay in trash and can be restored.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
