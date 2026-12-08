@@ -21,7 +21,7 @@ When a retry does not find the earlier send, a `failed` record SHALL send its re
 ## ADDED Requirements
 
 ### Requirement: A failed send is rebuilt on retry
-A retry of a `failed` payment SHALL build its request from the current receipt, envelope mappings and account mappings, with the envelope and account checks, and SHALL save it in place of the old request before sending. The rebuilt request SHALL keep the record's import ID and memo reference.
+When no payment of the receipt is in YNAB and every saved request is `failed`, a retry SHALL build each request from the current receipt and mappings, with the envelope and account checks, and SHALL save it in place of the old one before sending, keeping the import ID and memo reference. Otherwise a `failed` payment SHALL re-send its saved request, so it still complements the category amounts already sent.
 
 #### Scenario: Category fixed after a rejection
 - **WHEN** YNAB rejected a send because its category was deleted, the envelope is relinked to a live category, and the receipt is pushed again
@@ -30,3 +30,7 @@ A retry of a `failed` payment SHALL build its request from the current receipt, 
 #### Scenario: Mapping still missing
 - **WHEN** a payment's record is `failed` and its envelope is no longer mapped
 - **THEN** the push returns 400 listing the unmapped envelope, and nothing is sent
+
+#### Scenario: Another payment already in YNAB
+- **WHEN** a receipt has two payments, the first is `synced` and the second is `failed`, and the receipt is pushed again
+- **THEN** the push re-sends the second payment's saved request unchanged

@@ -192,6 +192,46 @@ public class PushYnabTransactionsFailedRetryTests
 	}
 
 	[Fact]
+	public async Task Handle_ExistingFailedSyncRecord_SiblingAlreadyInYnab_ResendsSavedRequest()
+	{
+		SetupHappyPathPipeline();
+		Guid siblingId = Guid.NewGuid();
+		Domain.Core.Transaction failedTx = new(_transactionId, Guid.NewGuid(), new Money(5.00m), DateOnly.FromDateTime(DateTime.Today.AddDays(-1)))
+		{ AccountId = _accountId, ReceiptId = _receiptId };
+		Domain.Core.Transaction siblingTx = new(siblingId, Guid.NewGuid(), new Money(6.00m), DateOnly.FromDateTime(DateTime.Today.AddDays(-1)))
+		{ AccountId = _accountId, ReceiptId = _receiptId };
+		Domain.Core.Account account = new(_accountId, "Checking", true);
+		_transactionServiceMock.Setup(s => s.GetTransactionAccountsByReceiptIdAsync(_receiptId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync([
+				new TransactionAccount { Transaction = siblingTx, Account = account },
+				new TransactionAccount { Transaction = failedTx, Account = account },
+			]);
+		_splitCalculatorMock.Setup(s => s.ComputeWaterfallSplits(It.IsAny<ReceiptWithItems>(), It.IsAny<List<Domain.Core.Transaction>>(), It.IsAny<Dictionary<string, string>>()))
+			.Returns(new YnabSplitResult([
+				new YnabTransactionSplit(siblingId, -6000, [new YnabSubTransactionSplit("ynab-cat-1", -6000)]),
+				new YnabTransactionSplit(_transactionId, -5000, [new YnabSubTransactionSplit("ynab-cat-1", -5000)]),
+			]));
+		_syncRecordServiceMock.Setup(s => s.GetByTransactionTypeAndBudgetAsync(siblingId, YnabSyncType.TransactionPush, _budgetId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabSyncRecordDto(
+				Guid.NewGuid(), siblingId, "ynab-sibling", _budgetId, null, YnabSyncType.TransactionPush, YnabSyncStatus.Synced,
+				DateTimeOffset.UtcNow, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+		_syncRecordServiceMock.Setup(s => s.GetByTransactionTypeAndBudgetAsync(_transactionId, YnabSyncType.TransactionPush, _budgetId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync(MakeExistingRecord(YnabSyncStatus.Failed));
+		YnabCreateTransactionRequest saved = new(
+			_ynabAccountId, DateOnly.FromDateTime(DateTime.Today.AddDays(-1)), -5000,
+			"memo", "Store", "ynab-cat-saved", false, ImportId: "YNAB:saved:1");
+		_syncRecordServiceMock.Setup(s => s.GetCapturedPushOperationAsync(_transactionId, _budgetId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabPushOperation(_existingSyncRecordId, YnabSyncStatus.Failed, saved, "source", "hash", 1, null, "rejected"));
+		_ynabApiClientMock.Setup(s => s.CreateTransactionAsync(_budgetId, It.IsAny<YnabCreateTransactionRequest>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabCreateTransactionResponse("ynab-tx-1"));
+
+		await _handler.Handle(new PushYnabTransactionsCommand(_receiptId), CancellationToken.None);
+
+		_syncRecordServiceMock.Verify(s => s.PreparePushOperationAsync(
+			_transactionId, _budgetId, saved, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+	}
+
+	[Fact]
 	public async Task Handle_ExistingPendingSyncRecord_ReusesRowAndSucceeds()
 	{
 		SetupHappyPathPipeline();
