@@ -98,7 +98,9 @@ public class PushYnabTransactionsCommandHandler(
 			if (existingSync is not null)
 			{
 				existingSyncRecords[tx.Id] = existingSync;
-				if (existingSync.SyncStatus != YnabSyncStatus.Synced)
+				// A failed send never reached YNAB, so its retry is rebuilt from current
+				// mappings instead of re-sending the rejected request.
+				if (existingSync.SyncStatus is not YnabSyncStatus.Synced and not YnabSyncStatus.Failed)
 				{
 					YnabPushOperation? captured = await syncRecordService.GetCapturedPushOperationAsync(
 							tx.Id, budgetId, cancellationToken);

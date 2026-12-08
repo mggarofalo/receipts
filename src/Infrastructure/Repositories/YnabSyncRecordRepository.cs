@@ -134,6 +134,36 @@ public class YnabSyncRecordRepository(IDbContextFactory<ApplicationDbContext> co
 				cancellationToken) == 1;
 	}
 
+	public async Task<bool> ReplaceFailedPushRequestAsync(
+		Guid id,
+		string importId,
+		string ynabAccountId,
+		string requestPayloadJson,
+		string payloadHash,
+		string sourceVersion,
+		DateTimeOffset now,
+		CancellationToken cancellationToken)
+	{
+		// Only a definitely rejected, unclaimed operation may take a new request: nothing
+		// of it reached YNAB. The import ID is part of the guard so the memo reference and
+		// duplicate lookup stay the same across the rebuild.
+		using ApplicationDbContext context = contextFactory.CreateDbContext();
+		return await context.YnabSyncRecords
+			.Where(e => e.Id == id &&
+				e.SyncType == YnabSyncType.TransactionPush &&
+				e.SyncStatus == YnabSyncStatus.Failed &&
+				e.ClaimToken == null &&
+				e.RequestPayloadJson != null &&
+				e.ImportId == importId)
+			.ExecuteUpdateAsync(setters => setters
+				.SetProperty(e => e.YnabAccountId, ynabAccountId)
+				.SetProperty(e => e.RequestPayloadJson, requestPayloadJson)
+				.SetProperty(e => e.PayloadHash, payloadHash)
+				.SetProperty(e => e.SourceVersion, sourceVersion)
+				.SetProperty(e => e.UpdatedAt, now),
+				cancellationToken) == 1;
+	}
+
 	public async Task<bool> MarkLegacyPushOperationUnknownAsync(
 		Guid id,
 		string lastError,

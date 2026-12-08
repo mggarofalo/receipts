@@ -222,6 +222,70 @@ public class YnabPushOperationConcurrencyTests(PostgresFixture fixture) : IClass
 	}
 
 	[Fact]
+	public async Task ReplaceFailedPushRequest_FailedUnclaimed_ReplacesRequestAndKeepsImportId()
+	{
+		Guid transactionId = await SeedTransactionAsync();
+		YnabSyncRecordRepository repository = Repository();
+		PreparedYnabPushOperation prepared = await repository.GetOrCreateAsync(
+			Operation(transactionId, "import-rebuild", "payload-rejected", "hash-rejected"), CancellationToken.None);
+		DateTimeOffset now = DateTimeOffset.UtcNow;
+		Guid token = Guid.NewGuid();
+		await repository.TryClaimPushOperationAsync(prepared.Record.Id, token, now, now.AddMinutes(-2), CancellationToken.None);
+		await repository.CompletePushOperationAsync(
+			prepared.Record.Id, token, YnabSyncStatus.Failed, null, "rejected", now.AddSeconds(1), CancellationToken.None);
+
+		bool replaced = await repository.ReplaceFailedPushRequestAsync(
+			prepared.Record.Id, "import-rebuild", "account-relinked", "payload-rebuilt", "hash-rebuilt", "source-rebuilt",
+			now.AddSeconds(2), CancellationToken.None);
+
+		replaced.Should().BeTrue();
+		YnabSyncRecordEntity stored = await ReadAsync(prepared.Record.Id);
+		stored.ImportId.Should().Be("import-rebuild");
+		stored.YnabAccountId.Should().Be("account-relinked");
+		stored.RequestPayloadJson.Should().Be("payload-rebuilt");
+		stored.PayloadHash.Should().Be("hash-rebuilt");
+		stored.SourceVersion.Should().Be("source-rebuilt");
+		stored.SyncStatus.Should().Be(YnabSyncStatus.Failed);
+		stored.AttemptCount.Should().Be(1);
+	}
+
+	[Fact]
+	public async Task ReplaceFailedPushRequest_PendingClaimedOrOtherImportId_IsRefused()
+	{
+		Guid transactionId = await SeedTransactionAsync();
+		YnabSyncRecordRepository repository = Repository();
+		PreparedYnabPushOperation prepared = await repository.GetOrCreateAsync(
+			Operation(transactionId, "import-guarded", "payload-original", "hash-original"), CancellationToken.None);
+		DateTimeOffset now = DateTimeOffset.UtcNow;
+
+		bool pending = await repository.ReplaceFailedPushRequestAsync(
+			prepared.Record.Id, "import-guarded", "account-2", "payload-new", "hash-new", "source-new", now, CancellationToken.None);
+
+		Guid token = Guid.NewGuid();
+		await repository.TryClaimPushOperationAsync(prepared.Record.Id, token, now, now.AddMinutes(-2), CancellationToken.None);
+		await repository.CompletePushOperationAsync(
+			prepared.Record.Id, token, YnabSyncStatus.Failed, null, "rejected", now.AddSeconds(1), CancellationToken.None);
+		bool otherImportId = await repository.ReplaceFailedPushRequestAsync(
+			prepared.Record.Id, "import-other", "account-2", "payload-new", "hash-new", "source-new", now, CancellationToken.None);
+
+		await repository.TryClaimPushOperationAsync(prepared.Record.Id, Guid.NewGuid(), now.AddSeconds(2), now.AddMinutes(-2), CancellationToken.None);
+		await using (ApplicationDbContext fail = fixture.CreateDbContext())
+		{
+			await fail.YnabSyncRecords.Where(row => row.Id == prepared.Record.Id)
+				.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.SyncStatus, YnabSyncStatus.Failed));
+		}
+		bool claimed = await repository.ReplaceFailedPushRequestAsync(
+			prepared.Record.Id, "import-guarded", "account-2", "payload-new", "hash-new", "source-new", now, CancellationToken.None);
+
+		pending.Should().BeFalse();
+		otherImportId.Should().BeFalse();
+		claimed.Should().BeFalse();
+		YnabSyncRecordEntity stored = await ReadAsync(prepared.Record.Id);
+		stored.RequestPayloadJson.Should().Be("payload-original");
+		stored.PayloadHash.Should().Be("hash-original");
+	}
+
+	[Fact]
 	public async Task MarkLegacyPushOperationUnknown_UnclaimedLegacyRow_WritesOnceThenIsIdempotent()
 	{
 		Guid transactionId = await SeedTransactionAsync();

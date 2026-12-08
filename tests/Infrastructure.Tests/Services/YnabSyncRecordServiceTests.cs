@@ -523,6 +523,106 @@ public class YnabSyncRecordServiceTests
 		VerifyPublished(CommittedChangeType.Created, first.SyncRecordId, Times.Once());
 	}
 
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task PreparePushOperationAsync_FailedRecord_TakesTheRebuiltRequestWhenTheConditionalWriteSucceeds(bool written)
+	{
+		Guid transactionId = Guid.NewGuid();
+		YnabCreateTransactionRequest rejected = new(
+			"account-original", new DateOnly(2026, 9, 1), -1000, "original", "Store",
+			"category-deleted", false, ImportId: "YNAB:kept:1");
+		YnabCreateTransactionRequest rebuilt = rejected with { CategoryId = "category-relinked", AccountId = "account-relinked" };
+		YnabSyncRecordEntity? persisted = null;
+		_repositoryMock.Setup(r => r.GetOrCreateAsync(
+				It.IsAny<YnabSyncRecordEntity>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync((YnabSyncRecordEntity proposed, CancellationToken _) =>
+			{
+				if (persisted is null)
+				{
+					proposed.Id = Guid.NewGuid();
+					persisted = proposed;
+					return new PreparedYnabPushOperation(persisted, true);
+				}
+
+				return new PreparedYnabPushOperation(persisted, false);
+			});
+		YnabPushOperation first = await _service.PreparePushOperationAsync(
+			transactionId, SelectedBudgetId, rejected, "source-rejected", CancellationToken.None);
+		persisted!.SyncStatus = YnabSyncStatus.Failed;
+		string? savedPayload = null;
+		string? savedHash = null;
+		_repositoryMock.Setup(r => r.ReplaceFailedPushRequestAsync(
+				first.SyncRecordId, "YNAB:kept:1", "account-relinked", It.IsAny<string>(), It.IsAny<string>(),
+				"source-rebuilt", It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+			.Callback((Guid _, string _, string _, string payload, string hash, string _, DateTimeOffset _, CancellationToken _) =>
+			{
+				savedPayload = payload;
+				savedHash = hash;
+			})
+			.ReturnsAsync(written);
+		_repositoryMock.Setup(r => r.GetByIdAsync(first.SyncRecordId, It.IsAny<CancellationToken>()))
+			.ReturnsAsync(() => new YnabSyncRecordEntity
+			{
+				Id = persisted.Id,
+				LocalTransactionId = persisted.LocalTransactionId,
+				YnabBudgetId = persisted.YnabBudgetId,
+				YnabAccountId = "account-relinked",
+				ImportId = persisted.ImportId,
+				RequestPayloadJson = savedPayload,
+				PayloadHash = savedHash,
+				SourceVersion = "source-rebuilt",
+				SyncType = YnabSyncType.TransactionPush,
+				SyncStatus = YnabSyncStatus.Failed,
+			});
+
+		YnabPushOperation retry = await _service.PreparePushOperationAsync(
+			transactionId, SelectedBudgetId, rebuilt, "source-rebuilt", CancellationToken.None);
+
+		retry.SyncRecordId.Should().Be(first.SyncRecordId);
+		retry.Request.Should().BeEquivalentTo(written ? rebuilt : rejected);
+		retry.SourceVersion.Should().Be(written ? "source-rebuilt" : "source-rejected");
+		VerifyPublished(CommittedChangeType.Updated, first.SyncRecordId, written ? Times.Once() : Times.Never());
+	}
+
+	[Theory]
+	[InlineData(YnabSyncStatus.Pending)]
+	[InlineData(YnabSyncStatus.Unknown)]
+	public async Task PreparePushOperationAsync_UncertainRecord_NeverReplacesTheSavedRequest(YnabSyncStatus status)
+	{
+		YnabSyncRecordEntity? persisted = null;
+		_repositoryMock.Setup(r => r.GetOrCreateAsync(
+				It.IsAny<YnabSyncRecordEntity>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync((YnabSyncRecordEntity proposed, CancellationToken _) =>
+			{
+				if (persisted is null)
+				{
+					proposed.Id = Guid.NewGuid();
+					persisted = proposed;
+					return new PreparedYnabPushOperation(persisted, true);
+				}
+
+				return new PreparedYnabPushOperation(persisted, false);
+			});
+		Guid transactionId = Guid.NewGuid();
+		YnabCreateTransactionRequest saved = new(
+			"account-original", new DateOnly(2026, 9, 1), -1000, "memo", "Store",
+			"category-original", false, ImportId: "YNAB:kept:1");
+		await _service.PreparePushOperationAsync(
+			transactionId, SelectedBudgetId, saved, "source-original", CancellationToken.None);
+		persisted!.SyncStatus = status;
+		persisted.AttemptCount = 1;
+
+		YnabPushOperation retry = await _service.PreparePushOperationAsync(
+			transactionId, SelectedBudgetId, saved with { CategoryId = "category-relinked" }, "source-rebuilt",
+			CancellationToken.None);
+
+		retry.Request.Should().BeEquivalentTo(saved);
+		_repositoryMock.Verify(r => r.ReplaceFailedPushRequestAsync(
+			It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+			It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
 	[Fact]
 	public async Task GetCapturedPushOperationAsync_ReadsAndValidatesSavedRequest()
 	{

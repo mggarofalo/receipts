@@ -143,6 +143,17 @@ public class YnabSyncRecordService(
 				record.AttemptCount, record.YnabTransactionId, legacyError);
 		}
 
+		if (!prepared.Created &&
+			record.SyncStatus == YnabSyncStatus.Failed &&
+			record.PayloadHash != payloadHash &&
+			await repository.ReplaceFailedPushRequestAsync(
+				record.Id, request.ImportId, request.AccountId, payloadJson, payloadHash, sourceVersion, now, cancellationToken))
+		{
+			// YNAB definitely rejected the saved request, so a retry sends the current one.
+			await PublishChangeAsync(record.Id, CommittedChangeType.Updated);
+			record = await repository.GetByIdAsync(record.Id, cancellationToken) ?? record;
+		}
+
 		return ToPushOperation(record);
 	}
 
