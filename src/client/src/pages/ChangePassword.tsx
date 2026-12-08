@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router";
-import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useAuth } from "@/hooks/useAuth";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { isTimeoutError } from "@/lib/api-client";
+import { setPendingToast } from "@/lib/pending-toast";
 import { SubmitButton } from "@/components/ui/submit-button";
 import {
   Form,
@@ -77,7 +77,8 @@ export function ChangePassword() {
       }
       return;
     }
-    toast.success("Password changed.");
+    // The new tokens remount the app, toaster included; RootLayout shows this once it is back.
+    setPendingToast("Password changed.");
     navigate("/", { replace: true });
   }
 

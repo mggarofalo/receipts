@@ -111,8 +111,6 @@ describe("ChangePassword", () => {
       const user = (
         await import("@testing-library/user-event")
       ).default.setup();
-      const { toast } = await import("sonner");
-      const success = vi.spyOn(toast, "success").mockImplementation(() => "");
       const { useAuth } = await import("@/hooks/useAuth");
       vi.mocked(useAuth).mockReturnValue({
         user: { email: "test@example.com" } as ReturnType<
@@ -148,8 +146,8 @@ describe("ChangePassword", () => {
       expect(
         await screen.findByRole("heading", { name: "Home page" }),
       ).toBeInTheDocument();
-      expect(success).toHaveBeenCalledWith("Password changed.");
-      success.mockRestore();
+      const { consumePendingToast } = await import("@/lib/pending-toast");
+      expect(consumePendingToast()).toBe("Password changed.");
     },
   );
 
