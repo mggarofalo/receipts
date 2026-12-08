@@ -1,0 +1,7 @@
+## 1. Change Password page
+
+- [ ] 1.1 Accept voluntary changes, navigate home on success, add the voluntary subtitle and Cancel link, with tests
+
+## 2. Close
+
+- [ ] 2.1 Archive the change
