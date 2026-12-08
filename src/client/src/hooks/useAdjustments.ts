@@ -1,8 +1,11 @@
 import { toastErrorPolicy } from "@/lib/request-error-policy";
 import { invalidateDomainChange, queryKeys } from "@/lib/query-invalidation";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useStableQuery } from "@/hooks/useStableQuery";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { client } from "@/lib/api-client";
+import { fetchAllTrashed } from "@/lib/fetch-all-trashed";
 import { toast } from "sonner";
 
 export function useCreateAdjustment() {
@@ -114,6 +117,44 @@ export function useDeleteAdjustments() {
     },
     onSuccess: () => {
       toast.success("Adjustment(s) deleted");
+    },
+  });
+}
+
+export function useDeletedAdjustments() {
+  const query = useQuery({
+    queryKey: queryKeys.deletedAdjustments,
+    queryFn: ({ signal }) =>
+      fetchAllTrashed(async ({ offset, limit, signal }) => {
+        const { data, error } = await client.GET("/api/adjustments/deleted", {
+          params: { query: { offset, limit } },
+          signal,
+        });
+        if (error) throw error;
+        return data;
+      }, signal),
+  });
+  const base = useStableQuery(query);
+  return useMemo(
+    () => ({ ...base, data: query.data, total: query.data?.length ?? 0 }),
+    [base, query.data],
+  );
+}
+
+export function useRestoreAdjustment() {
+  const queryClient = useQueryClient();
+  return useSessionMutation({
+    ...toastErrorPolicy.mutation,
+    mutationFn: async (id: string) => {
+      const { error } = await client.POST("/api/adjustments/{id}/restore", {
+        ...toastErrorPolicy.request,
+        params: { path: { id } },
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      invalidateDomainChange(queryClient, "adjustment");
+      toast.success("Adjustment restored");
     },
   });
 }

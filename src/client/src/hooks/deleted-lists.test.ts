@@ -16,6 +16,7 @@ import { TRASH_CHANGED_MESSAGE } from "@/lib/fetch-all-trashed";
 import { useDeletedReceipts } from "./useReceipts";
 import { useDeletedReceiptItems } from "./useReceiptItems";
 import { useDeletedTransactions } from "./useTransactions";
+import { useDeletedAdjustments } from "./useAdjustments";
 import { useDeletedItemTemplates } from "./useItemTemplates";
 import { useDeletedCategories } from "./useCategories";
 import { useDeletedSubcategories } from "./useSubcategories";
@@ -39,6 +40,7 @@ const hooks = [
   ["receipts", useDeletedReceipts, "/api/receipts/deleted"],
   ["receipt items", useDeletedReceiptItems, "/api/receipt-items/deleted"],
   ["transactions", useDeletedTransactions, "/api/transactions/deleted"],
+  ["adjustments", useDeletedAdjustments, "/api/adjustments/deleted"],
   ["item templates", useDeletedItemTemplates, "/api/item-templates/deleted"],
   ["categories", useDeletedCategories, "/api/categories/deleted"],
   ["subcategories", useDeletedSubcategories, "/api/subcategories/deleted"],

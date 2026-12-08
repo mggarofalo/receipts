@@ -24,6 +24,10 @@ import {
   useDeletedSubcategories,
   useRestoreSubcategory,
 } from "@/hooks/useSubcategories";
+import {
+  useDeletedAdjustments,
+  useRestoreAdjustment,
+} from "@/hooks/useAdjustments";
 import { usePurgeTrash } from "@/hooks/useTrash";
 import { TRASH_CHANGED_MESSAGE } from "@/lib/fetch-all-trashed";
 import { truncateId } from "@/lib/audit-utils";
@@ -188,6 +192,7 @@ export function RecycleBin() {
   const receipts = useDeletedReceipts();
   const receiptItems = useDeletedReceiptItems();
   const transactions = useDeletedTransactions();
+  const adjustments = useDeletedAdjustments();
   const itemTemplates = useDeletedItemTemplates();
   const categories = useDeletedCategories();
   const subcategories = useDeletedSubcategories();
@@ -201,6 +206,7 @@ export function RecycleBin() {
   const restoreReceipt = useRestoreReceipt();
   const restoreReceiptItem = useRestoreReceiptItem();
   const restoreTransaction = useRestoreTransaction();
+  const restoreAdjustment = useRestoreAdjustment();
   const restoreItemTemplate = useRestoreItemTemplate();
   const restoreCategory = useRestoreCategory();
   const restoreSubcategory = useRestoreSubcategory();
@@ -218,6 +224,10 @@ export function RecycleBin() {
       Transaction: {
         mutate: restoreTransaction.mutate,
         isPending: restoreTransaction.isPending,
+      },
+      Adjustment: {
+        mutate: restoreAdjustment.mutate,
+        isPending: restoreAdjustment.isPending,
       },
       ItemTemplate: {
         mutate: restoreItemTemplate.mutate,
@@ -239,6 +249,8 @@ export function RecycleBin() {
       restoreReceiptItem.isPending,
       restoreTransaction.mutate,
       restoreTransaction.isPending,
+      restoreAdjustment.mutate,
+      restoreAdjustment.isPending,
       restoreItemTemplate.mutate,
       restoreItemTemplate.isPending,
       restoreCategory.mutate,
@@ -252,18 +264,20 @@ export function RecycleBin() {
     receipts.isLoading ||
     receiptItems.isLoading ||
     transactions.isLoading ||
+    adjustments.isLoading ||
     itemTemplates.isLoading ||
     categories.isLoading ||
     subcategories.isLoading;
 
   // If a deleted-entity query failed, we only want the full-page error state
   // when there's genuinely nothing to show — otherwise a background-refetch
-  // blip on one of the six queries would blank a bin that still has data from
-  // the other five (RECEIPTS-784). The no-data gate is applied at the return.
+  // blip on one of the lists would blank a bin that still has data from
+  // the others (RECEIPTS-784). The no-data gate is applied at the return.
   const isError =
     receipts.isError ||
     receiptItems.isError ||
     transactions.isError ||
+    adjustments.isError ||
     itemTemplates.isError ||
     categories.isError ||
     subcategories.isError;
@@ -275,6 +289,7 @@ export function RecycleBin() {
     receipts,
     receiptItems,
     transactions,
+    adjustments,
     itemTemplates,
     categories,
     subcategories,
@@ -291,6 +306,7 @@ export function RecycleBin() {
     receipts.isRefetching ||
     receiptItems.isRefetching ||
     transactions.isRefetching ||
+    adjustments.isRefetching ||
     itemTemplates.isRefetching ||
     categories.isRefetching ||
     subcategories.isRefetching;
@@ -299,6 +315,7 @@ export function RecycleBin() {
     void receipts.refetch();
     void receiptItems.refetch();
     void transactions.refetch();
+    void adjustments.refetch();
     void itemTemplates.refetch();
     void categories.refetch();
     void subcategories.refetch();
@@ -306,6 +323,7 @@ export function RecycleBin() {
     receipts,
     receiptItems,
     transactions,
+    adjustments,
     itemTemplates,
     categories,
     subcategories,
@@ -341,6 +359,15 @@ export function RecycleBin() {
         label: `${formatCurrency(Number(t.amount ?? 0))} - ${t.date}`,
       });
     }
+    for (const a of adjustments.data ?? []) {
+      items.push({
+        entityType: "Adjustment",
+        entityTypeLabel: "Adjustment",
+        group: "Adjustment",
+        id: a.id,
+        label: `${a.type} - ${formatCurrency(Number(a.amount))}`,
+      });
+    }
     for (const it of itemTemplates.data ?? []) {
       items.push({
         entityType: "ItemTemplate",
@@ -374,6 +401,7 @@ export function RecycleBin() {
     receipts.data,
     receiptItems.data,
     transactions.data,
+    adjustments.data,
     itemTemplates.data,
     categories.data,
     subcategories.data,
@@ -454,7 +482,8 @@ export function RecycleBin() {
                   </strong>
                   . Empty trash permanently deletes eligible items. Some may be
                   kept to preserve classification history. Linked records not
-                  shown here may also be deleted. This action cannot be undone.
+                  shown here may also be deleted, and so are trashed envelopes
+                  and occasions no longer in use. This action cannot be undone.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

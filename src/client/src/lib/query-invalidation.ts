@@ -117,6 +117,7 @@ export const queryKeys = {
   transactionLists: ["transactions", "list"],
   deletedTransactions: ["transactions", "deleted", "all"],
   adjustmentLists: ["adjustments", "list"],
+  deletedAdjustments: ["adjustments", "deleted", "all"],
   tripsForReceipt: (receiptId: unknown) => ["trips", receiptId] as const,
   accountList: (
     offset: unknown,

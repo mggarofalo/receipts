@@ -54,6 +54,15 @@ vi.mock("@/hooks/useItemTemplates", () => ({
   useRestoreItemTemplate: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
 }));
 
+vi.mock("@/hooks/useAdjustments", () => ({
+  useDeletedAdjustments: vi.fn(() => ({
+    data: [],
+    total: 0,
+    isLoading: false,
+  })),
+  useRestoreAdjustment: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
+}));
+
 vi.mock("@/hooks/useTrash", () => ({
   usePurgeTrash: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
 }));
@@ -587,6 +596,7 @@ describe("RecycleBin", () => {
     const { useDeletedCategories } = await import("@/hooks/useCategories");
     const { useDeletedSubcategories } =
       await import("@/hooks/useSubcategories");
+    const { useDeletedAdjustments } = await import("@/hooks/useAdjustments");
 
     // The receipts query fails; the rest succeed. All must expose refetch since
     // Retry re-runs every deleted-entity query.
@@ -603,6 +613,7 @@ describe("RecycleBin", () => {
     for (const hook of [
       useDeletedReceiptItems,
       useDeletedTransactions,
+      useDeletedAdjustments,
       useDeletedItemTemplates,
       useDeletedCategories,
       useDeletedSubcategories,
@@ -636,6 +647,7 @@ describe("RecycleBin", () => {
     const { useDeletedCategories } = await import("@/hooks/useCategories");
     const { useDeletedSubcategories } =
       await import("@/hooks/useSubcategories");
+    const { useDeletedAdjustments } = await import("@/hooks/useAdjustments");
 
     // Receipts query still holds a cached row but its background refetch errored.
     vi.mocked(useDeletedReceipts).mockReturnValue(
@@ -651,6 +663,7 @@ describe("RecycleBin", () => {
     for (const hook of [
       useDeletedReceiptItems,
       useDeletedTransactions,
+      useDeletedAdjustments,
       useDeletedItemTemplates,
       useDeletedCategories,
       useDeletedSubcategories,
@@ -705,6 +718,7 @@ describe("RecycleBin", () => {
     const { useDeletedCategories } = await import("@/hooks/useCategories");
     const { useDeletedSubcategories } =
       await import("@/hooks/useSubcategories");
+    const { useDeletedAdjustments } = await import("@/hooks/useAdjustments");
     const refetch = vi.fn();
 
     vi.mocked(useDeletedReceipts).mockReturnValue(
@@ -727,6 +741,7 @@ describe("RecycleBin", () => {
     );
     for (const hook of [
       useDeletedReceiptItems,
+      useDeletedAdjustments,
       useDeletedItemTemplates,
       useDeletedCategories,
       useDeletedSubcategories,
@@ -752,7 +767,7 @@ describe("RecycleBin", () => {
     expect(screen.getByRole("button", { name: /empty trash/i })).toBeDisabled();
 
     await user.click(screen.getByRole("button", { name: /^retry$/i }));
-    expect(refetch).toHaveBeenCalledTimes(6);
+    expect(refetch).toHaveBeenCalledTimes(7);
   });
 
   it("says the trash changed when a list read saw it change between pages", async () => {
@@ -762,5 +777,53 @@ describe("RecycleBin", () => {
 
     expect(screen.getByText(TRASH_CHANGED_MESSAGE)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /empty trash/i })).toBeDisabled();
+  });
+
+  // Trashed adjustments are purged by Empty trash, so they must be listed,
+  // counted and restorable (RECEIPTS-1308).
+  it("lists a trashed adjustment with Restore and lets Empty trash run", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup();
+    const { useDeletedAdjustments, useRestoreAdjustment } = await import(
+      "@/hooks/useAdjustments"
+    );
+    // Earlier tests leave other lists failing or full; start from an empty trash.
+    await mockOneListFailing(new Error("unused"));
+    const { useDeletedReceipts } = await import("@/hooks/useReceipts");
+    const { useDeletedTransactions } = await import("@/hooks/useTransactions");
+    for (const hook of [useDeletedReceipts, useDeletedTransactions]) {
+      vi.mocked(hook).mockReturnValue(
+        mockQueryResult({ data: [], total: 0, isLoading: false }),
+      );
+    }
+    const mutate = vi.fn();
+    vi.mocked(useDeletedAdjustments).mockReturnValue(
+      mockQueryResult({
+        data: [
+          { id: "a1", receiptId: "r1", type: "Discount", amount: -5 },
+        ],
+        total: 1,
+        isLoading: false,
+      }),
+    );
+    vi.mocked(useRestoreAdjustment).mockReturnValue(
+      mockMutationResult({ mutate }),
+    );
+
+    renderWithProviders(<RecycleBin />);
+
+    expect(screen.getByRole("tab", { name: "All (1)" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("tab", { name: "Adjustment (1)" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Discount - -$5.00")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /empty trash/i })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    expect(mutate).toHaveBeenCalledWith("a1");
+
+    await user.click(screen.getByRole("button", { name: /empty trash/i }));
+    expect(
+      screen.getByText(/trashed envelopes\s+and occasions no longer in use/i),
+    ).toBeInTheDocument();
   });
 });
