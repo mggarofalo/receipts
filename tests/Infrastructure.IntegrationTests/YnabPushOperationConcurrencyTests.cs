@@ -286,6 +286,28 @@ public class YnabPushOperationConcurrencyTests(PostgresFixture fixture) : IClass
 	}
 
 	[Fact]
+	public async Task GetBindings_ReturnsEveryPaymentBoundToTheRequestedYnabTransactions()
+	{
+		Guid first = await SeedTransactionAsync();
+		Guid second = await SeedTransactionAsync();
+		YnabSyncRecordRepository repository = Repository();
+		DateTimeOffset now = DateTimeOffset.UtcNow;
+		foreach ((Guid transactionId, string importId, string ynabId) in new[] { (first, "import-b1", "yt-bound-1"), (second, "import-b2", "yt-bound-2") })
+		{
+			PreparedYnabPushOperation prepared = await repository.GetOrCreateAsync(
+				Operation(transactionId, importId, "payload", "hash"), CancellationToken.None);
+			Guid token = Guid.NewGuid();
+			await repository.TryClaimPushOperationAsync(prepared.Record.Id, token, now, now.AddMinutes(-2), CancellationToken.None);
+			await repository.CompletePushOperationAsync(prepared.Record.Id, token, YnabSyncStatus.Synced, ynabId, null, now, CancellationToken.None);
+		}
+
+		List<(string YnabTransactionId, Guid LocalTransactionId)> bindings = await repository.GetBindingsAsync(
+			"budget-operation-tests", ["yt-bound-1", "yt-unbound"], CancellationToken.None);
+
+		bindings.Should().BeEquivalentTo([("yt-bound-1", first)]);
+	}
+
+	[Fact]
 	public async Task MarkLegacyPushOperationUnknown_UnclaimedLegacyRow_WritesOnceThenIsIdempotent()
 	{
 		Guid transactionId = await SeedTransactionAsync();

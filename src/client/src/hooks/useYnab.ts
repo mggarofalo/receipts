@@ -5,6 +5,7 @@ import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { localErrorPolicy, toastErrorPolicy } from "@/lib/request-error-policy";
 import { assertSessionCurrent, getSessionVersion } from "@/lib/auth";
 import { client } from "@/lib/api-client";
+import { requestTimeout } from "@/lib/request-timeout";
 import { fetchAllOffsetPages } from "@/lib/fetch-all-offset-pages";
 import {
   BULK_YNAB_CHUNK_SIZE,
@@ -37,6 +38,13 @@ const ynabBudgetChanges = [
 const ynabMappingChanges = [
   "ynab-mapping",
 ] as const satisfies readonly DomainChange[];
+// A bulk chunk works through up to 100 receipts one at a time on the server, each with
+// YNAB calls, which can outlast the default request timeout.
+const bulkYnabRequest = {
+  ...localErrorPolicy.request,
+  middleware: [...localErrorPolicy.request.middleware, requestTimeout(300_000)],
+};
+
 const ynabSyncChanges = [
   "ynab-sync-record",
   "ynab-sync-event",
@@ -511,7 +519,7 @@ export function useSyncYnabMemosBulk() {
     mutationFn: async (receiptIds: string[]) => ({
       results: await run(receiptIds, async (chunk) => {
         const { data, error } = await client.POST("/api/ynab/sync-memos/bulk", {
-          ...localErrorPolicy.request,
+          ...bulkYnabRequest,
           body: { receiptIds: chunk },
         });
         if (error) throw error;
@@ -696,7 +704,7 @@ export function useBulkPushYnabTransactions() {
       results: await run(receiptIds, async (chunk) => {
         const { data, error } = await client.POST(
           "/api/ynab/push-transactions/bulk",
-          { ...localErrorPolicy.request, body: { receiptIds: chunk } },
+          { ...bulkYnabRequest, body: { receiptIds: chunk } },
         );
         if (error) throw error;
         if (!data) throw new Error("YNAB bulk push response was empty");

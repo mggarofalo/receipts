@@ -592,38 +592,120 @@ public class YnabMemoSyncServiceTests
 		var second = SetupBulkReceipt("Target", 42.00m, YnabSyncStatus.Synced);
 
 		List<YnabMemoSyncResult> results = await _service.SyncMemosBulkAsync(
-			[first.Receipt.Id, second.Receipt.Id], new YnabMemoBulkBudget(0, "rate limited"), CancellationToken.None);
+			[first.Receipt.Id, second.Receipt.Id], new YnabMemoBulkBudget(_ => false, () => "rate limited"), CancellationToken.None);
 
 		results.Should().HaveCount(2).And.AllSatisfy(r => r.Outcome.Should().Be(YnabMemoSyncOutcome.AlreadySynced));
 		_ynabClientMock.Verify(c => c.GetTransactionsByDateAsync(It.IsAny<string>(), It.IsAny<DateOnly>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
 		_ynabClientMock.Verify(c => c.LookUpTransactionAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 
+	private static YnabMemoBulkBudget Calls(int allowed)
+	{
+		int spent = 0;
+		return new YnabMemoBulkBudget(count => spent + count <= allowed && (spent += count) > 0,
+			() => $"YNAB API rate limit would be exceeded. {allowed - spent}/200 requests remaining.");
+	}
+
 	[Fact]
-	public async Task SyncMemosBulk_BudgetCoversSome_RefusesLaterReceiptsWithoutFetchingTheirDates()
+	public async Task SyncMemosBulk_FetchesOnceFromTheEarliestDate()
 	{
 		SetupBudgetSelection(BudgetId);
-		var synced = SetupBulkReceipt("Costco", 10.00m, YnabSyncStatus.Synced);
-		var admitted = SetupBulkReceipt("Walmart", 25.50m, null);
-		var refused = SetupBulkReceipt("Target", 42.00m, null);
-		refused.Transaction.Date = admitted.Transaction.Date.AddDays(-3);
+		var later = SetupBulkReceipt("Walmart", 25.50m, null);
+		var earlier = SetupBulkReceipt("Target", 42.00m, null);
+		earlier.Transaction.Date = later.Transaction.Date.AddDays(-3);
 		_ynabClientMock
 			.Setup(c => c.GetTransactionsByDateAsync(BudgetId, It.IsAny<DateOnly>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
 			.ReturnsAsync(new YnabTransactionsResult([], 42));
 
 		List<YnabMemoSyncResult> results = await _service.SyncMemosBulkAsync(
-			[synced.Receipt.Id, admitted.Receipt.Id, refused.Receipt.Id],
-			new YnabMemoBulkBudget(1, "YNAB API rate limit would be exceeded. 3/200 requests remaining."),
-			CancellationToken.None);
+			[later.Receipt.Id, earlier.Receipt.Id], Calls(1), CancellationToken.None);
 
-		results.Should().HaveCount(3);
+		results.Should().HaveCount(2).And.AllSatisfy(r => r.Outcome.Should().Be(YnabMemoSyncOutcome.NoMatch));
+		_ynabClientMock.Verify(c => c.GetTransactionsByDateAsync(BudgetId, It.IsAny<DateOnly>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Once);
+		_ynabClientMock.Verify(c => c.GetTransactionsByDateAsync(BudgetId, earlier.Transaction.Date, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Once);
+	}
+
+	[Fact]
+	public async Task SyncMemosBulk_UnmatchedReceiptsDoNotUseTheBudgetOfLaterMatches()
+	{
+		SetupBudgetSelection(BudgetId);
+		var unmatched = SetupBulkReceipt("Nowhere", 99.00m, null);
+		var matched = SetupBulkReceipt("Walmart", 25.50m, null);
+		YnabTransaction ynabTx = CreateYnabTransaction("yt-1", matched.Transaction.Date, -25500, "Walmart");
+		_ynabClientMock
+			.Setup(c => c.GetTransactionsByDateAsync(BudgetId, It.IsAny<DateOnly>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabTransactionsResult([ynabTx], 42));
+		SetupFreshRead(ynabTx);
+		SetupSyncRecordCreation();
+		SetupSyncRecordUpdate();
+
+		List<YnabMemoSyncResult> results = await _service.SyncMemosBulkAsync(
+			[unmatched.Receipt.Id, matched.Receipt.Id], Calls(2), CancellationToken.None);
+
+		results.Single(r => r.ReceiptId == unmatched.Receipt.Id).Outcome.Should().Be(YnabMemoSyncOutcome.NoMatch);
+		results.Single(r => r.ReceiptId == matched.Receipt.Id).Outcome.Should().Be(YnabMemoSyncOutcome.Synced);
+	}
+
+	[Fact]
+	public async Task SyncMemosBulk_BudgetRunsOutBeforeAWrite_DefersItWithoutWriting()
+	{
+		SetupBudgetSelection(BudgetId);
+		var first = SetupBulkReceipt("Walmart", 25.50m, null);
+		var second = SetupBulkReceipt("Target", 42.00m, null);
+		YnabTransaction firstTx = CreateYnabTransaction("yt-1", first.Transaction.Date, -25500, "Walmart");
+		YnabTransaction secondTx = CreateYnabTransaction("yt-2", second.Transaction.Date, -42000, "Target");
+		_ynabClientMock
+			.Setup(c => c.GetTransactionsByDateAsync(BudgetId, It.IsAny<DateOnly>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabTransactionsResult([firstTx, secondTx], 42));
+		SetupFreshRead(firstTx);
+		SetupFreshRead(secondTx);
+		SetupSyncRecordCreation();
+		SetupSyncRecordUpdate();
+
+		List<YnabMemoSyncResult> results = await _service.SyncMemosBulkAsync(
+			[first.Receipt.Id, second.Receipt.Id], Calls(2), CancellationToken.None);
+
+		results.Single(r => r.ReceiptId == first.Receipt.Id).Outcome.Should().Be(YnabMemoSyncOutcome.Synced);
+		YnabMemoSyncResult deferred = results.Single(r => r.ReceiptId == second.Receipt.Id);
+		deferred.Outcome.Should().Be(YnabMemoSyncOutcome.Failed);
+		deferred.LocalTransactionId.Should().Be(second.Transaction.Id);
+		deferred.Error.Should().Be("YNAB API rate limit would be exceeded. 0/200 requests remaining.");
+		_ynabClientMock.Verify(c => c.UpdateTransactionMemoAsync(BudgetId, "yt-2", It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task SyncMemosBulk_NoBudgetForTheFetch_DefersEveryPaymentThatNeedsYnab()
+	{
+		SetupBudgetSelection(BudgetId);
+		var synced = SetupBulkReceipt("Costco", 10.00m, YnabSyncStatus.Synced);
+		var pending = SetupBulkReceipt("Walmart", 25.50m, null);
+
+		List<YnabMemoSyncResult> results = await _service.SyncMemosBulkAsync(
+			[synced.Receipt.Id, pending.Receipt.Id], Calls(0), CancellationToken.None);
+
 		results.Single(r => r.ReceiptId == synced.Receipt.Id).Outcome.Should().Be(YnabMemoSyncOutcome.AlreadySynced);
-		results.Single(r => r.ReceiptId == admitted.Receipt.Id).Outcome.Should().Be(YnabMemoSyncOutcome.NoMatch);
-		YnabMemoSyncResult refusedResult = results.Single(r => r.ReceiptId == refused.Receipt.Id);
-		refusedResult.Outcome.Should().Be(YnabMemoSyncOutcome.Failed);
-		refusedResult.Error.Should().Be("YNAB API rate limit would be exceeded. 3/200 requests remaining.");
-		_ynabClientMock.Verify(c => c.GetTransactionsByDateAsync(BudgetId, admitted.Transaction.Date, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Once);
-		_ynabClientMock.Verify(c => c.GetTransactionsByDateAsync(BudgetId, refused.Transaction.Date, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
+		results.Single(r => r.ReceiptId == pending.Receipt.Id).Error.Should().StartWith("YNAB API rate limit would be exceeded.");
+		_ynabClientMock.Verify(c => c.GetTransactionsByDateAsync(It.IsAny<string>(), It.IsAny<DateOnly>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task SyncMemos_MatchBoundToAPaymentOutsideTheRequest_IsNotTakenAgain()
+	{
+		SetupBudgetSelection(BudgetId);
+		var receipt = SetupBulkReceipt("Walmart", 25.50m, null);
+		YnabTransaction ynabTx = CreateYnabTransaction("yt-1", receipt.Transaction.Date, -25500, "Walmart");
+		_ynabClientMock
+			.Setup(c => c.GetTransactionsByDateAsync(BudgetId, It.IsAny<DateOnly>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabTransactionsResult([ynabTx], 42));
+		_syncRecordServiceMock
+			.Setup(s => s.GetBindingsAsync(BudgetId, It.Is<IReadOnlyCollection<string>>(ids => ids.Contains("yt-1")), It.IsAny<CancellationToken>()))
+			.ReturnsAsync([new YnabTransactionBinding("yt-1", Guid.NewGuid())]);
+
+		List<YnabMemoSyncResult> results = await _service.SyncMemosBulkAsync(
+			[receipt.Receipt.Id], YnabMemoBulkBudget.Unlimited, CancellationToken.None);
+
+		results.Should().ContainSingle().Which.Outcome.Should().Be(YnabMemoSyncOutcome.Ambiguous);
+		_ynabClientMock.Verify(c => c.UpdateTransactionMemoAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 
 	#endregion

@@ -117,44 +117,42 @@ public class YnabMemoSyncService(
 			}
 		}
 
-		if (bulkBudget is not null)
-		{
-			// Every payment stays reserved above; only the YNAB work of refused receipts is dropped.
-			HashSet<Guid> refused = [.. work.Where(NeedsYnab).Select(item => item.Receipt.Id).Distinct()
-				.Skip(Math.Max(0, bulkBudget.MaxReceiptsNeedingYnab))];
-			foreach (Guid receiptId in uniqueReceiptIds.Where(refused.Contains))
-			{
-				results.Add(new(Guid.Empty, receiptId, YnabMemoSyncOutcome.Failed, null, bulkBudget.DeferredError, null));
-			}
-			work.RemoveAll(item => refused.Contains(item.Receipt.Id));
-		}
 		bool UsesYnab(MemoWork item) => bulkBudget is null || NeedsYnab(item);
+		YnabMemoSyncResult Deferred(MemoWork item) =>
+			new(item.Transaction.Id, item.Receipt.Id, YnabMemoSyncOutcome.Failed, null, bulkBudget!.DeferredError(), null);
 
-		Dictionary<DateOnly, (List<YnabTransaction>? Transactions, string? Error)> byDate = [];
-		foreach (DateOnly date in work.Where(UsesYnab).Select(item => item.Transaction.Date).Distinct())
+		List<DateOnly> dates = work.Where(UsesYnab).Select(item => item.Transaction.Date).Distinct().ToList();
+		if (bulkBudget is not null && dates.Count > 0 && !bulkBudget.CanSpend(1))
 		{
-			try
-			{
-				YnabTransactionsResult fetched = await ynabClient.GetTransactionsByDateAsync(budgetId, date, cancellationToken: cancellationToken);
-				byDate[date] = (fetched.Transactions, null);
-				// Date-filtered knowledge is not a complete budget snapshot (RECEIPTS-523).
-			}
-			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-			{
-				throw;
-			}
-			catch (Exception ex)
-			{
-				logger.LogError(ex, "Failed to fetch YNAB transactions for date {Date}", date);
-				byDate[date] = (null, ex.Message);
-			}
+			// Nothing can be fetched, so nothing can be matched. Existing bindings stay reserved.
+			results.AddRange(work.Where(UsesYnab).Select(Deferred));
+			work.RemoveAll(item => UsesYnab(item));
+			dates = [];
 		}
 
+		Dictionary<DateOnly, (List<YnabTransaction>? Transactions, string? Error)> byDate = bulkBudget is null
+			? await FetchPerDateAsync(budgetId, dates, cancellationToken)
+			: await FetchOnceAsync(budgetId, dates, cancellationToken);
+
+		// A YNAB transaction bound to any payment in the budget is reserved, not only those of
+		// participating payments: a bulk sync spans several requests, and a match found in one
+		// must not be taken again by a payment in another.
+		HashSet<string> fetchedIds = byDate.Values
+			.SelectMany(fetched => fetched.Transactions ?? [])
+			.Where(candidate => dates.Contains(candidate.Date))
+			.Select(candidate => candidate.Id)
+			.ToHashSet(StringComparer.Ordinal);
+		foreach (YnabTransactionBinding binding in await syncRecordService.GetBindingsAsync(budgetId, fetchedIds, cancellationToken))
+		{
+			Reserve(owners, binding.YnabTransactionId, binding.LocalTransactionId);
+		}
+
+		Func<int, bool> canSpend = bulkBudget?.CanSpend ?? (_ => true);
 		for (int index = 0; index < work.Count; index++)
 		{
 			if (Acts(work[index]) && UsesYnab(work[index]))
 			{
-				work[index] = await UnbindIfMissingFromYnabAsync(work[index], budgetId, byDate, cancellationToken);
+				work[index] = await UnbindIfMissingFromYnabAsync(work[index], budgetId, byDate, canSpend, cancellationToken);
 			}
 		}
 
@@ -177,6 +175,11 @@ public class YnabMemoSyncService(
 			{
 				results.Add(Unresolved(plan.Work, [candidate], "Multiple local payments match this YNAB transaction. Confirm the intended payment."));
 			}
+			else if (!canSpend(1))
+			{
+				// Planned and reserved like the rest, but the write waits for the next press.
+				results.Add(Deferred(plan.Work));
+			}
 			else
 			{
 				// A target that vanished since the date fetch keeps its binding here; the next
@@ -188,6 +191,54 @@ public class YnabMemoSyncService(
 		return results;
 	}
 
+	/// <summary>One fetch per distinct payment date, for a single sync.</summary>
+	private async Task<Dictionary<DateOnly, (List<YnabTransaction>? Transactions, string? Error)>> FetchPerDateAsync(
+		string budgetId, List<DateOnly> dates, CancellationToken cancellationToken)
+	{
+		Dictionary<DateOnly, (List<YnabTransaction>? Transactions, string? Error)> byDate = [];
+		foreach (DateOnly date in dates)
+		{
+			byDate[date] = await FetchSinceAsync(budgetId, date, cancellationToken);
+		}
+
+		return byDate;
+	}
+
+	/// <summary>
+	/// One fetch from the earliest payment date, for a bulk sync: everything since that date
+	/// covers every later date, so the rate-limit cost no longer grows with the number of dates.
+	/// </summary>
+	private async Task<Dictionary<DateOnly, (List<YnabTransaction>? Transactions, string? Error)>> FetchOnceAsync(
+		string budgetId, List<DateOnly> dates, CancellationToken cancellationToken)
+	{
+		if (dates.Count == 0)
+		{
+			return [];
+		}
+
+		(List<YnabTransaction>? Transactions, string? Error) fetched = await FetchSinceAsync(budgetId, dates.Min(), cancellationToken);
+		return dates.ToDictionary(date => date, _ => fetched);
+	}
+
+	private async Task<(List<YnabTransaction>? Transactions, string? Error)> FetchSinceAsync(
+		string budgetId, DateOnly since, CancellationToken cancellationToken)
+	{
+		try
+		{
+			// Date-filtered knowledge is not a complete budget snapshot (RECEIPTS-523).
+			return ((await ynabClient.GetTransactionsByDateAsync(budgetId, since, cancellationToken: cancellationToken)).Transactions, null);
+		}
+		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+		{
+			throw;
+		}
+		catch (Exception ex)
+		{
+			logger.LogError(ex, "Failed to fetch YNAB transactions for date {Date}", since);
+			return (null, ex.Message);
+		}
+	}
+
 	/// <summary>
 	/// A memo record stays bound to the YNAB transaction it matched, and the binding keeps the
 	/// payment out of every push. When that transaction no longer appears in YNAB, look it up by
@@ -195,13 +246,16 @@ public class YnabMemoSyncService(
 	/// again. A transaction merely moved to another date is still found by id and left alone.
 	/// </summary>
 	private async Task<MemoWork> UnbindIfMissingFromYnabAsync(MemoWork item, string budgetId,
-		Dictionary<DateOnly, (List<YnabTransaction>? Transactions, string? Error)> byDate, CancellationToken cancellationToken)
+		Dictionary<DateOnly, (List<YnabTransaction>? Transactions, string? Error)> byDate, Func<int, bool> canSpend,
+		CancellationToken cancellationToken)
 	{
 		string? boundId = item.MemoRecord?.YnabTransactionId;
 		if (string.IsNullOrWhiteSpace(boundId)
 			|| !byDate.TryGetValue(item.Transaction.Date, out var fetched)
 			|| fetched.Transactions is null
-			|| fetched.Transactions.Any(candidate => string.Equals(candidate.Id, boundId, StringComparison.Ordinal)))
+			|| fetched.Transactions.Any(candidate => string.Equals(candidate.Id, boundId, StringComparison.Ordinal))
+			// Out of budget, the lookup is skipped like a failed one: the binding stays.
+			|| !canSpend(1))
 		{
 			return item;
 		}

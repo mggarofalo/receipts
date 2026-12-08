@@ -22,7 +22,7 @@ public class SyncYnabMemosBulkCommandHandlerTests
 			new YnabRateLimitStatus(remaining, 200, 200 - remaining, resetAt, null));
 
 	[Fact]
-	public async Task Handle_DelegatesToServiceWithTheReceiptsTheBudgetCovers()
+	public async Task Handle_DelegatesToServiceWithTheLiveRateBudget()
 	{
 		// Arrange
 		Remaining(20);
@@ -43,8 +43,9 @@ public class SyncYnabMemosBulkCommandHandlerTests
 
 		// Assert
 		result.Should().BeSameAs(expected);
-		budget!.MaxReceiptsNeedingYnab.Should().Be(6);
-		budget.DeferredError.Should().StartWith("YNAB API rate limit would be exceeded. 20/200 requests remaining.");
+		_rateLimitTrackerMock.Setup(r => r.CanMakeRequests(1)).Returns(true);
+		budget!.CanSpend(1).Should().BeTrue();
+		budget.DeferredError().Should().StartWith("YNAB API rate limit would be exceeded. 20/200 requests remaining.");
 	}
 
 	[Fact]
@@ -64,7 +65,8 @@ public class SyncYnabMemosBulkCommandHandlerTests
 		await _handler.Handle(new SyncYnabMemosBulkCommand(receiptIds), CancellationToken.None);
 
 		// Assert
-		budget!.MaxReceiptsNeedingYnab.Should().Be(0);
-		budget.DeferredError.Should().Be("YNAB API rate limit would be exceeded. 0/200 requests remaining. Try again after 14:30:00 UTC.");
+		_rateLimitTrackerMock.Setup(r => r.CanMakeRequests(1)).Returns(false);
+		budget!.CanSpend(1).Should().BeFalse();
+		budget.DeferredError().Should().Be("YNAB API rate limit would be exceeded. 0/200 requests remaining. Try again after 14:30:00 UTC.");
 	}
 }

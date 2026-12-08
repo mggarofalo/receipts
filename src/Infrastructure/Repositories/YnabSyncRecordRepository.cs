@@ -164,6 +164,27 @@ public class YnabSyncRecordRepository(IDbContextFactory<ApplicationDbContext> co
 				cancellationToken) == 1;
 	}
 
+	public async Task<List<(string YnabTransactionId, Guid LocalTransactionId)>> GetBindingsAsync(
+		string ynabBudgetId,
+		IReadOnlyCollection<string> ynabTransactionIds,
+		CancellationToken cancellationToken)
+	{
+		if (ynabTransactionIds.Count == 0)
+		{
+			return [];
+		}
+
+		using ApplicationDbContext context = contextFactory.CreateDbContext();
+		var bindings = await context.YnabSyncRecords
+			.Where(e => e.YnabBudgetId == ynabBudgetId &&
+				e.YnabTransactionId != null &&
+				ynabTransactionIds.Contains(e.YnabTransactionId))
+			.Select(e => new { e.YnabTransactionId, e.LocalTransactionId })
+			.Distinct()
+			.ToListAsync(cancellationToken);
+		return bindings.Select(binding => (binding.YnabTransactionId!, binding.LocalTransactionId)).ToList();
+	}
+
 	public async Task<bool> MarkLegacyPushOperationUnknownAsync(
 		Guid id,
 		string lastError,

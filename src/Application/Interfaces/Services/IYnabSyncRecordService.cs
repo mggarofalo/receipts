@@ -21,6 +21,8 @@ public interface IYnabSyncRecordService
 	/// </summary>
 	Task<bool> CompleteMemoUpdateNotFoundAsync(Guid syncRecordId, Guid claimToken, string missingYnabTransactionId, string lastError, CancellationToken cancellationToken);
 	Task<bool> ReleaseMemoUpdateClaimAsync(Guid syncRecordId, Guid claimToken);
+	/// <summary>The payments whose push or memo record in the budget is bound to one of these YNAB transactions.</summary>
+	Task<IEnumerable<YnabTransactionBinding>> GetBindingsAsync(string ynabBudgetId, IReadOnlyCollection<string> ynabTransactionIds, CancellationToken cancellationToken);
 	Task<List<ReceiptYnabSyncStatusDto>> GetSyncStatusesByReceiptIdsAndBudgetAsync(List<Guid> receiptIds, string ynabBudgetId, CancellationToken cancellationToken);
 	Task<DateTimeOffset?> GetLatestSuccessfulSyncTimestampAsync(string ynabBudgetId, CancellationToken cancellationToken);
 }

@@ -18,6 +18,7 @@ vi.mock("sonner", () => ({
 
 import { client } from "@/lib/api-client";
 import { BulkChunkError } from "@/lib/send-in-chunks";
+import { localErrorPolicy } from "@/lib/request-error-policy";
 import { useBulkPushYnabTransactions, useSyncYnabMemosBulk } from "./useYnab";
 
 function createWrapper() {
@@ -110,6 +111,22 @@ describe("bulk YNAB actions in chunks", () => {
 
     expect(sentIds().map((chunk) => chunk.length)).toEqual([100]);
     expect(result.current.progress).toBeNull();
+  });
+
+  it("gives each bulk request a longer timeout than the default", async () => {
+    (client.POST as Mock).mockImplementation(async (_path, { body }) =>
+      pushed(body.receiptIds),
+    );
+    const { result } = renderHook(() => useBulkPushYnabTransactions(), {
+      wrapper: createWrapper(),
+    });
+
+    await act(() => result.current.mutateAsync(ids(1)));
+
+    const [, init] = (client.POST as Mock).mock.calls[0];
+    expect(init.middleware).toHaveLength(
+      localErrorPolicy.request.middleware.length + 1,
+    );
   });
 
   it("stops after a failed chunk and says how many receipts were processed", async () => {
