@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
 import { mockQueryResult } from "@/test/mock-hooks";
 import { AdminUsers } from "./AdminUsers";
@@ -161,6 +161,70 @@ describe("AdminUsers", () => {
       screen.getByRole("heading", { name: "Edit User" }),
     ).toBeInTheDocument();
   });
+
+  it.each([
+    [["Admin", "User"], [], { roles: ["Admin", "User"] }],
+    [["Admin", "User"], ["Admin"], { roles: ["User"] }],
+    [["User"], ["Admin"], { roles: ["User", "Admin"] }],
+  ])(
+    "edits a user holding %j, toggling %j, and asks for the checked roles",
+    async (roles, toggled, expected) => {
+      const user = (
+        await import("@testing-library/user-event")
+      ).default.setup();
+      const { useUsers, useUpdateUser } = await import("@/hooks/useUsers");
+      const mutateAsync = vi.fn().mockResolvedValue("1");
+      vi.mocked(useUpdateUser).mockReturnValue({
+        mutateAsync,
+        isPending: false,
+      } as unknown as ReturnType<typeof useUpdateUser>);
+      vi.mocked(useUsers).mockReturnValue(
+        mockQueryResult({
+          data: [
+            {
+              id: "1",
+              email: "jo@example.com",
+              firstName: "Jo",
+              lastName: "Doe",
+              roles,
+              isDisabled: false,
+              createdAt: "2024-01-01",
+              lastLoginAt: null,
+            },
+          ],
+          total: 1,
+          isLoading: false,
+        }),
+      );
+
+      renderWithProviders(<AdminUsers />);
+      await user.click(screen.getByRole("button", { name: /edit/i }));
+      const dialog = screen.getByRole("dialog");
+      for (const role of ["Admin", "User"]) {
+        expect(
+          within(dialog).getByRole("checkbox", { name: role }),
+        ).toHaveAttribute("aria-checked", String(roles.includes(role)));
+      }
+      for (const role of toggled) {
+        await user.click(within(dialog).getByRole("checkbox", { name: role }));
+      }
+      await user.clear(within(dialog).getByLabelText(/last name/i));
+      await user.type(within(dialog).getByLabelText(/last name/i), "Renamed");
+      await user.click(within(dialog).getByRole("button", { name: /save/i }));
+
+      await vi.waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+      expect(mutateAsync).toHaveBeenCalledWith({
+        userId: "1",
+        body: {
+          email: "jo@example.com",
+          isDisabled: false,
+          firstName: "Jo",
+          lastName: "Renamed",
+        },
+        ...expected,
+      });
+    },
+  );
 
   it("opens reset password dialog when Reset PW button is clicked", async () => {
     const user = (await import("@testing-library/user-event")).default.setup();

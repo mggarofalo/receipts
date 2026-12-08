@@ -29,7 +29,17 @@ public sealed class RoleManagementService(
 		IReadOnlyCollection<string> roles,
 		UserProfileUpdate? profile = null,
 		CancellationToken cancellationToken = default) =>
-		ApplyAsync(userId, actorId, mode, roles, profile, profile?.IsDisabled, cancellationToken);
+		profile is not null && mode != RoleChangeMode.Replace
+			? Task.FromResult(RoleChangeResult.Invalid("Profile updates require replacement roles."))
+			: ApplyAsync(userId, actorId, mode, roles, profile, profile?.IsDisabled, cancellationToken);
+
+	// Add with no roles leaves membership as it is.
+	public Task<RoleChangeResult> UpdateProfileAsync(
+		string userId,
+		string actorId,
+		UserProfileUpdate profile,
+		CancellationToken cancellationToken = default) =>
+		ApplyAsync(userId, actorId, RoleChangeMode.Add, [], profile, profile.IsDisabled, cancellationToken);
 
 	public Task<RoleChangeResult> DeactivateAsync(string userId, string actorId, CancellationToken cancellationToken = default) =>
 		ApplyAsync(userId, actorId, RoleChangeMode.Add, [], profile: null, disable: true, cancellationToken);
@@ -52,11 +62,6 @@ public sealed class RoleManagementService(
 		if (!Enum.IsDefined(mode) || roles.Any(role => !AppRoles.All.Contains(role)))
 		{
 			return RoleChangeResult.Invalid($"Valid roles: {string.Join(", ", AppRoles.All)}");
-		}
-
-		if (profile is not null && mode != RoleChangeMode.Replace)
-		{
-			return RoleChangeResult.Invalid("Profile updates require replacement roles.");
 		}
 
 		await using IDbContextTransaction transaction = await context.Database.BeginTransactionAsync(cancellationToken);

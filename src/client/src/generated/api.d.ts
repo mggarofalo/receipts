@@ -6994,7 +6994,8 @@ export interface components {
         };
         UpdateUserRequest: {
             email: string;
-            role: string;
+            /** @description Optional. When present, the user's roles become exactly this one role. When omitted, the user's roles are left unchanged; change them with the role routes instead. */
+            role?: string;
             isDisabled: boolean;
             firstName?: string | null;
             lastName?: string | null;

@@ -26,6 +26,16 @@ public class UpdateUserRequestValidatorTests
 	}
 
 	[Fact]
+	public void Should_Pass_When_RoleIsOmitted()
+	{
+		UpdateUserRequest request = new() { Email = "user@example.com" };
+
+		ValidationResult result = _validator.Validate(request);
+
+		Assert.True(result.IsValid);
+	}
+
+	[Fact]
 	public void Should_Fail_When_EmailIsEmpty()
 	{
 		// Arrange

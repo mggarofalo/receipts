@@ -71,28 +71,59 @@ export function useCreateUser() {
 export function useUpdateUser(currentUserId?: string) {
   const queryClient = useQueryClient();
   return useSessionMutation({
+    // The profile save leaves roles alone. With `roles`, the user's current roles are then read
+    // and each difference goes through the role routes, adds first so the user never holds no
+    // role. Diffing against the server, not the dialog's snapshot, keeps a retry after a part-way
+    // failure correct. A failed step leaves the earlier ones applied.
     mutationFn: async ({
       userId,
       body,
+      roles,
     }: {
       userId: string;
       body: {
         email: string;
-        role: string;
         isDisabled: boolean;
         firstName?: string | null;
         lastName?: string | null;
       };
+      roles?: string[];
     }) => {
       const { error } = await client.PUT("/api/users/{userId}", {
         params: { path: { userId } },
         body,
       });
       if (error) throw error;
+      if (!roles) return userId;
+      const { data: held, error: readError } = await client.GET(
+        "/api/users/{userId}/roles",
+        { params: { path: { userId } } },
+      );
+      if (readError) throw readError;
+      const current = held?.roles ?? [];
+      const addRoles = roles.filter((role) => !current.includes(role));
+      const removeRoles = current.filter((role) => !roles.includes(role));
+      for (const role of addRoles) {
+        const { error: addError } = await client.POST(
+          "/api/users/{userId}/roles/{role}",
+          { params: { path: { userId, role } } },
+        );
+        if (addError) throw addError;
+      }
+      for (const role of removeRoles) {
+        const { error: removeError } = await client.DELETE(
+          "/api/users/{userId}/roles/{role}",
+          { params: { path: { userId, role } } },
+        );
+        if (removeError) throw removeError;
+      }
       return userId;
     },
-    onSuccess: (_, variables) => {
+    onSettled: () => {
+      // Also after a failure part-way, so the list shows what was applied.
       queryClient.invalidateQueries({ queryKey: queryKeys.users });
+    },
+    onSuccess: (_, variables) => {
       toast.success("User updated");
       if (currentUserId && variables.userId === currentUserId) {
         attemptTokenRefresh();

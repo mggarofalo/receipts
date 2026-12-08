@@ -15,6 +15,7 @@ public class UpdateUserRequestValidator : AbstractValidator<UpdateUserRequest>
 		RuleFor(x => x.Role)
 			.NotEmpty()
 			.Must(role => AppRoles.All.Contains(role))
-			.WithMessage($"Role must be one of: {string.Join(", ", AppRoles.All)}");
+			.WithMessage($"Role must be one of: {string.Join(", ", AppRoles.All)}")
+			.When(x => x.Role is not null);
 	}
 }

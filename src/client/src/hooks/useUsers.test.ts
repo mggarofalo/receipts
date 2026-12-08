@@ -113,16 +113,101 @@ describe("useUpdateUser", () => {
 
     result.current.mutate({
       userId: "u1",
-      body: { email: "updated@test.com", role: "Admin", isDisabled: false },
+      body: { email: "updated@test.com", isDisabled: false },
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(client.PUT).toHaveBeenCalledWith("/api/users/{userId}", {
       params: { path: { userId: "u1" } },
-      body: { email: "updated@test.com", role: "Admin", isDisabled: false },
+      body: { email: "updated@test.com", isDisabled: false },
     });
     expect(toast.success).toHaveBeenCalledWith("User updated");
+  });
+
+  function mockRoleCalls(held: string[], calls: string[]) {
+    (client.PUT as Mock).mockImplementation(async () => {
+      calls.push("PUT");
+      return { error: null };
+    });
+    (client.GET as Mock).mockImplementation(async () => {
+      calls.push("GET roles");
+      return { data: { roles: held }, error: null };
+    });
+    (client.POST as Mock).mockImplementation(async (_path, init) => {
+      calls.push(`POST ${init.params.path.role}`);
+      return { error: null };
+    });
+    (client.DELETE as Mock).mockImplementation(async (_path, init) => {
+      calls.push(`DELETE ${init.params.path.role}`);
+      return { error: null };
+    });
+  }
+
+  it.each([
+    [["User"], ["Admin"], ["POST Admin", "DELETE User"]],
+    [["Admin", "User"], ["Admin", "User"], []],
+    // The server, not the dialog, says what the user holds: a grant left by an earlier
+    // part-way failure is removed when the dialog asks for the original roles again.
+    [["Admin", "User"], ["User"], ["DELETE Admin"]],
+    // A user with no role who is saved with "User" checked is given it.
+    [[], ["User"], ["POST User"]],
+  ])(
+    "holding %j and asking for %j sends PUT, reads the roles, then %j",
+    async (held, roles, roleCalls) => {
+      const calls: string[] = [];
+      mockRoleCalls(held, calls);
+      const { result } = renderHook(() => useUpdateUser(), {
+        wrapper: createWrapper(),
+      });
+      result.current.mutate({
+        userId: "u1",
+        body: { email: "jo@test.com", isDisabled: false },
+        roles,
+      });
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(calls).toEqual(["PUT", "GET roles", ...roleCalls]);
+      expect(client.PUT).toHaveBeenCalledWith("/api/users/{userId}", {
+        params: { path: { userId: "u1" } },
+        body: { email: "jo@test.com", isDisabled: false },
+      });
+    },
+  );
+
+  it("leaves roles alone when no roles are given", async () => {
+    const calls: string[] = [];
+    mockRoleCalls(["Admin"], calls);
+    const { result } = renderHook(() => useUpdateUser(), {
+      wrapper: createWrapper(),
+    });
+    result.current.mutate({
+      userId: "u1",
+      body: { email: "jo@test.com", isDisabled: false },
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(calls).toEqual(["PUT"]);
+  });
+
+  it("stops at a refused role change and reports it", async () => {
+    const calls: string[] = [];
+    mockRoleCalls(["User"], calls);
+    (client.POST as Mock).mockResolvedValue({
+      error: { status: 409, detail: "conflict" },
+    });
+    const { result } = renderHook(() => useUpdateUser(), {
+      wrapper: createWrapper(),
+    });
+    result.current.mutate({
+      userId: "u1",
+      body: { email: "jo@test.com", isDisabled: false },
+      roles: ["Admin"],
+    });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(client.DELETE).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("triggers token refresh when admin updates their own account", async () => {
@@ -134,7 +219,7 @@ describe("useUpdateUser", () => {
 
     result.current.mutate({
       userId: "u1",
-      body: { email: "newemail@test.com", role: "Admin", isDisabled: false },
+      body: { email: "newemail@test.com", isDisabled: false },
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
@@ -151,7 +236,7 @@ describe("useUpdateUser", () => {
 
     result.current.mutate({
       userId: "other-user-id",
-      body: { email: "other@test.com", role: "User", isDisabled: false },
+      body: { email: "other@test.com", isDisabled: false },
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
@@ -168,7 +253,7 @@ describe("useUpdateUser", () => {
 
     result.current.mutate({
       userId: "u1",
-      body: { email: "updated@test.com", role: "Admin", isDisabled: false },
+      body: { email: "updated@test.com", isDisabled: false },
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));

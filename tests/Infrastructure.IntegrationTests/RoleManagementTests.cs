@@ -428,6 +428,48 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 	}
 
 	[Fact]
+	public async Task EditWithoutRole_KeepsEveryRoleAndTheStamp()
+	{
+		ApplicationUser actor = await CreateUserAsync(AppRoles.Admin);
+		ApplicationUser target = await CreateUserAsync(AppRoles.Admin, AppRoles.User);
+		string targetToken = await MintAsync(target.Id);
+		using HttpClient client = Client(await MintAsync(actor.Id));
+
+		using HttpResponseMessage result = await client.PutAsJsonAsync($"/api/users/{target.Id}", new UpdateUserRequest
+		{
+			Email = target.Email!,
+			FirstName = "Renamed",
+			IsDisabled = false,
+		});
+
+		result.StatusCode.Should().Be(HttpStatusCode.NoContent, await result.Content.ReadAsStringAsync());
+		await using AsyncServiceScope scope = _app.Services.CreateAsyncScope();
+		UserManager<ApplicationUser> manager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+		ApplicationUser stored = (await manager.FindByIdAsync(target.Id))!;
+		stored.FirstName.Should().Be("Renamed");
+		(await manager.GetRolesAsync(stored)).Should().BeEquivalentTo([AppRoles.Admin, AppRoles.User]);
+		stored.SecurityStamp.Should().Be(target.SecurityStamp, "no role or account state changed");
+		(await GetStatusAsync(targetToken, "/admin")).Should().Be(HttpStatusCode.OK);
+	}
+
+	[Fact]
+	public async Task SelfDisable_WithoutRole_IsRejected()
+	{
+		ApplicationUser target = await CreateUserAsync(AppRoles.Admin);
+		using HttpClient client = Client(await MintAsync(target.Id));
+
+		using HttpResponseMessage result = await client.PutAsJsonAsync($"/api/users/{target.Id}", new UpdateUserRequest
+		{
+			Email = "changed@example.com",
+			IsDisabled = true,
+		});
+
+		result.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		(await result.Content.ReadAsStringAsync()).Should().Contain("Cannot disable your own account");
+		await AssertUnchangedAsync(target, [AppRoles.Admin]);
+	}
+
+	[Fact]
 	public async Task PromoteAndDisable_OfANonAdmin_ByTheOnlyEnabledAdmin_Succeeds()
 	{
 		ApplicationUser actor = await CreateUserAsync(AppRoles.Admin);

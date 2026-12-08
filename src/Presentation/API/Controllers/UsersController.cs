@@ -130,11 +130,15 @@ public class UsersController(
 			return ApiProblem.BadRequest(RoleChangeActor.InvalidCredentials);
 		}
 
-		RoleChangeResult result = await roleManagementService.ChangeAsync(
-			userId, actorId,
-			RoleChangeMode.Replace, [request.Role],
-			new UserProfileUpdate(request.Email, request.FirstName, request.LastName, request.IsDisabled),
-			HttpContext.RequestAborted);
+		UserProfileUpdate profile = new(request.Email, request.FirstName, request.LastName, request.IsDisabled);
+		// Without a role, the edit leaves the user's roles alone; the role routes change them one at a time.
+		RoleChangeResult result = request.Role is null
+			? await roleManagementService.UpdateProfileAsync(userId, actorId, profile, HttpContext.RequestAborted)
+			: await roleManagementService.ChangeAsync(
+				userId, actorId,
+				RoleChangeMode.Replace, [request.Role],
+				profile,
+				HttpContext.RequestAborted);
 		if (result.DisabledAccount)
 		{
 			await LogAuthEventAsync(nameof(AuthEventType.AccountDisabled), userId, request.Email);
