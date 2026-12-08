@@ -193,8 +193,7 @@ export function AdminUsers() {
         firstName: values.firstName || null,
         lastName: values.lastName || null,
       },
-      addRoles: values.roles.filter((role) => !editUser.roles.includes(role)),
-      removeRoles: editUser.roles.filter((role) => !values.roles.includes(role)),
+      roles: values.roles,
     });
     closeDialog("edit");
   }

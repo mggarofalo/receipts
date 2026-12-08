@@ -125,11 +125,14 @@ describe("useUpdateUser", () => {
     expect(toast.success).toHaveBeenCalledWith("User updated");
   });
 
-  it("saves the profile first, then adds and removes only the changed roles", async () => {
-    const calls: string[] = [];
+  function mockRoleCalls(held: string[], calls: string[]) {
     (client.PUT as Mock).mockImplementation(async () => {
       calls.push("PUT");
       return { error: null };
+    });
+    (client.GET as Mock).mockImplementation(async () => {
+      calls.push("GET roles");
+      return { data: { roles: held }, error: null };
     });
     (client.POST as Mock).mockImplementation(async (_path, init) => {
       calls.push(`POST ${init.params.path.role}`);
@@ -139,46 +142,57 @@ describe("useUpdateUser", () => {
       calls.push(`DELETE ${init.params.path.role}`);
       return { error: null };
     });
+  }
 
+  it.each([
+    [["User"], ["Admin"], ["POST Admin", "DELETE User"]],
+    [["Admin", "User"], ["Admin", "User"], []],
+    // The server, not the dialog, says what the user holds: a grant left by an earlier
+    // part-way failure is removed when the dialog asks for the original roles again.
+    [["Admin", "User"], ["User"], ["DELETE Admin"]],
+    // A user with no role who is saved with "User" checked is given it.
+    [[], ["User"], ["POST User"]],
+  ])(
+    "holding %j and asking for %j sends PUT, reads the roles, then %j",
+    async (held, roles, roleCalls) => {
+      const calls: string[] = [];
+      mockRoleCalls(held, calls);
+      const { result } = renderHook(() => useUpdateUser(), {
+        wrapper: createWrapper(),
+      });
+      result.current.mutate({
+        userId: "u1",
+        body: { email: "jo@test.com", isDisabled: false },
+        roles,
+      });
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(calls).toEqual(["PUT", "GET roles", ...roleCalls]);
+      expect(client.PUT).toHaveBeenCalledWith("/api/users/{userId}", {
+        params: { path: { userId: "u1" } },
+        body: { email: "jo@test.com", isDisabled: false },
+      });
+    },
+  );
+
+  it("leaves roles alone when no roles are given", async () => {
+    const calls: string[] = [];
+    mockRoleCalls(["Admin"], calls);
     const { result } = renderHook(() => useUpdateUser(), {
       wrapper: createWrapper(),
     });
     result.current.mutate({
       userId: "u1",
       body: { email: "jo@test.com", isDisabled: false },
-      addRoles: ["Admin"],
-      removeRoles: ["User"],
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(calls).toEqual(["PUT", "POST Admin", "DELETE User"]);
-    expect(client.POST).toHaveBeenCalledWith(
-      "/api/users/{userId}/roles/{role}",
-      { params: { path: { userId: "u1", role: "Admin" } } },
-    );
-    expect(client.PUT).toHaveBeenCalledWith("/api/users/{userId}", {
-      params: { path: { userId: "u1" } },
-      body: { email: "jo@test.com", isDisabled: false },
-    });
-  });
-
-  it("sends no role requests when no role changed", async () => {
-    (client.PUT as Mock).mockResolvedValue({ error: null });
-    const { result } = renderHook(() => useUpdateUser(), {
-      wrapper: createWrapper(),
-    });
-    result.current.mutate({
-      userId: "u1",
-      body: { email: "jo@test.com", isDisabled: false },
-    });
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(client.POST).not.toHaveBeenCalled();
-    expect(client.DELETE).not.toHaveBeenCalled();
+    expect(calls).toEqual(["PUT"]);
   });
 
   it("stops at a refused role change and reports it", async () => {
-    (client.PUT as Mock).mockResolvedValue({ error: null });
+    const calls: string[] = [];
+    mockRoleCalls(["User"], calls);
     (client.POST as Mock).mockResolvedValue({
       error: { status: 409, detail: "conflict" },
     });
@@ -188,8 +202,7 @@ describe("useUpdateUser", () => {
     result.current.mutate({
       userId: "u1",
       body: { email: "jo@test.com", isDisabled: false },
-      addRoles: ["Admin"],
-      removeRoles: ["User"],
+      roles: ["Admin"],
     });
 
     await waitFor(() => expect(result.current.isError).toBe(true));

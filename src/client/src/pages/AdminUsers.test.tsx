@@ -163,11 +163,11 @@ describe("AdminUsers", () => {
   });
 
   it.each([
-    [["Admin", "User"], [], { addRoles: [], removeRoles: [] }],
-    [["Admin", "User"], ["Admin"], { addRoles: [], removeRoles: ["Admin"] }],
-    [["User"], ["Admin"], { addRoles: ["Admin"], removeRoles: [] }],
+    [["Admin", "User"], [], { roles: ["Admin", "User"] }],
+    [["Admin", "User"], ["Admin"], { roles: ["User"] }],
+    [["User"], ["Admin"], { roles: ["User", "Admin"] }],
   ])(
-    "edits a user holding %j, toggling %j, and sends only the role changes",
+    "edits a user holding %j, toggling %j, and asks for the checked roles",
     async (roles, toggled, expected) => {
       const user = (
         await import("@testing-library/user-event")

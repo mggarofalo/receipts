@@ -71,13 +71,14 @@ export function useCreateUser() {
 export function useUpdateUser(currentUserId?: string) {
   const queryClient = useQueryClient();
   return useSessionMutation({
-    // The profile save leaves roles alone; each changed role then goes through the role routes,
-    // adds first so the user never holds no role. A failed step leaves the earlier ones applied.
+    // The profile save leaves roles alone. With `roles`, the user's current roles are then read
+    // and each difference goes through the role routes, adds first so the user never holds no
+    // role. Diffing against the server, not the dialog's snapshot, keeps a retry after a part-way
+    // failure correct. A failed step leaves the earlier ones applied.
     mutationFn: async ({
       userId,
       body,
-      addRoles = [],
-      removeRoles = [],
+      roles,
     }: {
       userId: string;
       body: {
@@ -86,14 +87,22 @@ export function useUpdateUser(currentUserId?: string) {
         firstName?: string | null;
         lastName?: string | null;
       };
-      addRoles?: string[];
-      removeRoles?: string[];
+      roles?: string[];
     }) => {
       const { error } = await client.PUT("/api/users/{userId}", {
         params: { path: { userId } },
         body,
       });
       if (error) throw error;
+      if (!roles) return userId;
+      const { data: held, error: readError } = await client.GET(
+        "/api/users/{userId}/roles",
+        { params: { path: { userId } } },
+      );
+      if (readError) throw readError;
+      const current = held?.roles ?? [];
+      const addRoles = roles.filter((role) => !current.includes(role));
+      const removeRoles = current.filter((role) => !roles.includes(role));
       for (const role of addRoles) {
         const { error: addError } = await client.POST(
           "/api/users/{userId}/roles/{role}",

@@ -36,7 +36,7 @@ Without `role`, `PUT /api/users/{userId}` SHALL leave the user's roles unchanged
 - **THEN** the server returns 204, the first name changes, and the user still holds "Admin" and "User"
 
 ### Requirement: Edit dialog changes roles one at a time
-The Edit dialog SHALL prefill a checkbox for every role the user holds and SHALL require at least one. Saving SHALL send `PUT` without `role`, then add each newly checked role and remove each unchecked one through the role routes, adding before removing.
+The Edit dialog SHALL prefill a checkbox for every role the user holds and SHALL require at least one. Saving SHALL send `PUT` without `role`, read the user's current roles, then add each checked role they lack and remove each role they hold that is unchecked, through the role routes, adding before removing.
 
 #### Scenario: Name-only edit keeps both roles
 - **WHEN** an Admin changes only the last name of a user who holds "Admin" and "User" and saves
