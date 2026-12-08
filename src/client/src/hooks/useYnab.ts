@@ -6,6 +6,11 @@ import { localErrorPolicy, toastErrorPolicy } from "@/lib/request-error-policy";
 import { assertSessionCurrent, getSessionVersion } from "@/lib/auth";
 import { client } from "@/lib/api-client";
 import { fetchAllOffsetPages } from "@/lib/fetch-all-offset-pages";
+import {
+  BULK_YNAB_CHUNK_SIZE,
+  sendInChunks,
+  type ChunkProgress,
+} from "@/lib/send-in-chunks";
 import type { components } from "@/generated/api";
 import { toast } from "sonner";
 import { isUnsettledYnabSyncStatus } from "@/lib/ynab-push-status";
@@ -473,23 +478,52 @@ export function useSyncYnabMemos() {
   });
 }
 
+/**
+ * Progress of a bulk YNAB action sent in more than one request; null while it
+ * fits in one request or nothing is running.
+ */
+function useChunkProgress() {
+  const [progress, setProgress] = useState<ChunkProgress | null>(null);
+  const run = useCallback(
+    async <T>(
+      ids: string[],
+      send: (chunk: string[]) => Promise<T[]>,
+    ): Promise<T[]> => {
+      const chunked = ids.length > BULK_YNAB_CHUNK_SIZE;
+      if (chunked) setProgress({ done: 0, total: ids.length });
+      try {
+        return await sendInChunks(ids, send, chunked ? setProgress : undefined);
+      } finally {
+        if (chunked) setProgress(null);
+      }
+    },
+    [],
+  );
+  return { progress, run };
+}
+
 export function useSyncYnabMemosBulk() {
   const repairOnSettled = useYnabSettlementRepair(ynabSyncChanges);
-  return useSessionMutation({
+  const { progress, run } = useChunkProgress();
+  const mutation = useSessionMutation({
     ...localErrorPolicy.mutation,
-    mutationFn: async (receiptIds: string[]) => {
-      const { data, error } = await client.POST("/api/ynab/sync-memos/bulk", {
-        ...localErrorPolicy.request,
-        body: { receiptIds },
-      });
-      if (error) throw error;
-      return data;
-    },
+    // The endpoint accepts at most 100 receipt IDs (RECEIPTS-1364).
+    mutationFn: async (receiptIds: string[]) => ({
+      results: await run(receiptIds, async (chunk) => {
+        const { data, error } = await client.POST("/api/ynab/sync-memos/bulk", {
+          ...localErrorPolicy.request,
+          body: { receiptIds: chunk },
+        });
+        if (error) throw error;
+        return data?.results ?? [];
+      }),
+    }),
     onSuccess: (data) => {
-      showMemoSyncResultsToast(data?.results ?? []);
+      showMemoSyncResultsToast(data.results);
     },
     onSettled: repairOnSettled,
   });
+  return { ...mutation, progress };
 }
 
 export function useResolveYnabMemoSync() {
@@ -575,7 +609,9 @@ export function useYnabSplitComparison(
   return useQuery({
     ...localErrorPolicy.query,
     queryKey: queryKeys.ynabSplitComparisonFor(receiptId, categoryView),
-    queryFn: async ({ signal }): Promise<ReceiptYnabSplitComparisonResponse> => {
+    queryFn: async ({
+      signal,
+    }): Promise<ReceiptYnabSplitComparisonResponse> => {
       if (!receiptId) throw new Error("Receipt ID is required");
       const { data, error } = await client.GET(
         "/api/ynab/receipts/{receiptId}/split-comparison",
@@ -652,17 +688,21 @@ export function usePushYnabTransactions() {
 
 export function useBulkPushYnabTransactions() {
   const repairOnSettled = useYnabSettlementRepair(ynabSyncChanges);
-  return useSessionMutation({
+  const { progress, run } = useChunkProgress();
+  const mutation = useSessionMutation({
     ...localErrorPolicy.mutation,
-    mutationFn: async (receiptIds: string[]) => {
-      const { data, error } = await client.POST(
-        "/api/ynab/push-transactions/bulk",
-        { ...localErrorPolicy.request, body: { receiptIds } },
-      );
-      if (error) throw error;
-      if (!data) throw new Error("YNAB bulk push response was empty");
-      return data;
-    },
+    // The endpoint accepts at most 100 receipt IDs (RECEIPTS-1364).
+    mutationFn: async (receiptIds: string[]) => ({
+      results: await run(receiptIds, async (chunk) => {
+        const { data, error } = await client.POST(
+          "/api/ynab/push-transactions/bulk",
+          { ...localErrorPolicy.request, body: { receiptIds: chunk } },
+        );
+        if (error) throw error;
+        if (!data) throw new Error("YNAB bulk push response was empty");
+        return data.results;
+      }),
+    }),
     onSuccess: (data) => {
       const results = data?.results ?? [];
       const total = results.length;
@@ -713,6 +753,7 @@ export function useBulkPushYnabTransactions() {
     },
     onSettled: repairOnSettled,
   });
+  return { ...mutation, progress };
 }
 
 export async function fetchAllReceiptIds(signal?: AbortSignal): Promise<{

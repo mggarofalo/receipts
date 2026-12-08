@@ -14,53 +14,57 @@ public class SyncYnabMemosBulkCommandHandlerTests
 
 	public SyncYnabMemosBulkCommandHandlerTests()
 	{
-		_rateLimitTrackerMock.Setup(r => r.CanMakeRequests(It.IsAny<int>())).Returns(true);
 		_handler = new SyncYnabMemosBulkCommandHandler(_memoSyncServiceMock.Object, _rateLimitTrackerMock.Object);
 	}
 
+	private void Remaining(int remaining, DateTimeOffset? resetAt = null) =>
+		_rateLimitTrackerMock.Setup(r => r.GetStatus()).Returns(
+			new YnabRateLimitStatus(remaining, 200, 200 - remaining, resetAt, null));
+
 	[Fact]
-	public async Task Handle_DelegatesToService()
+	public async Task Handle_DelegatesToServiceWithTheReceiptsTheBudgetCovers()
 	{
 		// Arrange
+		Remaining(20);
 		List<Guid> receiptIds = [Guid.NewGuid(), Guid.NewGuid()];
 		List<YnabMemoSyncResult> expected =
 		[
 			new(Guid.NewGuid(), receiptIds[0], YnabMemoSyncOutcome.Synced, "yt-1", null, null),
 			new(Guid.NewGuid(), receiptIds[1], YnabMemoSyncOutcome.NoMatch, null, null, null),
 		];
-
+		YnabMemoBulkBudget? budget = null;
 		_memoSyncServiceMock
-			.Setup(s => s.SyncMemosBulkAsync(receiptIds, It.IsAny<CancellationToken>()))
+			.Setup(s => s.SyncMemosBulkAsync(receiptIds, It.IsAny<YnabMemoBulkBudget>(), It.IsAny<CancellationToken>()))
+			.Callback<List<Guid>, YnabMemoBulkBudget, CancellationToken>((_, b, _) => budget = b)
 			.ReturnsAsync(expected);
 
-		SyncYnabMemosBulkCommand command = new(receiptIds);
-
 		// Act
-		List<YnabMemoSyncResult> result = await _handler.Handle(command, CancellationToken.None);
+		List<YnabMemoSyncResult> result = await _handler.Handle(new SyncYnabMemosBulkCommand(receiptIds), CancellationToken.None);
 
 		// Assert
 		result.Should().BeSameAs(expected);
-		_memoSyncServiceMock.Verify(s => s.SyncMemosBulkAsync(receiptIds, It.IsAny<CancellationToken>()), Times.Once);
+		budget!.MaxReceiptsNeedingYnab.Should().Be(6);
+		budget.DeferredError.Should().StartWith("YNAB API rate limit would be exceeded. 20/200 requests remaining.");
 	}
 
 	[Fact]
-	public async Task Handle_RateLimitExceeded_ReturnsFailedResults()
+	public async Task Handle_SpentBudget_StillAsksTheServiceSoSyncedReceiptsAreAnswered()
 	{
 		// Arrange
-		_rateLimitTrackerMock.Setup(r => r.CanMakeRequests(It.IsAny<int>())).Returns(false);
-		_rateLimitTrackerMock.Setup(r => r.GetStatus()).Returns(
-			new YnabRateLimitStatus(0, 200, 200, DateTimeOffset.UtcNow.AddMinutes(30), DateTimeOffset.UtcNow.AddMinutes(-30)));
-
-		List<Guid> receiptIds = [Guid.NewGuid(), Guid.NewGuid()];
-		SyncYnabMemosBulkCommand command = new(receiptIds);
+		DateTimeOffset resetAt = new(2026, 12, 8, 14, 30, 0, TimeSpan.Zero);
+		Remaining(0, resetAt);
+		List<Guid> receiptIds = [Guid.NewGuid()];
+		YnabMemoBulkBudget? budget = null;
+		_memoSyncServiceMock
+			.Setup(s => s.SyncMemosBulkAsync(receiptIds, It.IsAny<YnabMemoBulkBudget>(), It.IsAny<CancellationToken>()))
+			.Callback<List<Guid>, YnabMemoBulkBudget, CancellationToken>((_, b, _) => budget = b)
+			.ReturnsAsync([]);
 
 		// Act
-		List<YnabMemoSyncResult> result = await _handler.Handle(command, CancellationToken.None);
+		await _handler.Handle(new SyncYnabMemosBulkCommand(receiptIds), CancellationToken.None);
 
 		// Assert
-		result.Should().HaveCount(2);
-		result.Should().AllSatisfy(r => r.Outcome.Should().Be(YnabMemoSyncOutcome.Failed));
-		result.Should().AllSatisfy(r => r.Error.Should().Contain("rate limit"));
-		_memoSyncServiceMock.Verify(s => s.SyncMemosBulkAsync(It.IsAny<List<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
+		budget!.MaxReceiptsNeedingYnab.Should().Be(0);
+		budget.DeferredError.Should().Be("YNAB API rate limit would be exceeded. 0/200 requests remaining. Try again after 14:30:00 UTC.");
 	}
 }

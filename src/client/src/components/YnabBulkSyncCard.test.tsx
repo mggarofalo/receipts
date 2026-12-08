@@ -155,6 +155,40 @@ describe("YnabBulkSyncCard", () => {
     ).toBeDisabled();
   });
 
+  it("shows chunk progress while a long push runs", async () => {
+    const { useBulkPushYnabTransactions } = await import("@/hooks/useYnab");
+    vi.mocked(useBulkPushYnabTransactions).mockReturnValue({
+      ...mockMutationResult({ isPending: true, mutate: mockBulkPushMutate }),
+      progress: { done: 100, total: 250 },
+    } as unknown as ReturnType<typeof useBulkPushYnabTransactions>);
+
+    renderWithProviders(<YnabBulkSyncCard />);
+
+    expect(
+      screen.getByRole("button", { name: "Pushing to YNAB... 100/250" }),
+    ).toBeDisabled();
+  });
+
+  it("says how far a push got when a later chunk failed", async () => {
+    const { useBulkPushYnabTransactions } = await import("@/hooks/useYnab");
+    const { BulkChunkError } = await import("@/lib/send-in-chunks");
+    vi.mocked(useBulkPushYnabTransactions).mockReturnValue(
+      mockMutationResult({
+        isError: true,
+        error: new BulkChunkError(100, 250, new Error("offline")),
+        mutate: mockBulkPushMutate,
+      }),
+    );
+
+    renderWithProviders(<YnabBulkSyncCard />);
+
+    expect(
+      screen.getByText(
+        /Stopped after 100 of 250 receipts\. Failed to push transactions/,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("disables buttons while memo sync is pending", async () => {
     const { useBulkPushYnabTransactions, useSyncYnabMemosBulk } =
       await import("@/hooks/useYnab");

@@ -12,16 +12,12 @@ public class SyncYnabMemosBulkCommandHandler(IYnabMemoSyncService memoSyncServic
 
 	public async ValueTask<List<YnabMemoSyncResult>> Handle(SyncYnabMemosBulkCommand request, CancellationToken cancellationToken)
 	{
-		int estimatedRequests = request.ReceiptIds.Count * EstimatedRequestsPerReceipt;
-		if (!rateLimitTracker.CanMakeRequests(estimatedRequests))
-		{
-			YnabRateLimitStatus status = rateLimitTracker.GetStatus();
-			string error = $"YNAB API rate limit would be exceeded. {status.RemainingRequests}/{status.MaxRequests} requests remaining.{(status.WindowResetAt.HasValue ? $" Try again after {status.WindowResetAt.Value:HH:mm:ss} UTC." : "")}";
-			return request.ReceiptIds
-				.Select(id => new YnabMemoSyncResult(Guid.Empty, id, YnabMemoSyncOutcome.Failed, null, error, null))
-				.ToList();
-		}
-
-		return await memoSyncService.SyncMemosBulkAsync(request.ReceiptIds, cancellationToken);
+		// Admit what the remaining budget covers instead of refusing the whole list, so a large
+		// history syncs over several presses; already-synced receipts cost nothing.
+		YnabRateLimitStatus status = rateLimitTracker.GetStatus();
+		YnabMemoBulkBudget budget = new(
+			status.RemainingRequests / EstimatedRequestsPerReceipt,
+			YnabRateLimitMessage.WouldBeExceeded(status));
+		return await memoSyncService.SyncMemosBulkAsync(request.ReceiptIds, budget, cancellationToken);
 	}
 }

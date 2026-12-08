@@ -564,10 +564,66 @@ public class YnabMemoSyncServiceTests
 
 		// Act
 		List<YnabMemoSyncResult> results = await _service.SyncMemosBulkAsync(
-			[receipt1.Id, receipt2.Id], CancellationToken.None);
+			[receipt1.Id, receipt2.Id], YnabMemoBulkBudget.Unlimited, CancellationToken.None);
 
 		// Assert
 		results.Should().HaveCount(2);
+	}
+
+	private (ReceiptEntity Receipt, TransactionEntity Transaction) SetupBulkReceipt(string location, decimal amount, YnabSyncStatus? memoStatus)
+	{
+		ReceiptEntity receipt = CreateReceipt(location);
+		TransactionEntity transaction = CreateTransaction(receipt.Id, amount);
+		_receiptRepoMock.Setup(r => r.GetByIdAsync(receipt.Id, It.IsAny<CancellationToken>())).ReturnsAsync(receipt);
+		_transactionRepoMock.Setup(r => r.GetWithAccountByReceiptIdAsync(receipt.Id, It.IsAny<CancellationToken>())).ReturnsAsync([transaction]);
+		YnabSyncRecordDto? memo = memoStatus is YnabSyncStatus status
+			? new(Guid.NewGuid(), transaction.Id, $"yt-{transaction.Id}", BudgetId, null, YnabSyncType.MemoUpdate, status, null, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow)
+			: null;
+		_syncRecordServiceMock.Setup(s => s.GetByTransactionTypeAndBudgetAsync(transaction.Id, YnabSyncType.MemoUpdate, BudgetId, It.IsAny<CancellationToken>())).ReturnsAsync(memo);
+		_syncRecordServiceMock.Setup(s => s.GetByTransactionTypeAndBudgetAsync(transaction.Id, YnabSyncType.TransactionPush, BudgetId, It.IsAny<CancellationToken>())).ReturnsAsync((YnabSyncRecordDto?)null);
+		return (receipt, transaction);
+	}
+
+	[Fact]
+	public async Task SyncMemosBulk_AlreadySyncedReceipts_AreAnsweredWithoutAnyYnabCall()
+	{
+		SetupBudgetSelection(BudgetId);
+		var first = SetupBulkReceipt("Walmart", 25.50m, YnabSyncStatus.Synced);
+		var second = SetupBulkReceipt("Target", 42.00m, YnabSyncStatus.Synced);
+
+		List<YnabMemoSyncResult> results = await _service.SyncMemosBulkAsync(
+			[first.Receipt.Id, second.Receipt.Id], new YnabMemoBulkBudget(0, "rate limited"), CancellationToken.None);
+
+		results.Should().HaveCount(2).And.AllSatisfy(r => r.Outcome.Should().Be(YnabMemoSyncOutcome.AlreadySynced));
+		_ynabClientMock.Verify(c => c.GetTransactionsByDateAsync(It.IsAny<string>(), It.IsAny<DateOnly>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
+		_ynabClientMock.Verify(c => c.LookUpTransactionAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task SyncMemosBulk_BudgetCoversSome_RefusesLaterReceiptsWithoutFetchingTheirDates()
+	{
+		SetupBudgetSelection(BudgetId);
+		var synced = SetupBulkReceipt("Costco", 10.00m, YnabSyncStatus.Synced);
+		var admitted = SetupBulkReceipt("Walmart", 25.50m, null);
+		var refused = SetupBulkReceipt("Target", 42.00m, null);
+		refused.Transaction.Date = admitted.Transaction.Date.AddDays(-3);
+		_ynabClientMock
+			.Setup(c => c.GetTransactionsByDateAsync(BudgetId, It.IsAny<DateOnly>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new YnabTransactionsResult([], 42));
+
+		List<YnabMemoSyncResult> results = await _service.SyncMemosBulkAsync(
+			[synced.Receipt.Id, admitted.Receipt.Id, refused.Receipt.Id],
+			new YnabMemoBulkBudget(1, "YNAB API rate limit would be exceeded. 3/200 requests remaining."),
+			CancellationToken.None);
+
+		results.Should().HaveCount(3);
+		results.Single(r => r.ReceiptId == synced.Receipt.Id).Outcome.Should().Be(YnabMemoSyncOutcome.AlreadySynced);
+		results.Single(r => r.ReceiptId == admitted.Receipt.Id).Outcome.Should().Be(YnabMemoSyncOutcome.NoMatch);
+		YnabMemoSyncResult refusedResult = results.Single(r => r.ReceiptId == refused.Receipt.Id);
+		refusedResult.Outcome.Should().Be(YnabMemoSyncOutcome.Failed);
+		refusedResult.Error.Should().Be("YNAB API rate limit would be exceeded. 3/200 requests remaining.");
+		_ynabClientMock.Verify(c => c.GetTransactionsByDateAsync(BudgetId, admitted.Transaction.Date, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Once);
+		_ynabClientMock.Verify(c => c.GetTransactionsByDateAsync(BudgetId, refused.Transaction.Date, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 
 	#endregion

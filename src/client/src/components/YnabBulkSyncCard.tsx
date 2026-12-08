@@ -19,6 +19,14 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
 import { RequestFailure } from "@/components/RequestFailure";
 import { isUnsettledYnabSyncStatus } from "@/lib/ynab-push-status";
+import { BulkChunkError } from "@/lib/send-in-chunks";
+
+/** Says how far a chunked bulk action got before a request failed. */
+function stoppedNote(error: unknown): string {
+  return error instanceof BulkChunkError
+    ? `Stopped after ${error.processed} of ${error.total} receipts. `
+    : "";
+}
 
 export function YnabBulkSyncCard() {
   const {
@@ -105,6 +113,8 @@ export function YnabBulkSyncCard() {
                 <>
                   <Spinner className="mr-2 h-3 w-3" />
                   Pushing to YNAB...
+                  {bulkPush.progress &&
+                    ` ${bulkPush.progress.done}/${bulkPush.progress.total}`}
                 </>
               ) : (
                 "Push All to YNAB"
@@ -167,7 +177,8 @@ export function YnabBulkSyncCard() {
           {bulkPush.isError && (
             <Alert variant="destructive" role="alert">
               <AlertDescription>
-                Failed to push transactions to YNAB. Please try again.
+                {stoppedNote(bulkPush.error)}Failed to push transactions to
+                YNAB. Please try again.
               </AlertDescription>
             </Alert>
           )}
@@ -187,6 +198,8 @@ export function YnabBulkSyncCard() {
                 <>
                   <Spinner className="mr-2 h-3 w-3" />
                   Syncing Memos...
+                  {bulkMemoSync.progress &&
+                    ` ${bulkMemoSync.progress.done}/${bulkMemoSync.progress.total}`}
                 </>
               ) : (
                 "Sync All Memos"
@@ -239,7 +252,8 @@ export function YnabBulkSyncCard() {
           {bulkMemoSync.isError && (
             <Alert variant="destructive" role="alert">
               <AlertDescription>
-                Failed to sync memos to YNAB. Please try again.
+                {stoppedNote(bulkMemoSync.error)}Failed to sync memos to YNAB.
+                Please try again.
               </AlertDescription>
             </Alert>
           )}

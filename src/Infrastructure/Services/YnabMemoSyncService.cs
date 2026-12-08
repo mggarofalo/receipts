@@ -33,10 +33,17 @@ public class YnabMemoSyncService(
 	internal IReadOnlyList<TimeSpan> CompletionRetryDelays { get; init; } = [TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(1)];
 
 	public Task<List<YnabMemoSyncResult>> SyncMemosByReceiptAsync(Guid receiptId, CancellationToken cancellationToken)
-		=> SyncOperationAsync([receiptId], null, cancellationToken);
+		=> SyncOperationAsync([receiptId], null, null, cancellationToken);
 
-	public Task<List<YnabMemoSyncResult>> SyncMemosBulkAsync(List<Guid> receiptIds, CancellationToken cancellationToken)
-		=> SyncOperationAsync(receiptIds, null, cancellationToken);
+	public Task<List<YnabMemoSyncResult>> SyncMemosBulkAsync(List<Guid> receiptIds, YnabMemoBulkBudget budget, CancellationToken cancellationToken)
+		=> SyncOperationAsync(receiptIds, null, budget, cancellationToken);
+
+	/// <summary>
+	/// Whether syncing this payment needs YNAB: a synced or non-USD payment is answered
+	/// from local state alone.
+	/// </summary>
+	private static bool NeedsYnab(MemoWork item)
+		=> item.Transaction.AmountCurrency == Currency.USD && item.MemoRecord is not { SyncStatus: YnabSyncStatus.Synced };
 
 	private sealed record MemoWork(TransactionEntity Transaction, ReceiptEntity Receipt,
 		YnabSyncRecordDto? MemoRecord, YnabSyncRecordDto? PushRecord);
@@ -49,9 +56,12 @@ public class YnabMemoSyncService(
 	/// <summary>
 	/// Syncs the payments on <paramref name="receiptIds"/>. With <paramref name="onlyTransactionId"/>,
 	/// every payment on the receipts still reserves its bindings, but only that payment is
-	/// repaired, written and reported.
+	/// repaired, written and reported. With a <paramref name="bulkBudget"/>, payments that do not
+	/// need YNAB are answered without a YNAB call (so an already-synced payment is not re-checked
+	/// for a vanished YNAB transaction), and receipts past the budget are refused.
 	/// </summary>
-	private async Task<List<YnabMemoSyncResult>> SyncOperationAsync(List<Guid> receiptIds, Guid? onlyTransactionId, CancellationToken cancellationToken)
+	private async Task<List<YnabMemoSyncResult>> SyncOperationAsync(List<Guid> receiptIds, Guid? onlyTransactionId,
+		YnabMemoBulkBudget? bulkBudget, CancellationToken cancellationToken)
 	{
 		bool Acts(MemoWork item) => onlyTransactionId is not Guid only || item.Transaction.Id == only;
 
@@ -107,8 +117,21 @@ public class YnabMemoSyncService(
 			}
 		}
 
+		if (bulkBudget is not null)
+		{
+			// Every payment stays reserved above; only the YNAB work of refused receipts is dropped.
+			HashSet<Guid> refused = [.. work.Where(NeedsYnab).Select(item => item.Receipt.Id).Distinct()
+				.Skip(Math.Max(0, bulkBudget.MaxReceiptsNeedingYnab))];
+			foreach (Guid receiptId in uniqueReceiptIds.Where(refused.Contains))
+			{
+				results.Add(new(Guid.Empty, receiptId, YnabMemoSyncOutcome.Failed, null, bulkBudget.DeferredError, null));
+			}
+			work.RemoveAll(item => refused.Contains(item.Receipt.Id));
+		}
+		bool UsesYnab(MemoWork item) => bulkBudget is null || NeedsYnab(item);
+
 		Dictionary<DateOnly, (List<YnabTransaction>? Transactions, string? Error)> byDate = [];
-		foreach (DateOnly date in work.Select(item => item.Transaction.Date).Distinct())
+		foreach (DateOnly date in work.Where(UsesYnab).Select(item => item.Transaction.Date).Distinct())
 		{
 			try
 			{
@@ -129,7 +152,7 @@ public class YnabMemoSyncService(
 
 		for (int index = 0; index < work.Count; index++)
 		{
-			if (Acts(work[index]))
+			if (Acts(work[index]) && UsesYnab(work[index]))
 			{
 				work[index] = await UnbindIfMissingFromYnabAsync(work[index], budgetId, byDate, cancellationToken);
 			}
@@ -372,7 +395,7 @@ public class YnabMemoSyncService(
 			return notFound;
 		}
 
-		List<YnabMemoSyncResult> replanned = await SyncOperationAsync([transaction.ReceiptId], transaction.Id, cancellationToken);
+		List<YnabMemoSyncResult> replanned = await SyncOperationAsync([transaction.ReceiptId], transaction.Id, null, cancellationToken);
 		return replanned.SingleOrDefault(result => result.LocalTransactionId == transaction.Id) ?? notFound;
 	}
 

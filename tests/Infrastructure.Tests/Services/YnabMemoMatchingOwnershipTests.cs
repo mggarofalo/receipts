@@ -72,7 +72,7 @@ public class YnabMemoMatchingOwnershipTests
 		}
 
 		var results = bulk
-			? await fixture.Service.SyncMemosBulkAsync(receipts, CancellationToken.None)
+			? await fixture.Service.SyncMemosBulkAsync(receipts, YnabMemoBulkBudget.Unlimited, CancellationToken.None)
 			: await fixture.Service.SyncMemosByReceiptAsync(first, CancellationToken.None);
 		using AssertionScope assertions = new();
 		results.Should().HaveCount(2).And.OnlyContain(result => result.Outcome == YnabMemoSyncOutcome.Ambiguous);
@@ -133,7 +133,7 @@ public class YnabMemoMatchingOwnershipTests
 		TransactionEntity owner = fixture.Transactions[ownerReceipt][0];
 		fixture.Bind(owner, type, status);
 		List<Guid> ids = reverse ? [ownerReceipt, competitorReceipt] : [competitorReceipt, ownerReceipt];
-		var results = await fixture.Service.SyncMemosBulkAsync(ids, CancellationToken.None);
+		var results = await fixture.Service.SyncMemosBulkAsync(ids, YnabMemoBulkBudget.Unlimited, CancellationToken.None);
 		results.Single(result => result.ReceiptId == competitorReceipt).Outcome.Should().Be(YnabMemoSyncOutcome.Ambiguous);
 		results.Single(result => result.ReceiptId == ownerReceipt).Outcome.Should().Be(type == YnabSyncType.MemoUpdate && status == YnabSyncStatus.Synced ? YnabMemoSyncOutcome.AlreadySynced : YnabMemoSyncOutcome.Synced);
 		fixture.Records.Keys.Should().OnlyContain(key => key.TransactionId == owner.Id);
@@ -168,7 +168,7 @@ public class YnabMemoMatchingOwnershipTests
 		Guid second = fixture.AddReceipt();
 		// Duplicate repository rows must not create an extra contender or result.
 		fixture.Transactions[first].Add(fixture.Transactions[first][0]);
-		var results = await fixture.Service.SyncMemosBulkAsync([first, second, first, second], CancellationToken.None);
+		var results = await fixture.Service.SyncMemosBulkAsync([first, second, first, second], YnabMemoBulkBudget.Unlimited, CancellationToken.None);
 		results.Should().HaveCount(2).And.OnlyContain(result => result.Outcome == YnabMemoSyncOutcome.Ambiguous);
 		fixture.BudgetReads.Should().Be(1);
 		fixture.MappingReads.Should().Be(1);
@@ -188,7 +188,7 @@ public class YnabMemoMatchingOwnershipTests
 		fixture.Bind(owner, YnabSyncType.TransactionPush, YnabSyncStatus.Synced);
 		fixture.FailPatch = failPatch;
 		fixture.RemoteMemo = failPatch ? null : $"Receipt: /receipts/{ownerReceipt}";
-		var results = await fixture.Service.SyncMemosBulkAsync([ownerReceipt, competitorReceipt], CancellationToken.None);
+		var results = await fixture.Service.SyncMemosBulkAsync([ownerReceipt, competitorReceipt], YnabMemoBulkBudget.Unlimited, CancellationToken.None);
 		results.Single(result => result.ReceiptId == ownerReceipt).Outcome.Should().Be(failPatch ? YnabMemoSyncOutcome.Failed : YnabMemoSyncOutcome.AlreadySynced);
 		results.Single(result => result.ReceiptId == competitorReceipt).Outcome.Should().Be(YnabMemoSyncOutcome.Ambiguous);
 		fixture.Records.Keys.Should().OnlyContain(key => key.TransactionId == owner.Id);
@@ -201,7 +201,7 @@ public class YnabMemoMatchingOwnershipTests
 		using Fixture fixture = new();
 		Guid receipt = fixture.AddReceipt();
 		fixture.Transactions[receipt].Add(fixture.Transactions[receipt][0]);
-		var results = await fixture.Service.SyncMemosBulkAsync([receipt, receipt], CancellationToken.None);
+		var results = await fixture.Service.SyncMemosBulkAsync([receipt, receipt], YnabMemoBulkBudget.Unlimited, CancellationToken.None);
 		results.Should().ContainSingle().Which.Outcome.Should().Be(YnabMemoSyncOutcome.Synced);
 		fixture.Http.Patches.Should().ContainSingle();
 		using Fixture reconciled = new();
@@ -261,7 +261,7 @@ public class YnabMemoMatchingOwnershipTests
 		Guid competitor = fixture.AddReceipt();
 		fixture.Bind(fixture.Transactions[owner][0], YnabSyncType.MemoUpdate, YnabSyncStatus.Synced);
 		fixture.ExtraTransactions.Add(new("equally-plausible", new(2025, 1, 1), -10000, null, "cleared", true, fixture.RemoteAccount, null, fixture.RemotePayee));
-		var results = await fixture.Service.SyncMemosBulkAsync([owner, competitor], CancellationToken.None);
+		var results = await fixture.Service.SyncMemosBulkAsync([owner, competitor], YnabMemoBulkBudget.Unlimited, CancellationToken.None);
 		YnabMemoSyncResult unresolved = results.Single(result => result.ReceiptId == competitor);
 		unresolved.Outcome.Should().Be(YnabMemoSyncOutcome.Ambiguous);
 		unresolved.AmbiguousCandidates.Should().HaveCount(2);

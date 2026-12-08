@@ -275,6 +275,19 @@ async function finishRetry() {
   await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 }
 
+
+/** Bulk writes go out in requests of at most 100 IDs that together hold the whole list. */
+async function expectChunkedWrites(writes: unknown[], count: number) {
+  const expected = Array.from({ length: count }, (_, i) => `receipt-${i}`);
+  const sent = () =>
+    (writes as { receiptIds: string[] }[]).flatMap((w) => w.receiptIds);
+  await waitFor(() => expect(sent()).toHaveLength(count));
+  expect(sent()).toEqual(expected);
+  for (const write of writes as { receiptIds: string[] }[])
+    expect(write.receiptIds.length).toBeLessThanOrEqual(100);
+  expect(writes).toHaveLength(Math.ceil(count / 100));
+}
+
 it.each(["status", "events"] as const)(
   "owns initial %s failure on the real diagnostics route and Retry recovers",
   async (kind) => {
@@ -378,13 +391,7 @@ it.each([0, 500])(
     expect(writes).toEqual([]);
     noFeedback();
     await userEvent.click(push);
-    await waitFor(() => expect(writes).toHaveLength(1));
-    expect(writes[0]).toEqual({
-      receiptIds: Array.from(
-        { length: offset ? 501 : 1 },
-        (_, i) => `receipt-${i}`,
-      ),
-    });
+    await expectChunkedWrites(writes, offset ? 501 : 1);
     assertLocal();
   },
 );
@@ -468,10 +475,7 @@ it.each([true, false])(
     noFeedback();
     assertLocal();
     await userEvent.click(push);
-    await waitFor(() => expect(writes).toHaveLength(1));
-    expect(writes[0]).toEqual({
-      receiptIds: Array.from({ length: 501 }, (_, i) => `receipt-${i}`),
-    });
+    await expectChunkedWrites(writes, 501);
   },
 );
 
@@ -534,10 +538,7 @@ it.each(["short", "duplicate"] as const)(
     await userEvent.click(
       screen.getByRole("button", { name: "Sync All Memos" }),
     );
-    await waitFor(() => expect(writes).toHaveLength(1));
-    expect(writes[0]).toEqual({
-      receiptIds: Array.from({ length: total }, (_, i) => `receipt-${i}`),
-    });
+    await expectChunkedWrites(writes, total);
   },
 );
 

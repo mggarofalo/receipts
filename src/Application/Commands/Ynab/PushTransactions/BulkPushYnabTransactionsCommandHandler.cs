@@ -26,22 +26,25 @@ public class BulkPushYnabTransactionsCommandHandler(
 					PushYnabTransactionsResult.Failure("No YNAB budget selected.")))]);
 		}
 
-		int estimatedRequests = request.ReceiptIds.Count * EstimatedRequestsPerReceipt;
-		if (!rateLimitTracker.CanMakeRequests(estimatedRequests))
-		{
-			YnabRateLimitStatus status = rateLimitTracker.GetStatus();
-			List<ReceiptPushResult> failedResults = request.ReceiptIds
-				.Select(id => new ReceiptPushResult(id, PushYnabTransactionsResult.Failure(
-					$"YNAB API rate limit would be exceeded. {status.RemainingRequests}/{status.MaxRequests} requests remaining.{(status.WindowResetAt.HasValue ? $" Try again after {status.WindowResetAt.Value:HH:mm:ss} UTC." : "")}")))
-				.ToList();
-			return new BulkPushYnabTransactionsResult(failedResults);
-		}
-
 		List<ReceiptPushResult> results = [];
 
+		string? rateLimitError = null;
 		foreach (Guid receiptId in request.ReceiptIds)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
+			// Checked per receipt, not for the whole list up front, so a list larger than the
+			// remaining budget pushes what fits; pushing again later continues, since receipts
+			// already in YNAB cost no request. Once short, every later receipt is refused too.
+			if (rateLimitError is null && !rateLimitTracker.CanMakeRequests(EstimatedRequestsPerReceipt))
+			{
+				rateLimitError = YnabRateLimitMessage.WouldBeExceeded(rateLimitTracker.GetStatus());
+			}
+			if (rateLimitError is not null)
+			{
+				results.Add(new ReceiptPushResult(receiptId, PushYnabTransactionsResult.Failure(rateLimitError)));
+				continue;
+			}
+
 			try
 			{
 				PushYnabTransactionsResult result = await mediator.Send(
