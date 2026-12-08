@@ -25,6 +25,8 @@ test("legacy trash remains usable at desktop and narrow widths", async ({
         route.fulfill({ json: { data: [], total: 0 } }),
       "**/api/item-templates/deleted?*": (route) =>
         route.fulfill({ json: { data: [], total: 0 } }),
+      "**/api/adjustments/deleted?*": (route) =>
+        route.fulfill({ json: { data: [], total: 0 } }),
       "**/api/categories/deleted?*": (route) =>
         route.fulfill({ json: deleted("cat1", "Food") }),
       "**/api/subcategories/deleted?*": (route) =>
