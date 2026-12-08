@@ -40,3 +40,18 @@ FROM audit."AuditLogs" WHERE "EntityType" = 'ApplicationUser';
 The previous release runs against this database unchanged, so `scripts/rollback.cs` alone is safe. Until it is upgraded
 again, the older release writes full user entries for new saves; upgrading runs nothing further, so rerun step 1 and 2
 by hand (the SQL is in the migration's `Up`) if that happens.
+
+## Rehearsal (2026-12-08)
+
+Released v0.20.0 with a restored owner backup (24,221 rows imported), upgraded in place to the image built from this change. Backups carry no `AuditLogs`, so the run first created user entries on v0.20.0: the seeded Admin's forced reset, creating a user, editing their name, promoting and demoting them, and that user signing in and changing their password.
+
+| Check | v0.20.0 | After upgrade |
+|---|---|---|
+| `ApplicationUser` rows with a field outside the list | 21 | 0 |
+| Rows whose `ChangesJson` mentions `PasswordHash`, `SecurityStamp`, `RefreshToken` or `ConcurrencyStamp` | 21 | 0 |
+| `Update` rows made by another user | 10 | 10 |
+| `Update` rows with no actor (bookkeeping) | 5 | 0 |
+| `Update` rows made by the user themself | 4 | 2 (the two left only credential fields) |
+| Other entity types: count and checksum of `Id` + `ChangesJson` | 75,510 | unchanged |
+
+On the upgraded app, two sign-ins and a password change wrote no user entries. Assigning and removing Admin each wrote one `Roles` entry ("User" to "Admin, User", and back). An Admin password reset wrote only `MustResetPassword`. `GET /api/audit/recent` answered 200, and the app logged no errors.

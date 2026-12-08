@@ -9,9 +9,9 @@
 - [x] 2.1 Data migration that strips unlisted fields from `ApplicationUser` entries and deletes `Update` rows left empty
 - [x] 2.2 Postgres migration test
 - [x] 2.3 `docs/migrations/20261207120000_LimitUserChangeLogFields.md`
-- [ ] 2.4 CI green; report ready for rehearsal and wait for the go
-- [ ] 2.5 Local upgrade rehearsal
+- [x] 2.4 CI green; report ready for rehearsal and wait for the go
+- [x] 2.5 Local upgrade rehearsal
 
 ## 3. Close
 
-- [ ] 3.1 Archive the change
+- [x] 3.1 Archive the change
