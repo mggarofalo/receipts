@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Linq.Expressions;
 using System.Text.Json;
@@ -186,6 +187,9 @@ public partial class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 	// Honours AuditingEnabled for the same reason the automatic collector does: when a bulk path
 	// turns auditing off, "no audit rows" has to mean no audit rows, or the flag silently stops
 	// meaning anything.
+	internal void AddSemanticAuditEntry(string entityType, string entityId, AuditAction action, List<FieldChange> changes) =>
+		AddSemanticAuditEntry(entityType, entityId, action, changes, _timeProvider.GetUtcNow());
+
 	internal void AddSemanticAuditEntry(
 		string entityType,
 		string entityId,
@@ -549,6 +553,20 @@ public partial class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 		return AuditAction.Update;
 	}
 
+	/// <summary>
+	/// The only <see cref="ApplicationUser"/> fields a change entry records: the account's profile and status. Credential and
+	/// session columns (password hash, stamps, refresh token, failed-attempt count, last sign-in) never reach the change log, and
+	/// a column added to the user later stays out until it is listed here. The security audit log records sign-in, password and
+	/// session events. Migration 20261207120000_LimitUserChangeLogFields keeps a frozen copy of this list.
+	/// </summary>
+	internal static readonly FrozenSet<string> AuditedUserFields = FrozenSet.ToFrozenSet(
+	[
+		nameof(ApplicationUser.Id), nameof(ApplicationUser.UserName), nameof(ApplicationUser.Email), nameof(ApplicationUser.EmailConfirmed),
+		nameof(ApplicationUser.PhoneNumber), nameof(ApplicationUser.PhoneNumberConfirmed), nameof(ApplicationUser.TwoFactorEnabled),
+		nameof(ApplicationUser.LockoutEnabled), nameof(ApplicationUser.LockoutEnd), nameof(ApplicationUser.FirstName),
+		nameof(ApplicationUser.LastName), nameof(ApplicationUser.MustResetPassword), nameof(ApplicationUser.CreatedAt),
+	], StringComparer.Ordinal);
+
 	private static List<FieldChange> GetFieldChanges(EntityEntry entry, AuditAction action)
 	{
 		List<FieldChange> changes = [];
@@ -556,6 +574,11 @@ public partial class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 		foreach (PropertyEntry property in entry.Properties)
 		{
 			string propertyName = property.Metadata.Name;
+			if (entry.Entity is ApplicationUser && !AuditedUserFields.Contains(propertyName))
+			{
+				continue;
+			}
+
 			if (propertyName == nameof(ReceiptItemEntity.NormalizationRevision))
 			{
 				continue;

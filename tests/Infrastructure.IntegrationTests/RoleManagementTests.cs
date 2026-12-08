@@ -121,6 +121,11 @@ public class RoleManagementTests(PostgresFixture fixture) : IClassFixture<Postgr
 		(await GetStatusAsync(key.RawKey, "/admin", apiKey: true)).Should().Be(HttpStatusCode.Forbidden);
 		await using ApplicationDbContext context = fixture.CreateDbContext();
 		(await context.ApiKeys.SingleAsync(k => k.Id == key.Id)).IsRevoked.Should().BeFalse();
+		List<Entities.Audit.FieldChange> roleChanges = (await context.AuditLogs
+				.Where(log => log.EntityType == nameof(ApplicationUser) && log.EntityId == target.Id).ToListAsync())
+			.SelectMany(log => log.GetChanges()).Where(change => change.FieldName == RoleManagementService.RolesField).ToList();
+		roleChanges.Should().ContainSingle("the change log records the membership change, not the stamps")
+			.Which.Should().BeEquivalentTo(new { OldValue = "Admin, User", NewValue = "User" });
 	}
 
 	[Theory]

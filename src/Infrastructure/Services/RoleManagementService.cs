@@ -2,6 +2,7 @@ using Application.Interfaces.Services;
 using Application.Models;
 using Common;
 using Infrastructure.Entities;
+using Infrastructure.Entities.Audit;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -15,6 +16,11 @@ public sealed class RoleManagementService(
 	ILiveConnectionRevoker liveConnections) : IRoleManagementService
 {
 	private const string NotAnEnabledAdmin = "You are no longer an enabled Admin.";
+
+	/// <summary>The change-log field that records a user's role membership, as a sorted comma-separated list.</summary>
+	internal const string RolesField = "Roles";
+
+	private static string JoinRoles(IEnumerable<string> roles) => string.Join(", ", roles.Order(StringComparer.Ordinal));
 
 	public Task<RoleChangeResult> ChangeAsync(
 		string userId,
@@ -177,6 +183,16 @@ public sealed class RoleManagementService(
 					return FromIdentity(addition);
 				}
 			}
+			if (removed.Length > 0 || added.Length > 0)
+			{
+				// Identity's role rows are not audited and the change log leaves out the stamps, so the membership
+				// change is recorded here. The stamp save below commits it.
+				context.AddSemanticAuditEntry(nameof(ApplicationUser), userId, AuditAction.Update,
+				[
+					new FieldChange { FieldName = RolesField, OldValue = JoinRoles(currentRoles), NewValue = JoinRoles(desiredRoles) },
+				]);
+			}
+
 			bool rotatesStamp = removed.Length > 0 || added.Length > 0 || endsCredentials;
 			if (rotatesStamp)
 			{
