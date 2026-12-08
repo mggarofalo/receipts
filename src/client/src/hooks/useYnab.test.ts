@@ -1582,7 +1582,7 @@ describe("useYnab", () => {
       ).length;
     }
 
-    it.each(["pending", "unknown"])(
+    it.each(["pending"])(
       "re-reads statuses every poll interval while one is %s",
       async (syncStatus) => {
         mockStatuses(syncStatus);
@@ -1646,8 +1646,9 @@ describe("useYnab", () => {
       expect(result.current.statusMap).toBe(firstMap);
     });
 
-    it.each(["synced", "failed", "notSynced"])(
-      "does not poll when every status is settled (%s)",
+    // `unknown` waits for a person to settle it, so polling cannot change it.
+    it.each(["synced", "failed", "notSynced", "unknown"])(
+      "does not poll when no status is pending (%s)",
       async (syncStatus) => {
         mockStatuses(syncStatus);
         renderHook(() => useReceiptYnabSyncStatuses(["r1", "r2"]), {

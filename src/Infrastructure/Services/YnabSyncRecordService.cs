@@ -167,6 +167,52 @@ public class YnabSyncRecordService(
 		return bindings.Select(binding => new YnabTransactionBinding(binding.YnabTransactionId, binding.LocalTransactionId)).ToList();
 	}
 
+	public async Task<IReadOnlySet<string>> GetYnabTransactionIdsBoundToOthersAsync(
+		string ynabBudgetId,
+		IReadOnlyCollection<string> ynabTransactionIds,
+		Guid localTransactionId,
+		CancellationToken cancellationToken)
+	{
+		List<string> bound = await repository.GetYnabTransactionIdsBoundToOthersAsync(
+			ynabBudgetId, ynabTransactionIds, localTransactionId, cancellationToken);
+		return bound.ToHashSet(StringComparer.Ordinal);
+	}
+
+	public async Task<bool> SettleUnknownPushAsync(
+		Guid syncRecordId,
+		YnabSyncStatus status,
+		string? ynabTransactionId,
+		string? lastError,
+		CancellationToken cancellationToken)
+	{
+		if (status is not (YnabSyncStatus.Synced or YnabSyncStatus.Failed))
+		{
+			throw new ArgumentOutOfRangeException(nameof(status), status, "A person settles a push as synced or failed.");
+		}
+
+		DateTimeOffset now = timeProvider.GetUtcNow();
+		bool settled = await repository.SettleUnknownPushAsync(
+			syncRecordId, status, ynabTransactionId, lastError, now, now - ClaimLease, cancellationToken);
+		if (settled)
+		{
+			await PublishChangeAsync(syncRecordId, CommittedChangeType.Updated);
+		}
+
+		return settled;
+	}
+
+	public async Task<bool> RemoveUnknownLegacyPushAsync(Guid syncRecordId, CancellationToken cancellationToken)
+	{
+		DateTimeOffset now = timeProvider.GetUtcNow();
+		bool removed = await repository.RemoveUnknownLegacyPushAsync(syncRecordId, now, now - ClaimLease, cancellationToken);
+		if (removed)
+		{
+			await PublishChangeAsync(syncRecordId, CommittedChangeType.Deleted);
+		}
+
+		return removed;
+	}
+
 	public async Task<YnabPushOperationClaim?> TryClaimPushOperationAsync(Guid syncRecordId, CancellationToken cancellationToken)
 	{
 		DateTimeOffset now = timeProvider.GetUtcNow();

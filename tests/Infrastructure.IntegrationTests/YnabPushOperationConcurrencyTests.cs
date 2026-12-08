@@ -285,6 +285,90 @@ public class YnabPushOperationConcurrencyTests(PostgresFixture fixture) : IClass
 		stored.PayloadHash.Should().Be("hash-original");
 	}
 
+	private async Task<(YnabSyncRecordRepository Repository, Guid RecordId)> SeedUnknownPushAsync(Guid transactionId, string importId)
+	{
+		YnabSyncRecordRepository repository = Repository();
+		PreparedYnabPushOperation prepared = await repository.GetOrCreateAsync(
+			Operation(transactionId, importId, "payload", "hash"), CancellationToken.None);
+		DateTimeOffset now = DateTimeOffset.UtcNow;
+		Guid token = Guid.NewGuid();
+		await repository.TryClaimPushOperationAsync(prepared.Record.Id, token, now, now.AddMinutes(-2), CancellationToken.None);
+		await repository.CompletePushOperationAsync(
+			prepared.Record.Id, token, YnabSyncStatus.Unknown, null, "response lost", now, CancellationToken.None);
+		return (repository, prepared.Record.Id);
+	}
+
+	[Fact]
+	public async Task SettleUnknownPush_UnknownUnclaimed_BindsOnceAndThenRefuses()
+	{
+		Guid transactionId = await SeedTransactionAsync();
+		(YnabSyncRecordRepository repository, Guid recordId) = await SeedUnknownPushAsync(transactionId, "import-settle");
+		DateTimeOffset now = DateTimeOffset.UtcNow;
+
+		bool first = await repository.SettleUnknownPushAsync(
+			recordId, YnabSyncStatus.Synced, "yt-settled", null, now, now.AddMinutes(-2), CancellationToken.None);
+		bool again = await repository.SettleUnknownPushAsync(
+			recordId, YnabSyncStatus.Failed, null, "late", now, now.AddMinutes(-2), CancellationToken.None);
+
+		first.Should().BeTrue();
+		again.Should().BeFalse();
+		YnabSyncRecordEntity stored = await ReadAsync(recordId);
+		stored.SyncStatus.Should().Be(YnabSyncStatus.Synced);
+		stored.YnabTransactionId.Should().Be("yt-settled");
+		stored.LastError.Should().BeNull();
+		stored.SyncedAtUtc.Should().NotBeNull();
+	}
+
+	[Fact]
+	public async Task SettleUnknownPush_ClaimedByAPush_IsRefused()
+	{
+		Guid transactionId = await SeedTransactionAsync();
+		(YnabSyncRecordRepository repository, Guid recordId) = await SeedUnknownPushAsync(transactionId, "import-held");
+		DateTimeOffset now = DateTimeOffset.UtcNow;
+		await repository.TryClaimPushOperationAsync(recordId, Guid.NewGuid(), now, now.AddMinutes(-2), CancellationToken.None);
+
+		bool settled = await repository.SettleUnknownPushAsync(
+			recordId, YnabSyncStatus.Failed, null, "not in YNAB", now, now.AddMinutes(-2), CancellationToken.None);
+
+		settled.Should().BeFalse();
+		(await ReadAsync(recordId)).SyncStatus.Should().Be(YnabSyncStatus.Unknown);
+	}
+
+	[Fact]
+	public async Task RemoveUnknownLegacyPush_OnlyRemovesAnUnknownRowWithoutASavedRequest()
+	{
+		Guid legacyTransaction = await SeedTransactionAsync();
+		YnabSyncRecordEntity legacy = await InsertAsync(Legacy(legacyTransaction, YnabSyncStatus.Unknown));
+		Guid trackedTransaction = await SeedTransactionAsync();
+		(YnabSyncRecordRepository repository, Guid trackedId) = await SeedUnknownPushAsync(trackedTransaction, "import-tracked");
+		DateTimeOffset now = DateTimeOffset.UtcNow;
+
+		bool legacyRemoved = await repository.RemoveUnknownLegacyPushAsync(legacy.Id, now, now.AddMinutes(-2), CancellationToken.None);
+		bool trackedRemoved = await repository.RemoveUnknownLegacyPushAsync(trackedId, now, now.AddMinutes(-2), CancellationToken.None);
+
+		legacyRemoved.Should().BeTrue();
+		trackedRemoved.Should().BeFalse();
+		(await ReadAsync(legacy.Id)).DeletedAt.Should().NotBeNull();
+		(await ReadAsync(trackedId)).DeletedAt.Should().BeNull();
+	}
+
+	[Fact]
+	public async Task GetYnabTransactionIdsBoundToOthers_ExcludesThePaymentItself()
+	{
+		Guid mine = await SeedTransactionAsync();
+		Guid other = await SeedTransactionAsync();
+		(YnabSyncRecordRepository repository, Guid mineId) = await SeedUnknownPushAsync(mine, "import-mine");
+		(_, Guid otherId) = await SeedUnknownPushAsync(other, "import-other");
+		DateTimeOffset now = DateTimeOffset.UtcNow;
+		await repository.SettleUnknownPushAsync(mineId, YnabSyncStatus.Synced, "yt-mine", null, now, now.AddMinutes(-2), CancellationToken.None);
+		await repository.SettleUnknownPushAsync(otherId, YnabSyncStatus.Synced, "yt-other", null, now, now.AddMinutes(-2), CancellationToken.None);
+
+		List<string> bound = await repository.GetYnabTransactionIdsBoundToOthersAsync(
+			"budget-operation-tests", ["yt-mine", "yt-other", "yt-free"], mine, CancellationToken.None);
+
+		bound.Should().BeEquivalentTo(["yt-other"]);
+	}
+
 	[Fact]
 	public async Task GetBindings_ReturnsEveryPaymentBoundToTheRequestedYnabTransactions()
 	{

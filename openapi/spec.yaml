@@ -9389,6 +9389,96 @@ paths:
         "503":
           description: YNAB integration is not configured
 
+  /api/ynab/receipts/{receiptId}/push-reviews:
+    get:
+      operationId: GetYnabPushReviews
+      tags: [YNAB]
+      summary: List a receipt's YNAB pushes that need review
+      description: >
+        Lists the receipt's payments whose push record in the selected budget is
+        unknown, each with candidate YNAB transactions in the saved account with
+        the saved amount, dated within 3 days and not bound to another payment.
+        Candidates are null when YNAB cannot be read.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: receiptId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Payments needing review
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/YnabPushReviewListResponse"
+        "503":
+          description: YNAB integration is not configured
+
+  /api/ynab/push-reviews/{localTransactionId}/in-ynab:
+    post:
+      operationId: MarkYnabPushInYnab
+      tags: [YNAB]
+      summary: Settle a push that needs review as in YNAB
+      description: >
+        Binds the payment's unknown push record to the given YNAB transaction as
+        synced, after checking the account, the amount and that no other payment
+        is bound to it.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: localTransactionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarkYnabPushInYnabRequest"
+      responses:
+        "200":
+          description: Outcome of the review action
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/YnabPushReviewResult"
+        "503":
+          description: YNAB integration is not configured
+
+  /api/ynab/push-reviews/{localTransactionId}/not-in-ynab:
+    post:
+      operationId: MarkYnabPushNotInYnab
+      tags: [YNAB]
+      summary: Settle a push that needs review as not in YNAB
+      description: >
+        Marks the payment's unknown push record failed so the next push rebuilds
+        it; a record with no saved request is removed instead.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: localTransactionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Outcome of the review action
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/YnabPushReviewResult"
+        "503":
+          description: YNAB integration is not configured
+
   /api/ynab/sync-status/{transactionId}:
     get:
       operationId: GetYnabSyncStatus
@@ -16508,6 +16598,65 @@ components:
             - array
           items:
             $ref: "#/components/schemas/YnabTransactionCandidate"
+
+    YnabPushReviewListResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/YnabPushReview"
+
+    YnabPushReview:
+      type: object
+      required: [localTransactionId, date, amount, ynabAccountId]
+      properties:
+        localTransactionId:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+        amount:
+          type: integer
+          format: int64
+          description: The saved request's amount in YNAB milliunits.
+        ynabAccountId:
+          type: string
+        error:
+          type:
+            - "null"
+            - string
+        candidates:
+          type:
+            - "null"
+            - array
+          items:
+            $ref: "#/components/schemas/YnabTransactionCandidate"
+
+    MarkYnabPushInYnabRequest:
+      type: object
+      required: [ynabTransactionId]
+      properties:
+        ynabTransactionId:
+          type: string
+          minLength: 1
+          maxLength: 256
+
+    YnabPushReviewResult:
+      type: object
+      required: [localTransactionId, resolved]
+      properties:
+        localTransactionId:
+          type: string
+          format: uuid
+        resolved:
+          type: boolean
+        error:
+          type:
+            - "null"
+            - string
 
     YnabTransactionCandidate:
       type: object

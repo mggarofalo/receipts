@@ -185,6 +185,73 @@ public class YnabSyncRecordRepository(IDbContextFactory<ApplicationDbContext> co
 		return bindings.Select(binding => (binding.YnabTransactionId!, binding.LocalTransactionId)).ToList();
 	}
 
+	public async Task<List<string>> GetYnabTransactionIdsBoundToOthersAsync(
+		string ynabBudgetId,
+		IReadOnlyCollection<string> ynabTransactionIds,
+		Guid localTransactionId,
+		CancellationToken cancellationToken)
+	{
+		if (ynabTransactionIds.Count == 0)
+		{
+			return [];
+		}
+
+		using ApplicationDbContext context = contextFactory.CreateDbContext();
+		return await context.YnabSyncRecords
+			.Where(e => e.YnabBudgetId == ynabBudgetId &&
+				e.LocalTransactionId != localTransactionId &&
+				e.YnabTransactionId != null &&
+				ynabTransactionIds.Contains(e.YnabTransactionId))
+			.Select(e => e.YnabTransactionId!)
+			.Distinct()
+			.ToListAsync(cancellationToken);
+	}
+
+	public async Task<bool> SettleUnknownPushAsync(
+		Guid id,
+		YnabSyncStatus status,
+		string? ynabTransactionId,
+		string? lastError,
+		DateTimeOffset now,
+		DateTimeOffset staleBefore,
+		CancellationToken cancellationToken)
+	{
+		using ApplicationDbContext context = contextFactory.CreateDbContext();
+		return await context.YnabSyncRecords
+			.Where(e => e.Id == id &&
+				e.SyncType == YnabSyncType.TransactionPush &&
+				e.SyncStatus == YnabSyncStatus.Unknown &&
+				(e.ClaimToken == null || e.ClaimedAtUtc < staleBefore))
+			.ExecuteUpdateAsync(setters => setters
+				.SetProperty(e => e.SyncStatus, status)
+				.SetProperty(e => e.YnabTransactionId, e => ynabTransactionId ?? e.YnabTransactionId)
+				.SetProperty(e => e.LastError, lastError)
+				.SetProperty(e => e.SyncedAtUtc, e => status == YnabSyncStatus.Synced ? now : e.SyncedAtUtc)
+				.SetProperty(e => e.ClaimToken, (Guid?)null)
+				.SetProperty(e => e.ClaimedAtUtc, (DateTimeOffset?)null)
+				.SetProperty(e => e.UpdatedAt, now),
+				cancellationToken) == 1;
+	}
+
+	public async Task<bool> RemoveUnknownLegacyPushAsync(
+		Guid id,
+		DateTimeOffset now,
+		DateTimeOffset staleBefore,
+		CancellationToken cancellationToken)
+	{
+		using ApplicationDbContext context = contextFactory.CreateDbContext();
+		return await context.YnabSyncRecords
+			.Where(e => e.Id == id &&
+				e.SyncType == YnabSyncType.TransactionPush &&
+				e.SyncStatus == YnabSyncStatus.Unknown &&
+				e.RequestPayloadJson == null &&
+				(e.ClaimToken == null || e.ClaimedAtUtc < staleBefore))
+			.ExecuteUpdateAsync(setters => setters
+				.SetProperty(e => e.DeletedAt, now)
+				.SetProperty(e => e.UpdatedAt, now),
+				cancellationToken) == 1;
+	}
+
 	public async Task<bool> MarkLegacyPushOperationUnknownAsync(
 		Guid id,
 		string lastError,

@@ -837,11 +837,10 @@ export function useReceiptYnabSyncStatuses(
     enabled: enabled && receiptIds.length > 0,
     retry: false,
     staleTime: 30_000,
-    // Pending and unknown pushes settle server-side; keep reading until they do.
+    // A pending push settles server-side; keep reading until it does. An unknown
+    // push waits for a person (see useYnabPushReviews), so polling cannot settle it.
     refetchInterval: (query) =>
-      query.state.data?.data.some((item) =>
-        isUnsettledYnabSyncStatus(item.syncStatus),
-      )
+      query.state.data?.data.some((item) => item.syncStatus === "pending")
         ? UNSETTLED_SYNC_STATUS_POLL_MS
         : false,
   });
@@ -882,5 +881,85 @@ export function useYnabRateLimitStatus(enabled = true) {
       rateLimitStatus: query.data ?? null,
     }),
     [base, query.data],
+  );
+}
+
+export type YnabPushReview = components["schemas"]["YnabPushReview"];
+type YnabPushReviewResult = components["schemas"]["YnabPushReviewResult"];
+
+/** Payments of a receipt whose push outcome is unknown, with YNAB candidates. */
+export function useYnabPushReviews(receiptId: string, enabled = true) {
+  const query = useQuery({
+    ...localErrorPolicy.query,
+    queryKey: queryKeys.ynabPushReviewsFor(receiptId),
+    queryFn: async ({ signal }) => {
+      const { data, error } = await client.GET(
+        "/api/ynab/receipts/{receiptId}/push-reviews",
+        {
+          ...localErrorPolicy.request,
+          signal,
+          params: { path: { receiptId } },
+        },
+      );
+      if (error) throw error;
+      return data?.data ?? [];
+    },
+    enabled,
+    retry: false,
+  });
+  return useStableQuery(query);
+}
+
+function useYnabPushReviewAction(
+  send: (localTransactionId: string, ynabTransactionId?: string) => Promise<{
+    data?: YnabPushReviewResult;
+    error?: unknown;
+  }>,
+  successMessage: string,
+) {
+  const repairOnSettled = useYnabSettlementRepair(ynabSyncChanges);
+  return useSessionMutation({
+    ...localErrorPolicy.mutation,
+    mutationFn: async ({
+      localTransactionId,
+      ynabTransactionId,
+    }: {
+      localTransactionId: string;
+      ynabTransactionId?: string;
+    }) => {
+      const { data, error } = await send(localTransactionId, ynabTransactionId);
+      if (error) throw error;
+      if (!data) throw new Error("YNAB review response was empty");
+      return data;
+    },
+    onSuccess: (data) => {
+      if (data.resolved) toast.success(successMessage);
+    },
+    onSettled: repairOnSettled,
+  });
+}
+
+/** Settle a push that needs review as already in YNAB, bound to one transaction. */
+export function useMarkYnabPushInYnab() {
+  return useYnabPushReviewAction(
+    (localTransactionId, ynabTransactionId) =>
+      client.POST("/api/ynab/push-reviews/{localTransactionId}/in-ynab", {
+        ...localErrorPolicy.request,
+        params: { path: { localTransactionId } },
+        body: { ynabTransactionId: ynabTransactionId ?? "" },
+      }),
+    "Payment marked as in YNAB",
+  );
+}
+
+/** Settle a push that needs review: it never reached YNAB, so the next push rebuilds it. */
+export function useMarkYnabPushNotInYnab() {
+  return useYnabPushReviewAction(
+    (localTransactionId) =>
+      client.POST("/api/ynab/push-reviews/{localTransactionId}/not-in-ynab", {
+        ...localErrorPolicy.request,
+        params: { path: { localTransactionId } },
+      }),
+    "Payment marked as not in YNAB",
   );
 }

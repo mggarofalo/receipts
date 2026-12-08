@@ -556,6 +556,58 @@ public class YnabControllerTests
 	}
 
 	[Fact]
+	public async Task GetPushReviews_Returns200_WithReviewsAndCandidates()
+	{
+		Guid receiptId = Guid.NewGuid();
+		Guid txId = Guid.NewGuid();
+		_mediatorMock.Setup(m => m.Send(
+			It.Is<Application.Queries.Core.Ynab.GetYnabPushReviewsQuery>(q => q.ReceiptId == receiptId),
+			It.IsAny<CancellationToken>()))
+			.ReturnsAsync([new Application.Models.Ynab.YnabPushReview(
+				txId, new DateOnly(2026, 11, 20), -12000, "acc-1", "lost",
+				[new Application.Models.Ynab.YnabTransactionCandidate("yt-1", new DateOnly(2026, 11, 20), -12000, null, "Costco", "acc-1")])]);
+
+		Results<Ok<YnabPushReviewListResponse>, StatusCodeHttpResult> result = await _controller.GetPushReviews(receiptId, CancellationToken.None);
+
+		Ok<YnabPushReviewListResponse> ok = Assert.IsType<Ok<YnabPushReviewListResponse>>(result.Result);
+		global::API.Generated.Dtos.YnabPushReview review = ok.Value!.Data.Should().ContainSingle().Subject;
+		review.LocalTransactionId.Should().Be(txId);
+		review.Amount.Should().Be(-12000);
+		review.Candidates!.Should().ContainSingle().Which.Id.Should().Be("yt-1");
+	}
+
+	[Fact]
+	public async Task MarkPushInYnab_Returns200_WithTheRefusal()
+	{
+		Guid txId = Guid.NewGuid();
+		_mediatorMock.Setup(m => m.Send(
+			It.Is<Application.Commands.Ynab.PushReviews.MarkYnabPushInYnabCommand>(c => c.LocalTransactionId == txId && c.YnabTransactionId == "yt-1"),
+			It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new Application.Models.Ynab.YnabPushReviewResult(txId, false, "The YNAB transaction is in a different account."));
+
+		Results<Ok<global::API.Generated.Dtos.YnabPushReviewResult>, StatusCodeHttpResult> result = await _controller.MarkPushInYnab(
+			txId, new MarkYnabPushInYnabRequest { YnabTransactionId = "yt-1" }, CancellationToken.None);
+
+		Ok<global::API.Generated.Dtos.YnabPushReviewResult> ok = Assert.IsType<Ok<global::API.Generated.Dtos.YnabPushReviewResult>>(result.Result);
+		ok.Value!.Resolved.Should().BeFalse();
+		ok.Value.Error.Should().Be("The YNAB transaction is in a different account.");
+	}
+
+	[Fact]
+	public async Task MarkPushNotInYnab_Returns200_WhenSettled()
+	{
+		Guid txId = Guid.NewGuid();
+		_mediatorMock.Setup(m => m.Send(
+			It.Is<Application.Commands.Ynab.PushReviews.MarkYnabPushNotInYnabCommand>(c => c.LocalTransactionId == txId),
+			It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new Application.Models.Ynab.YnabPushReviewResult(txId, true));
+
+		Results<Ok<global::API.Generated.Dtos.YnabPushReviewResult>, StatusCodeHttpResult> result = await _controller.MarkPushNotInYnab(txId, CancellationToken.None);
+
+		Assert.IsType<Ok<global::API.Generated.Dtos.YnabPushReviewResult>>(result.Result).Value!.Resolved.Should().BeTrue();
+	}
+
+	[Fact]
 	public async Task PushTransactions_Returns200_OnSuccess()
 	{
 		// Arrange

@@ -5,6 +5,7 @@ using API.Mapping.Core;
 using Application.Commands.Ynab.AccountMapping;
 using Application.Commands.Ynab.EnvelopeMapping;
 using Application.Commands.Ynab.MemoSync;
+using Application.Commands.Ynab.PushReviews;
 using Application.Commands.Ynab.PushTransactions;
 using Application.Commands.Ynab.SelectBudget;
 using Application.Commands.Ynab.StaleMappings;
@@ -18,6 +19,7 @@ using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using DtoYnabPushReviewResult = API.Generated.Dtos.YnabPushReviewResult;
 
 namespace API.Controllers;
 
@@ -447,6 +449,65 @@ public class YnabController(IMediator mediator, YnabMapper mapper, EnvelopeMappe
 			logger.LogWarning(ex, "YNAB authentication failed");
 			return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
 		}
+	}
+
+	[HttpGet("receipts/{receiptId}/push-reviews")]
+	[EndpointSummary("List a receipt's YNAB pushes that need review")]
+	[EndpointDescription("Lists the receipt's payments whose push record in the selected budget is unknown, each with candidate YNAB transactions in the saved account with the saved amount, dated within 3 days and not bound to another payment. Candidates are null when YNAB cannot be read.")]
+	[ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+	[RequireYnabConfigured]
+	public async Task<Results<Ok<YnabPushReviewListResponse>, StatusCodeHttpResult>> GetPushReviews(
+		[FromRoute] Guid receiptId,
+		CancellationToken cancellationToken)
+	{
+		try
+		{
+			List<Application.Models.Ynab.YnabPushReview> reviews = await mediator.Send(
+				new GetYnabPushReviewsQuery(receiptId), cancellationToken);
+			return TypedResults.Ok(mapper.ToPushReviewListResponse(reviews));
+		}
+		catch (YnabAuthException ex)
+		{
+			logger.LogWarning(ex, "YNAB authentication failed");
+			return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
+		}
+	}
+
+	[HttpPost("push-reviews/{localTransactionId}/in-ynab")]
+	[EndpointSummary("Settle a push that needs review as in YNAB")]
+	[EndpointDescription("Binds the payment's unknown push record to the given YNAB transaction as synced, after checking the account, the amount and that no other payment is bound to it.")]
+	[ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+	[RequireYnabConfigured]
+	public async Task<Results<Ok<DtoYnabPushReviewResult>, StatusCodeHttpResult>> MarkPushInYnab(
+		[FromRoute] Guid localTransactionId,
+		[FromBody] MarkYnabPushInYnabRequest request,
+		CancellationToken cancellationToken)
+	{
+		try
+		{
+			Application.Models.Ynab.YnabPushReviewResult result = await mediator.Send(
+				new MarkYnabPushInYnabCommand(localTransactionId, request.YnabTransactionId), cancellationToken);
+			return TypedResults.Ok(mapper.ToPushReviewResult(result));
+		}
+		catch (YnabAuthException ex)
+		{
+			logger.LogWarning(ex, "YNAB authentication failed");
+			return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
+		}
+	}
+
+	[HttpPost("push-reviews/{localTransactionId}/not-in-ynab")]
+	[EndpointSummary("Settle a push that needs review as not in YNAB")]
+	[EndpointDescription("Marks the payment's unknown push record failed so the next push rebuilds it; a record with no saved request is removed instead.")]
+	[ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+	[RequireYnabConfigured]
+	public async Task<Results<Ok<DtoYnabPushReviewResult>, StatusCodeHttpResult>> MarkPushNotInYnab(
+		[FromRoute] Guid localTransactionId,
+		CancellationToken cancellationToken)
+	{
+		Application.Models.Ynab.YnabPushReviewResult result = await mediator.Send(
+			new MarkYnabPushNotInYnabCommand(localTransactionId), cancellationToken);
+		return TypedResults.Ok(mapper.ToPushReviewResult(result));
 	}
 
 	[HttpGet("receipts/{receiptId}/split-comparison")]

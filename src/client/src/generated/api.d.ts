@@ -3813,6 +3813,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ynab/receipts/{receiptId}/push-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a receipt's YNAB pushes that need review
+         * @description Lists the receipt's payments whose push record in the selected budget is unknown, each with candidate YNAB transactions in the saved account with the saved amount, dated within 3 days and not bound to another payment. Candidates are null when YNAB cannot be read.
+         */
+        get: operations["GetYnabPushReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ynab/push-reviews/{localTransactionId}/in-ynab": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Settle a push that needs review as in YNAB
+         * @description Binds the payment's unknown push record to the given YNAB transaction as synced, after checking the account, the amount and that no other payment is bound to it.
+         */
+        post: operations["MarkYnabPushInYnab"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ynab/push-reviews/{localTransactionId}/not-in-ynab": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Settle a push that needs review as not in YNAB
+         * @description Marks the payment's unknown push record failed so the next push rebuilds it; a record with no saved request is removed instead.
+         */
+        post: operations["MarkYnabPushNotInYnab"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ynab/sync-status/{transactionId}": {
         parameters: {
             query?: never;
@@ -7483,6 +7543,32 @@ export interface components {
             ynabTransactionId?: null | string;
             error?: null | string;
             ambiguousCandidates?: null | components["schemas"]["YnabTransactionCandidate"][];
+        };
+        YnabPushReviewListResponse: {
+            data: components["schemas"]["YnabPushReview"][];
+        };
+        YnabPushReview: {
+            /** Format: uuid */
+            localTransactionId: string;
+            /** Format: date */
+            date: string;
+            /**
+             * Format: int64
+             * @description The saved request's amount in YNAB milliunits.
+             */
+            amount: number;
+            ynabAccountId: string;
+            error?: null | string;
+            candidates?: null | components["schemas"]["YnabTransactionCandidate"][];
+        };
+        MarkYnabPushInYnabRequest: {
+            ynabTransactionId: string;
+        };
+        YnabPushReviewResult: {
+            /** Format: uuid */
+            localTransactionId: string;
+            resolved: boolean;
+            error?: null | string;
         };
         YnabTransactionCandidate: {
             id: string;
@@ -17684,6 +17770,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["YnabMemoSyncResultItem"];
+                };
+            };
+            /** @description YNAB integration is not configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GetYnabPushReviews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Payments needing review */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YnabPushReviewListResponse"];
+                };
+            };
+            /** @description YNAB integration is not configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    MarkYnabPushInYnab: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                localTransactionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkYnabPushInYnabRequest"];
+            };
+        };
+        responses: {
+            /** @description Outcome of the review action */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YnabPushReviewResult"];
+                };
+            };
+            /** @description YNAB integration is not configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    MarkYnabPushNotInYnab: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                localTransactionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Outcome of the review action */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YnabPushReviewResult"];
                 };
             };
             /** @description YNAB integration is not configured */
