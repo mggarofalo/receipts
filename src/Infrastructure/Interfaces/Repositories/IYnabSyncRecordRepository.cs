@@ -10,6 +10,7 @@ public interface IYnabSyncRecordRepository
 	Task<PreparedYnabPushOperation> GetOrCreateAsync(YnabSyncRecordEntity proposed, CancellationToken cancellationToken);
 	Task<YnabSyncRecordEntity?> TryClaimPushOperationAsync(Guid id, Guid claimToken, DateTimeOffset now, DateTimeOffset staleBefore, CancellationToken cancellationToken);
 	Task<bool> CompletePushOperationAsync(Guid id, Guid claimToken, YnabSyncStatus status, string? ynabTransactionId, string? lastError, DateTimeOffset now, CancellationToken cancellationToken);
+	Task<bool> ReplaceFailedPushRequestAsync(Guid id, string importId, string ynabAccountId, string requestPayloadJson, string payloadHash, string sourceVersion, DateTimeOffset now, CancellationToken cancellationToken);
 	Task<bool> MarkLegacyPushOperationUnknownAsync(Guid id, string lastError, DateTimeOffset now, CancellationToken cancellationToken);
 	Task<bool> TryClaimMemoUpdateAsync(Guid id, Guid claimToken, DateTimeOffset now, DateTimeOffset staleBefore, CancellationToken cancellationToken);
 	Task<bool> CompleteMemoUpdateAsync(Guid id, Guid claimToken, YnabSyncStatus status, string? ynabTransactionId, string? lastError, DateTimeOffset now, CancellationToken cancellationToken);

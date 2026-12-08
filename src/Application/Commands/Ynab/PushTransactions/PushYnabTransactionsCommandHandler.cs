@@ -121,6 +121,15 @@ public class PushYnabTransactionsCommandHandler(
 				.Select(tx => tx.Id)
 				.ToHashSet();
 
+		// A failed send never reached YNAB, so its retry is rebuilt from current mappings.
+		// Only when nothing of the receipt is in YNAB or holds a saved request: a fresh
+		// waterfall cannot complement category amounts a sibling payment already sent.
+		if (alreadyInYnab.Count == 0 &&
+			capturedOperations.Values.All(operation => operation.SyncStatus == YnabSyncStatus.Failed))
+		{
+			capturedOperations.Clear();
+		}
+
 		bool allTransactionsDurable = transactions.All(tx =>
 				alreadyInYnab.Contains(tx.Id) || capturedOperations.ContainsKey(tx.Id));
 
