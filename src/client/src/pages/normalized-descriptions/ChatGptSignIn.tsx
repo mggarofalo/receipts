@@ -12,7 +12,7 @@ const messages: Record<ChatGptSignInState, string> = {
   success:
     "ChatGPT connected. Request suggestions from Catalog. Model access depends on your plan.",
   cancelled:
-    "Sign-in cancelled. Credentials may already have been saved; refresh status or explicitly disconnect to remove them.",
+    "Sign-in cancelled. Any previous ChatGPT connection and its suggestions are unchanged.",
   expired:
     "Sign-in expired. Confirm account ownership again to start a fresh sign-in.",
   rejected: "Sign-in was rejected. Confirm your account and try again.",
@@ -90,8 +90,7 @@ export function ChatGptSignIn({ connected }: { connected: boolean }) {
             Cancel sign-in
           </Button>
           <p className="text-sm text-muted-foreground">
-            Cancel stops this attempt. Credentials may already have been saved;
-            use Disconnect ChatGPT to remove them.
+            Cancel stops this attempt and keeps any previous connection.
           </p>
         </div>
       ) : (

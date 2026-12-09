@@ -21,7 +21,9 @@ public sealed class ChatGptDeviceSignInTests : IAsyncDisposable
 
 	public ChatGptDeviceSignInTests()
 	{
-		fence.Setup(x => x.BeginConnectionChangeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(generation);
+		fence.Setup(x => x.PauseForSignInAsync(It.IsAny<CancellationToken>())).ReturnsAsync(generation);
+		fence.Setup(x => x.ResumeAfterSignInAsync(generation, It.IsAny<CancellationToken>()))
+			.Callback(() => completed.TrySetResult()).Returns(Task.CompletedTask);
 		fence.Setup(x => x.CompleteConnectionChangeAsync(generation, It.IsAny<CancellationToken>()))
 			.Callback(() => completed.TrySetResult()).Returns(Task.CompletedTask);
 		fence.Setup(x => x.BindConnectionChangeAsync(generation, "owner", It.IsAny<CancellationToken>()))
@@ -66,7 +68,10 @@ public sealed class ChatGptDeviceSignInTests : IAsyncDisposable
 		competing.Should().Throw<ChatGptRunnerException>();
 		ChatGptSignInAttempt cancelled = await signIn.CancelAsync("owner", attempt.Id, CancellationToken.None);
 		cancelled.Should().Be(new ChatGptSignInAttempt(attempt.Id, "cancelled"));
-		fence.Verify(x => x.CompleteConnectionChangeAsync(generation, It.IsAny<CancellationToken>()), Times.Once);
+		// Nothing was saved, so the previous connection resumes without a fence.
+		fence.Verify(x => x.ResumeAfterSignInAsync(generation, It.IsAny<CancellationToken>()), Times.Once);
+		fence.Verify(x => x.CompleteConnectionChangeAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+		fence.Verify(x => x.BeginConnectionChangeAsync(It.IsAny<CancellationToken>()), Times.Never);
 		fence.Verify(x => x.BindConnectionChangeAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 		using var released = ChatGptOperatorLease.Acquire(new() { HomeDirectory = home });
 	}
@@ -75,7 +80,7 @@ public sealed class ChatGptDeviceSignInTests : IAsyncDisposable
 	[InlineData("device_expired", "expired")]
 	[InlineData("device_rejected", "rejected")]
 	[InlineData("provider-secret-text", "reconnect")]
-	public async Task ProviderFailure_ReturnsSafeTerminalStateAndCompletesFence(string error, string state)
+	public async Task ProviderFailure_ReturnsSafeTerminalStateAndResumesTheUnchangedConnection(string error, string state)
 	{
 		ChatGptSignInAttempt attempt = signIn.Start("owner", true);
 		await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -83,8 +88,42 @@ public sealed class ChatGptDeviceSignInTests : IAsyncDisposable
 		await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
 		await signIn.DisposeAsync();
 		signIn.Get("owner", attempt.Id).Should().Be(new ChatGptSignInAttempt(attempt.Id, state));
-		fence.Verify(x => x.CompleteConnectionChangeAsync(generation, It.IsAny<CancellationToken>()), Times.Once);
+		fence.Verify(x => x.ResumeAfterSignInAsync(generation, It.IsAny<CancellationToken>()), Times.Once);
+		fence.Verify(x => x.CompleteConnectionChangeAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
 		fence.Verify(x => x.BindConnectionChangeAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task FailureAfterCredentialsChanged_FencesAndUnbinds(bool hadCredentials)
+	{
+		Directory.CreateDirectory(home);
+		string auth = Path.Combine(home, "auth.json");
+		if (hadCredentials) { await File.WriteAllTextAsync(auth, "{\"old\":true}"); }
+		ChatGptSignInAttempt attempt = signIn.Start("owner", true);
+		await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		await File.WriteAllTextAsync(auth, "{\"new\":true}");
+		finish.SetException(new ChatGptRunnerException("device_expired"));
+		await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		await signIn.DisposeAsync();
+		signIn.Get("owner", attempt.Id).State.Should().Be("expired");
+		fence.Verify(x => x.CompleteConnectionChangeAsync(generation, It.IsAny<CancellationToken>()), Times.Once);
+		fence.Verify(x => x.ResumeAfterSignInAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task FailureWithUnchangedCredentials_Resumes()
+	{
+		Directory.CreateDirectory(home);
+		await File.WriteAllTextAsync(Path.Combine(home, "auth.json"), "{\"old\":true}");
+		ChatGptSignInAttempt attempt = signIn.Start("owner", true);
+		await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		finish.SetException(new ChatGptRunnerException("device_rejected"));
+		await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		await signIn.DisposeAsync();
+		fence.Verify(x => x.ResumeAfterSignInAsync(generation, It.IsAny<CancellationToken>()), Times.Once);
+		fence.Verify(x => x.CompleteConnectionChangeAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 
 	[Fact]
@@ -98,6 +137,7 @@ public sealed class ChatGptDeviceSignInTests : IAsyncDisposable
 		signIn.Get("owner", attempt.Id).Should().Be(new ChatGptSignInAttempt(attempt.Id, "success"));
 		fence.Verify(x => x.BindConnectionChangeAsync(generation, "owner", It.IsAny<CancellationToken>()), Times.Once);
 		fence.Verify(x => x.CompleteConnectionChangeAsync(generation, It.IsAny<CancellationToken>()), Times.Never);
+		fence.Verify(x => x.ResumeAfterSignInAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
 		runner.Verify(x => x.InferAsync(It.IsAny<ChatGptInferenceRequest>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 

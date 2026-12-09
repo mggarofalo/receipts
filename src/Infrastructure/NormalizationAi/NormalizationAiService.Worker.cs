@@ -57,6 +57,8 @@ public sealed partial class NormalizationAiService
 		{
 			// One bounded inference at a time per deployment/connection, even with API replicas.
 			if (await context.NormalizationAiRuns.AnyAsync(run => run.State == NormalizationAiRunState.Running, cancellationToken)) { return false; }
+			// A sign-in pause keeps queued runs; they start once it lifts or are fenced if it ends in a change.
+			if ((await ConnectionAsync(context, cancellationToken)).Changing) { return false; }
 			DateTimeOffset now = timeProvider.GetUtcNow();
 			// NotBefore is a durable back-off after confirmed local contention.
 			claimed = await context.NormalizationAiRuns.Include(run => run.Proposals)

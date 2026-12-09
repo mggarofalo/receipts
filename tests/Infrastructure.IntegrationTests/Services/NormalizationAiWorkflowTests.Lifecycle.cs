@@ -225,6 +225,97 @@ public sealed partial class NormalizationAiWorkflowTests
 		cancelled.NotBefore.Should().BeNull();
 	}
 
+	[Fact]
+	public async Task SignInPause_KeepsQueuedRunsWaitingAndResumesWithoutAFence()
+	{
+		await SeedAsync();
+		var service = Service();
+		var run = await StartSourcesAsync(service);
+		Guid before;
+		await using (var db = fixture.CreateDbContext())
+		{ before = (await db.NormalizationAiConnection.AsNoTracking().SingleAsync()).Generation; }
+
+		// A live sign-in holds the operator lease for its whole attempt, so status recovery leaves the pause alone.
+		Guid change;
+		using (ChatGptOperatorLease.Acquire(bindingOptions.Value))
+		{
+			change = await service.PauseForSignInAsync(CancellationToken.None);
+
+			change.Should().Be(before, "a pause starts no new generation");
+			(await service.GetConnectionAsync(Owner, CancellationToken.None)).Busy.Should().BeTrue();
+			(await service.ProcessNextAsync(CancellationToken.None)).Should().BeFalse("no queued run starts while paused");
+			runner.Verify(x => x.InferAsync(It.IsAny<ChatGptInferenceRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+
+			await service.ResumeAfterSignInAsync(change, CancellationToken.None);
+		}
+
+		await using var check = fixture.CreateDbContext();
+		var connection = await check.NormalizationAiConnection.AsNoTracking().SingleAsync();
+		connection.Changing.Should().BeFalse();
+		connection.Generation.Should().Be(before);
+		(await check.NormalizationAiRuns.AsNoTracking().SingleAsync(x => x.Id == run.Id)).State.Should().Be(NormalizationAiRunState.Queued);
+		// The binding survived, so the queued run now starts on the same connection.
+		try { await service.ProcessNextAsync(CancellationToken.None); } catch (Exception) { }
+		runner.Verify(x => x.InferAsync(It.IsAny<ChatGptInferenceRequest>(), It.IsAny<CancellationToken>()), Times.Once);
+	}
+
+	[Fact]
+	public async Task SignInPause_EndedWithoutBinding_FencesAndUnbinds()
+	{
+		await SeedAsync();
+		var service = Service();
+		var run = await StartSourcesAsync(service);
+
+		Guid change = await service.PauseForSignInAsync(CancellationToken.None);
+		await service.CompleteConnectionChangeAsync(change, CancellationToken.None);
+
+		await using var db = fixture.CreateDbContext();
+		var cancelled = await db.NormalizationAiRuns.AsNoTracking().SingleAsync(x => x.Id == run.Id);
+		cancelled.State.Should().Be(NormalizationAiRunState.Cancelled);
+		cancelled.ErrorCode.Should().Be("context_changed");
+		var connection = await db.NormalizationAiConnection.AsNoTracking().SingleAsync();
+		connection.Changing.Should().BeFalse();
+		connection.Generation.Should().NotBe(change);
+		(await service.GetConnectionAsync(Owner, CancellationToken.None)).CredentialsPresent.Should().BeFalse();
+	}
+
+	[Fact]
+	public async Task SignInPause_AfterAnUnfinishedChange_FencesFirst()
+	{
+		await SeedAsync();
+		var service = Service();
+		var run = await StartSourcesAsync(service);
+		Guid stuck = await service.BeginConnectionChangeAsync(CancellationToken.None);
+
+		Guid change = await service.PauseForSignInAsync(CancellationToken.None);
+		await service.ResumeAfterSignInAsync(change, CancellationToken.None);
+
+		change.Should().NotBe(stuck);
+		await using var db = fixture.CreateDbContext();
+		(await db.NormalizationAiRuns.AsNoTracking().SingleAsync(x => x.Id == run.Id)).ErrorCode.Should().Be("context_changed");
+		(await db.NormalizationAiConnection.AsNoTracking().SingleAsync()).Changing.Should().BeFalse();
+	}
+
+	[Fact]
+	public async Task SignInResume_AfterARestoreTookOver_LeavesItAlone()
+	{
+		await SeedAsync();
+		var service = Service();
+		Guid change = await service.PauseForSignInAsync(CancellationToken.None);
+		Guid newer = Guid.NewGuid();
+		await using (var db = fixture.CreateDbContext())
+		{
+			await db.NormalizationAiConnection.ExecuteUpdateAsync(x => x.SetProperty(c => c.Generation, newer));
+		}
+
+		await service.ResumeAfterSignInAsync(change, CancellationToken.None);
+
+		await using var check = fixture.CreateDbContext();
+		var connection = await check.NormalizationAiConnection.AsNoTracking().SingleAsync();
+		connection.Changing.Should().BeTrue("recovery, not the stale sign-in, finishes the newer change");
+		connection.Generation.Should().Be(newer);
+	}
+
 	private async Task InsertRunAsync(string state, bool claim, bool lease, bool notBefore = false)
 	{
 		await using var db = fixture.CreateDbContext();

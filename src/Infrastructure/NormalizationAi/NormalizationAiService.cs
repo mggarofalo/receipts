@@ -248,6 +248,37 @@ public sealed partial class NormalizationAiService(
 		return connection.Generation;
 	}
 
+	public async Task<Guid> PauseForSignInAsync(CancellationToken cancellationToken)
+	{
+		await using ApplicationDbContext context = await contextFactory.CreateDbContextAsync(cancellationToken);
+		await using NormalizationAiStoreLock lease = await NormalizationAiStoreLock.AcquireAsync(context, cancellationToken);
+		NormalizationAiConnectionEntity connection = await ConnectionAsync(context, cancellationToken);
+		// A change already in progress is one recovery would fence; a pause must not lift it without that fence.
+		if (connection.Changing)
+		{
+			Binding?.Invalidate();
+			await FenceForRestoreAsync(context, timeProvider.GetUtcNow(), cancellationToken);
+		}
+		// Changing stops new work starting while the device flow may replace credentials. The generation and the
+		// binding stay as they are, so an attempt that saves nothing can resume with every run and setting intact.
+		connection.Changing = true;
+		await context.SaveChangesAsync(cancellationToken);
+		await lease.CommitAsync(cancellationToken);
+		return connection.Generation;
+	}
+
+	public async Task ResumeAfterSignInAsync(Guid changeId, CancellationToken cancellationToken)
+	{
+		await using ApplicationDbContext context = await contextFactory.CreateDbContextAsync(cancellationToken);
+		await using NormalizationAiStoreLock lease = await NormalizationAiStoreLock.AcquireAsync(context, cancellationToken);
+		NormalizationAiConnectionEntity connection = await ConnectionAsync(context, cancellationToken);
+		// A restore or another change took over; leave its outcome alone.
+		if (!connection.Changing || connection.Generation != changeId) { return; }
+		connection.Changing = false;
+		await context.SaveChangesAsync(cancellationToken);
+		await lease.CommitAsync(cancellationToken);
+	}
+
 	public Task CompleteConnectionChangeAsync(Guid changeId, CancellationToken cancellationToken)
 			=> CompleteConnectionCoreAsync(changeId, null, cancellationToken);
 
@@ -270,6 +301,8 @@ public sealed partial class NormalizationAiService(
 		}
 		connection.Generation = Guid.NewGuid();
 		connection.Changing = false;
+		// A sign-in pause leaves the old binding in place until this point.
+		Binding?.Invalidate();
 		await FenceForRestoreAsync(context, timeProvider.GetUtcNow(), cancellationToken);
 		await context.SaveChangesAsync(cancellationToken);
 		await lease.CommitAsync(cancellationToken);
