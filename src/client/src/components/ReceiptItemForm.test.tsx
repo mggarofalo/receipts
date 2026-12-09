@@ -632,7 +632,7 @@ it("normalizes persisted item text with the same draft rules", async () => {
         receiptItemCode: " CODE ",
         description: " Milk ",
         quantity: 1,
-        unitPrice: 0,
+        unitPrice: 2.5,
       }}
     />,
   );
@@ -642,13 +642,37 @@ it("normalizes persisted item text with the same draft rules", async () => {
     receiptItemCode: "CODE",
     description: "Milk",
     quantity: 1,
-    unitPrice: 0,
+    unitPrice: 2.5,
   });
   expect(onSubmit.mock.calls[0][0].classification).toBeUndefined();
   // The item type is unchanged and the stored labels are write-once history,
   // so the edit carries no labels.
   expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("category");
   expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("subcategory");
+});
+
+it("refuses a zero unit price with the server's message and sends nothing", async () => {
+  const onSubmit = vi.fn();
+  const user = userEvent.setup();
+  render(
+    <ReceiptItemForm
+      mode="edit"
+      onSubmit={onSubmit}
+      onCancel={vi.fn()}
+      defaultValues={{
+        receiptId: "r-1",
+        receiptItemCode: "CODE",
+        description: "Free bag",
+        quantity: 1,
+        unitPrice: 0,
+      }}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: /update item/i }));
+  expect(
+    await screen.findByText("Unit price must be positive."),
+  ).toBeInTheDocument();
+  expect(onSubmit).not.toHaveBeenCalled();
 });
 
 it.each(["description", "receiptItemCode"])(
