@@ -328,7 +328,7 @@ Creating or updating an item template whose trimmed name matches a rejected iden
 Receipt item create and update requests, including each item of a complete receipt, SHALL accept an optional `normalizationIntent` with `kind` `knownSource`, `confirmExisting`, `confirmNew`, `exclude` or `defer`, a `clientRowId` and a `sourceFingerprint`. A malformed intent SHALL fail the whole save with 400 and code `invalid_normalization_intent`. A stale intent SHALL fail it with 409. A refused save SHALL write nothing.
 
 #### Scenario: Missing fields for the kind
-- **WHEN** a request carries `knownSource` without `expectedMappingRevision`, `confirmExisting` without `targetId` and `expectedTargetRevision`, `confirmNew` without a nonblank `newName`, or `exclude` without a nonblank `reason`
+- **WHEN** a request carries `knownSource` without `expectedMappingRevision`, `confirmExisting` without `targetId` and `expectedTargetRevision`, or `confirmNew` without a nonblank `newName`
 - **THEN** the server returns 400 with code `invalid_normalization_intent`
 
 #### Scenario: Incompatible fields
@@ -532,3 +532,10 @@ When a receipt or item save fails, the form SHALL keep the draft and show the se
 #### Scenario: Pending name collision
 - **WHEN** a save returns 409 `normalization_name_exists` with a pending `normalizedDescriptionId`
 - **THEN** the form shows "Review the existing pending product in a new tab", linking to `/admin/normalized-descriptions?tab=review&reviewTarget={id}`
+
+### Requirement: A purchase exclusion needs no reason
+An `exclude` intent without a nonblank `reason` SHALL be accepted. The purchase SHALL record "Excluded from product grouping" as its exclusion reason, and so SHALL a mapping it remembers with `rememberSource`. A reason that is given SHALL be kept.
+
+#### Scenario: Excluded from the product chooser
+- **WHEN** a user clicks "Exclude from product grouping" in receipt entry and saves, sending `exclude` with no `reason`
+- **THEN** the receipt saves and the item is `Excluded` with reason "Excluded from product grouping"

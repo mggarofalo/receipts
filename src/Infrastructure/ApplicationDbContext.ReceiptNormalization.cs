@@ -248,7 +248,7 @@ public partial class ApplicationDbContext
 						ItemCode = key.ItemCode,
 						TargetId = targetId,
 						Exclude = exclude,
-						ExclusionReason = intent.Reason,
+						ExclusionReason = exclude ? ExclusionReasonFor(intent, null) : intent.Reason,
 						ApprovedBy = _currentUserAccessor!.UserId!,
 						ApprovedAt = _timeProvider.GetUtcNow()
 					};
@@ -369,12 +369,24 @@ public partial class ApplicationDbContext
 	internal const string DefaultExclusionReason = "Approved source exclusion";
 
 	/// <summary>
-	/// An exclusion's reason: the choice's own, else the deciding mapping's, else <see cref="DefaultExclusionReason"/>.
+	/// The reason recorded when a person excludes a purchase without giving one, as the product
+	/// chooser's one-click "Exclude from product grouping" does.
+	/// </summary>
+	internal const string PurchaseExclusionReason = "Excluded from product grouping";
+
+	/// <summary>
+	/// An exclusion's reason: the choice's own, else <see cref="PurchaseExclusionReason"/> for an explicit exclude, else
+	/// the deciding mapping's, else <see cref="DefaultExclusionReason"/>.
 	/// A blank reason counts as none, so a known-source choice sent with Reason "" keeps the mapping's reason instead of
 	/// storing a blank one (an Excluded review must say why).
 	/// </summary>
 	internal static string ExclusionReasonFor(ReceiptNormalizationIntent? intent, NormalizationSourceMappingEntity? mapping)
-		=> new[] { intent?.Reason, mapping?.ExclusionReason }.FirstOrDefault(reason => !ReviewText.IsBlank(reason)) ?? DefaultExclusionReason;
+		=> new[]
+		{
+			intent?.Reason,
+			intent?.Kind == ReceiptNormalizationIntentKind.Exclude ? PurchaseExclusionReason : null,
+			mapping?.ExclusionReason,
+		}.FirstOrDefault(reason => !ReviewText.IsBlank(reason)) ?? DefaultExclusionReason;
 
 	private static NormalizationCatalogException ReviewConflict(string code, string message) => new(409, code, message);
 }

@@ -36,7 +36,6 @@ public static class ReceiptNormalizationPolicy
 			|| (!existing && (intent.TargetId is not null || intent.ExpectedTargetRevision is not null))
 			|| create != !string.IsNullOrWhiteSpace(intent.NewName)
 			|| intent.NewName?.Trim().Length > 200
-			|| (intent.Kind == ReceiptNormalizationIntentKind.Exclude && string.IsNullOrWhiteSpace(intent.Reason))
 			|| intent.Reason?.Length > 500
 			|| (intent.RememberSource && intent.Kind is not (ReceiptNormalizationIntentKind.ConfirmExisting or ReceiptNormalizationIntentKind.ConfirmNew or ReceiptNormalizationIntentKind.Exclude)))
 		{

@@ -94,7 +94,6 @@ public sealed class ReceiptNormalizationPolicyTests
 		yield return [existing with { NewName = "Unexpected new name" }];
 		yield return [new ReceiptNormalizationIntent(ReceiptNormalizationIntentKind.ConfirmNew, Guid.NewGuid(), "source", NewName: "  ")];
 		yield return [new ReceiptNormalizationIntent(ReceiptNormalizationIntentKind.ConfirmNew, Guid.NewGuid(), "source", NewName: new string('x', 201))];
-		yield return [new ReceiptNormalizationIntent(ReceiptNormalizationIntentKind.Exclude, Guid.NewGuid(), "source", Reason: " \t")];
 		yield return [new ReceiptNormalizationIntent(ReceiptNormalizationIntentKind.Exclude, Guid.NewGuid(), "source", Reason: new string('x', 501))];
 		yield return [new ReceiptNormalizationIntent(ReceiptNormalizationIntentKind.Defer, Guid.NewGuid(), "source", RememberSource: true)];
 	}
@@ -111,6 +110,16 @@ public sealed class ReceiptNormalizationPolicyTests
 			: new(kind, Guid.NewGuid(), "source", NewName: kind == ReceiptNormalizationIntentKind.ConfirmNew ? "Milk 1L" : null,
 				Reason: kind == ReceiptNormalizationIntentKind.Exclude ? "Not a product" : null,
 				ExpectedMappingRevision: kind == ReceiptNormalizationIntentKind.KnownSource ? Guid.NewGuid() : null);
+		Action act = () => ReceiptNormalizationPolicy.Validate(intent, "source");
+		act.Should().NotThrow();
+	}
+
+	[Theory]
+	[InlineData(null)]
+	[InlineData(" \t")]
+	public void Validate_ExcludeWithoutAReasonIsAccepted(string? reason)
+	{
+		var intent = new ReceiptNormalizationIntent(ReceiptNormalizationIntentKind.Exclude, Guid.NewGuid(), "source", Reason: reason, RememberSource: true);
 		Action act = () => ReceiptNormalizationPolicy.Validate(intent, "source");
 		act.Should().NotThrow();
 	}
