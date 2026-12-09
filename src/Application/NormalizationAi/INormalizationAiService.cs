@@ -12,6 +12,12 @@ public interface INormalizationAiService
 	Task<NormalizationAiRun> RetryAsync(string actor, Guid id, Guid clientRequestId, CancellationToken cancellationToken);
 	Task<NormalizationAiRun> ApplyAsync(string actor, Guid id, IReadOnlyList<Guid> proposalIds, Guid expectedRevision, CancellationToken cancellationToken);
 	Task<Guid> BeginConnectionChangeAsync(CancellationToken cancellationToken);
+	/// <summary>Pauses the connection for a sign-in without fencing or unbinding it. Returns the change ID that
+	/// <see cref="BindConnectionChangeAsync"/>, <see cref="CompleteConnectionChangeAsync"/> or
+	/// <see cref="ResumeAfterSignInAsync"/> ends.</summary>
+	Task<Guid> PauseForSignInAsync(CancellationToken cancellationToken);
+	/// <summary>Lifts a sign-in pause with no fence, leaving the previous connection and its work as they were.</summary>
+	Task ResumeAfterSignInAsync(Guid changeId, CancellationToken cancellationToken);
 	Task CompleteConnectionChangeAsync(Guid changeId, CancellationToken cancellationToken);
 	Task<bool> RecoverConnectionChangeAsync(CancellationToken cancellationToken);
 	Task BindConnectionChangeAsync(Guid changeId, string consentingOwner, CancellationToken cancellationToken);

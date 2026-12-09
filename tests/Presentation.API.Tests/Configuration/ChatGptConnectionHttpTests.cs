@@ -149,6 +149,8 @@ public class ChatGptConnectionHttpTests
 		Guid generation = Guid.NewGuid();
 		fence.Setup(x => x.BeginConnectionChangeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(generation);
 		fence.Setup(x => x.CompleteConnectionChangeAsync(generation, It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+		fence.Setup(x => x.PauseForSignInAsync(It.IsAny<CancellationToken>())).ReturnsAsync(generation);
+		fence.Setup(x => x.ResumeAfterSignInAsync(generation, It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 		runner.Setup(x => x.LoginAsync(It.IsAny<Action<ChatGptDeviceCode>>(), It.IsAny<CancellationToken>()))
 			.Returns(async (Action<ChatGptDeviceCode> notify, CancellationToken token) =>
 			{
@@ -189,7 +191,10 @@ public class ChatGptConnectionHttpTests
 				Directory.Delete(home, true);
 			}
 		}
-		fence.Verify(x => x.CompleteConnectionChangeAsync(generation, It.IsAny<CancellationToken>()), Times.Exactly(3));
+		// The cancelled sign-in and the one the host disposed both left the credentials as they
+		// were, so each resumed the connection without a fence. Only the disconnect fenced.
+		fence.Verify(x => x.ResumeAfterSignInAsync(generation, It.IsAny<CancellationToken>()), Times.Exactly(2));
+		fence.Verify(x => x.CompleteConnectionChangeAsync(generation, It.IsAny<CancellationToken>()), Times.Once);
 		runner.Verify(x => x.InferAsync(It.IsAny<ChatGptInferenceRequest>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 

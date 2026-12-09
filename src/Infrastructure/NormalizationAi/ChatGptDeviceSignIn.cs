@@ -86,7 +86,8 @@ public sealed class ChatGptDeviceSignIn(IChatGptRunner runner, IServiceScopeFact
 			{
 				await using AsyncServiceScope scope = scopes.CreateAsyncScope();
 				INormalizationAiService service = scope.ServiceProvider.GetRequiredService<INormalizationAiService>();
-				Guid generation = await service.BeginConnectionChangeAsync(attempt.Cancellation.Token);
+				string? credentialsBefore = CredentialFingerprint();
+				Guid generation = await service.PauseForSignInAsync(attempt.Cancellation.Token);
 				bool succeeded = false;
 				try
 				{
@@ -106,6 +107,9 @@ public sealed class ChatGptDeviceSignIn(IChatGptRunner runner, IServiceScopeFact
 				{
 					using CancellationTokenSource completion = new(TimeSpan.FromSeconds(15));
 					if (succeeded) { await service.BindConnectionChangeAsync(generation, consentingOwner, completion.Token); }
+					// Nothing saved: keep the previous connection and its work. Changed or unreadable: fence and unbind.
+					else if (credentialsBefore is not null && CredentialFingerprint() == credentialsBefore)
+					{ await service.ResumeAfterSignInAsync(generation, completion.Token); }
 					else { await service.CompleteConnectionChangeAsync(generation, completion.Token); }
 				}
 				SetTerminal(attempt, ChatGptSignInStates.Success);
@@ -123,6 +127,21 @@ public sealed class ChatGptDeviceSignIn(IChatGptRunner runner, IServiceScopeFact
 			}
 			catch (Exception) { SetTerminal(attempt, ChatGptSignInStates.Reconnect); }
 		}
+	}
+
+	/// <summary>
+	/// A hash of the saved credentials, "absent" when there are none, or null when they cannot be read. Read under
+	/// the operator lease; a token refresh by inference in between only makes the attempt fence, the safe side.
+	/// </summary>
+	private string? CredentialFingerprint()
+	{
+		string path = Path.Combine(Path.GetFullPath(runnerOptions.Value.HomeDirectory), "auth.json");
+		try
+		{
+			if (!File.Exists(path)) { return "absent"; }
+			return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return null; }
 	}
 
 	private static async Task CompleteAsync(INormalizationAiService service, Guid generation)

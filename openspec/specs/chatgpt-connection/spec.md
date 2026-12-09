@@ -94,15 +94,15 @@ Only one sign-in, disconnect, command-line login or command-line logout SHALL ru
 - **THEN** the server returns 204 and a later status shows `credentialsPresent` false
 
 ### Requirement: A connection change fences outstanding work
-Each sign-in, reconnect, disconnect, command-line login or logout SHALL start a new connection generation, even if it fails or is cancelled; so SHALL an owner change or database restore. The fence SHALL cancel every queued, running, ready and unknown suggestion run (see `normalization-ai`) with code `context_changed`. Inference SHALL wait for a successful sign-in.
+Each successful sign-in or reconnect, and each disconnect, command-line login or logout, SHALL start a new connection generation, even if the command-line one fails or is cancelled; so SHALL an owner change or database restore. A sign-in that fails, expires or is cancelled SHALL start one only if the saved credentials changed. The fence SHALL cancel every queued, running, ready and unknown suggestion run (see `normalization-ai`) with code `context_changed`.
 
 #### Scenario: Reconnect with ready suggestions
-- **WHEN** the owner reconnects while a run is `ready` with pending suggestions
+- **WHEN** the owner reconnects successfully while a run is `ready` with pending suggestions
 - **THEN** that run becomes `cancelled` with code `context_changed`, and its sources can be requested again
 
 #### Scenario: Cancelled sign-in
-- **WHEN** the owner cancels a sign-in before approving the code
-- **THEN** status shows `credentialsPresent` false until a later sign-in succeeds
+- **WHEN** the owner, already connected, starts a reconnect and cancels it before approving the code
+- **THEN** status still shows `credentialsPresent` true, the connection generation is unchanged, and a `ready` run keeps its pending suggestions
 
 ### Requirement: A connection change also stops related work
 The same fence SHALL turn off post-save suggestions (see `normalization-review-inbox`) and cancel their outstanding admissions. It SHALL also move every unsettled catalog operation, previews included, to `restored` with error code `context_changed` (see `normalization-catalog-operations`). The owner SHALL turn post-save suggestions on again explicitly.
@@ -183,3 +183,18 @@ Every `--chatgpt-*` command, including the evaluation commands in `normalization
 #### Scenario: Unexpected failure
 - **WHEN** a command fails with an exception that contains a token
 - **THEN** the command prints a fixed failure message without the token and exits 1
+
+### Requirement: A sign-in pauses the connection until it ends
+While a sign-in or reconnect is in progress the connection SHALL be paused: status reports `busy` and no queued run starts, but nothing is cancelled, a run already in flight finishes, and the existing credentials stay bound. When the attempt ends without success and the saved credentials are unchanged, the pause SHALL lift with no fence. If the credentials changed or cannot be read, the attempt SHALL fence and unbind as a disconnect does.
+
+#### Scenario: Failed reconnect keeps the old connection
+- **WHEN** a reconnect expires or is rejected and the saved credentials did not change
+- **THEN** the previous connection, post-save suggestions setting and open catalog operations are unchanged, and queued runs start again
+
+#### Scenario: Run in flight during a sign-in
+- **WHEN** a sign-in starts while a run's inference is in progress
+- **THEN** the run finishes and its result is kept; only a successful sign-in later fences it
+
+#### Scenario: Credentials changed by a failed attempt
+- **WHEN** a sign-in fails after the saved credentials changed
+- **THEN** the connection is fenced and unbound, and status shows `credentialsPresent` false until a later sign-in succeeds

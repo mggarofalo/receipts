@@ -73,7 +73,7 @@ it("offers safe provider link and cancel with explicit saved-credential warning"
   expect(link).toHaveAttribute("rel", "noopener noreferrer");
   expect(link).toHaveAttribute("referrerpolicy", "no-referrer");
   expect(
-    screen.getByText(/Credentials may already have been saved/),
+    screen.getByText(/Cancel stops this attempt and keeps any previous connection/),
   ).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Cancel sign-in" }));
   expect(cancel).toHaveBeenCalledOnce();
