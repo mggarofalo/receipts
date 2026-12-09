@@ -5,8 +5,12 @@ using Application.Models.Ynab;
 using Common;
 using Riok.Mapperly.Abstractions;
 using AppYnabMemoSyncOutcome = Application.Models.Ynab.YnabMemoSyncOutcome;
+using AppYnabPushReview = Application.Models.Ynab.YnabPushReview;
+using AppYnabPushReviewResult = Application.Models.Ynab.YnabPushReviewResult;
 using AppYnabTransactionCandidate = Application.Models.Ynab.YnabTransactionCandidate;
 using DtoYnabMemoSyncOutcome = API.Generated.Dtos.YnabMemoSyncOutcome;
+using DtoYnabPushReview = API.Generated.Dtos.YnabPushReview;
+using DtoYnabPushReviewResult = API.Generated.Dtos.YnabPushReviewResult;
 using DtoYnabTransactionCandidate = API.Generated.Dtos.YnabTransactionCandidate;
 
 namespace API.Mapping.Core;
@@ -156,6 +160,34 @@ public partial class YnabMapper
 			YnabTransactionId = source.YnabTransactionId,
 			Error = source.Error,
 			AmbiguousCandidates = source.AmbiguousCandidates?.Select(ToTransactionCandidate).ToList(),
+		};
+	}
+
+	[MapperIgnoreTarget(nameof(YnabPushReviewListResponse.AdditionalProperties))]
+	public YnabPushReviewListResponse ToPushReviewListResponse(List<AppYnabPushReview> reviews)
+	{
+		return new YnabPushReviewListResponse
+		{
+			Data = reviews.Select(review => new DtoYnabPushReview
+			{
+				LocalTransactionId = review.LocalTransactionId,
+				Date = review.Date,
+				Amount = review.Amount,
+				YnabAccountId = review.YnabAccountId,
+				Error = review.Error,
+				Candidates = review.Candidates?.Select(ToTransactionCandidate).ToList(),
+			}).ToList(),
+		};
+	}
+
+	[MapperIgnoreTarget(nameof(DtoYnabPushReviewResult.AdditionalProperties))]
+	public DtoYnabPushReviewResult ToPushReviewResult(AppYnabPushReviewResult source)
+	{
+		return new DtoYnabPushReviewResult
+		{
+			LocalTransactionId = source.LocalTransactionId,
+			Resolved = source.Resolved,
+			Error = source.Error,
 		};
 	}
 

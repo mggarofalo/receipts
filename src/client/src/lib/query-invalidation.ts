@@ -50,6 +50,7 @@ export const queryKeys = {
   ynabConnectionStatus: ["ynab", "connection-status"],
   ynabSplitComparison: ["ynab", "split-comparison"],
   ynabReceiptSyncStatuses: ["ynab", "receipt-sync-statuses"],
+  ynabPushReviews: ["ynab", "push-reviews"],
   ynabSyncStatus: ["ynab", "sync-status"],
   ynabEnvelopeMappings: ["ynab", "envelope-mappings"],
   envelopes: ["envelopes"],
@@ -432,6 +433,8 @@ export const queryKeys = {
     ] as const,
   ynabReceiptSyncStatusesFor: (receiptIds: unknown) =>
     ["ynab", "receipt-sync-statuses", receiptIds] as const,
+  ynabPushReviewsFor: (receiptId: unknown) =>
+    ["ynab", "push-reviews", receiptId] as const,
   ynabEventPage: (
     offset: unknown,
     limit: unknown,
@@ -659,6 +662,7 @@ const YNAB_MAPPING_CHANGE_QUERY_KEYS = [
 const YNAB_SYNC_RECORD_CHANGE_QUERY_KEYS = [
   queryKeys.ynabSyncStatus,
   queryKeys.ynabReceiptSyncStatuses,
+  queryKeys.ynabPushReviews,
   queryKeys.ynabSplitComparison,
   queryKeys.ynabConnectionStatus,
 ] as const;

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { YnabSyncBadge } from "@/components/YnabSyncBadge";
 import { YnabUnresolvedAlert } from "@/components/YnabUnresolvedAlert";
+import { YnabPushReviewPanel } from "@/components/YnabPushReviewPanel";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { extractErrorMessage } from "@/lib/problem-details";
 import { describeYnabPush } from "@/lib/ynab-push-status";
@@ -113,6 +114,10 @@ export function YnabPushButton({
           </div>
         )}
       </div>
+
+      {effectiveStatus === "unknown" && (
+        <YnabPushReviewPanel receiptId={receiptId} />
+      )}
     </div>
   );
 }

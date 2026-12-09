@@ -12,6 +12,12 @@ vi.mock("@/hooks/useYnab", () => ({
   ),
 }));
 
+vi.mock("@/components/YnabPushReviewPanel", () => ({
+  YnabPushReviewPanel: ({ receiptId }: { receiptId: string }) => (
+    <div data-testid="push-review-panel">{receiptId}</div>
+  ),
+}));
+
 beforeEach(async () => {
   vi.clearAllMocks();
   const ynab = await import("@/hooks/useYnab");
@@ -21,6 +27,30 @@ beforeEach(async () => {
 });
 
 describe("YnabPushButton", () => {
+  it("offers the review panel only while the stored status is unknown", () => {
+    const { rerender } = renderWithProviders(
+      <YnabPushButton
+        receiptId="r-review"
+        hasTransactions={true}
+        persistedSyncStatus="unknown"
+        persistedSyncStatusUpdatedAt={1}
+      />,
+    );
+    expect(screen.getByTestId("push-review-panel")).toHaveTextContent(
+      "r-review",
+    );
+
+    rerender(
+      <YnabPushButton
+        receiptId="r-review"
+        hasTransactions={true}
+        persistedSyncStatus="failed"
+        persistedSyncStatusUpdatedAt={2}
+      />,
+    );
+    expect(screen.queryByTestId("push-review-panel")).not.toBeInTheDocument();
+  });
+
   it("shows an enabled 'Push to YNAB' button and no badge when no persisted status and no mutation result", () => {
     renderWithProviders(
       <YnabPushButton receiptId="r1" hasTransactions={true} />,

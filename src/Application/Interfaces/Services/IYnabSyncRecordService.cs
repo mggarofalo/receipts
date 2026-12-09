@@ -23,6 +23,18 @@ public interface IYnabSyncRecordService
 	Task<bool> ReleaseMemoUpdateClaimAsync(Guid syncRecordId, Guid claimToken);
 	/// <summary>The payments whose push or memo record in the budget is bound to one of these YNAB transactions.</summary>
 	Task<IEnumerable<YnabTransactionBinding>> GetBindingsAsync(string ynabBudgetId, IReadOnlyCollection<string> ynabTransactionIds, CancellationToken cancellationToken);
+	/// <summary>
+	/// Of the given YNAB transaction ids, those that a push or memo record of another payment
+	/// in the budget is bound to.
+	/// </summary>
+	Task<IReadOnlySet<string>> GetYnabTransactionIdsBoundToOthersAsync(string ynabBudgetId, IReadOnlyCollection<string> ynabTransactionIds, Guid localTransactionId, CancellationToken cancellationToken);
+	/// <summary>
+	/// A person settles an unknown, unclaimed push record. Returns false when the record is no
+	/// longer unknown or another push holds it.
+	/// </summary>
+	Task<bool> SettleUnknownPushAsync(Guid syncRecordId, YnabSyncStatus status, string? ynabTransactionId, string? lastError, CancellationToken cancellationToken);
+	/// <summary>Removes an unknown, unclaimed push record that has no saved request.</summary>
+	Task<bool> RemoveUnknownLegacyPushAsync(Guid syncRecordId, CancellationToken cancellationToken);
 	Task<List<ReceiptYnabSyncStatusDto>> GetSyncStatusesByReceiptIdsAndBudgetAsync(List<Guid> receiptIds, string ynabBudgetId, CancellationToken cancellationToken);
 	Task<DateTimeOffset?> GetLatestSuccessfulSyncTimestampAsync(string ynabBudgetId, CancellationToken cancellationToken);
 }
