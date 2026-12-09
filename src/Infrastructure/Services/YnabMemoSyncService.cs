@@ -24,6 +24,7 @@ public class YnabMemoSyncService(
 	internal const string ReconciledClearedStatus = "reconciled";
 	internal const string MemoSyncInProgressError = "Another memo sync for this payment is in progress. Try again shortly.";
 	internal const string YnabTransactionNotFoundError = "YNAB transaction not found.";
+	internal const string UnmappedAccountError = "Map this payment's account to exactly one account in the selected YNAB budget before syncing.";
 	internal const string YnabTransactionUnconfirmedError = "YNAB transaction not found, and YNAB did not confirm the budget exists. The payment keeps its YNAB link.";
 
 	/// <summary>
@@ -351,7 +352,7 @@ public class YnabMemoSyncService(
 		List<YnabAccountMappingDto> accountMappings = transaction.Card is null ? [] : mappings[transaction.Card.AccountId].ToList();
 		if (accountMappings.Count != 1 || string.IsNullOrWhiteSpace(accountMappings[0].YnabAccountId))
 		{
-			return Outcome(YnabMemoSyncOutcome.Failed, "Map this payment's account to exactly one account in the selected YNAB budget before syncing.");
+			return Outcome(YnabMemoSyncOutcome.Failed, UnmappedAccountError);
 		}
 		if (!byDate.TryGetValue(transaction.Date, out var fetched) || fetched.Transactions is null)
 		{
@@ -412,6 +413,16 @@ public class YnabMemoSyncService(
 			return new YnabMemoSyncResult(localTransactionId, transaction.ReceiptId, YnabMemoSyncOutcome.Failed, null, "Receipt not found.", null);
 		}
 
+		// The same account mapping the automatic path matches against: a chosen transaction is
+		// checked against it before anything is written.
+		List<YnabAccountMappingDto> accountMappings = transaction.Card is null ? [] :
+			(await accountMappingService.GetByBudgetIdAsync(budgetId, cancellationToken))
+				.Where(mapping => mapping.ReceiptsAccountId == transaction.Card.AccountId).ToList();
+		if (accountMappings.Count != 1 || string.IsNullOrWhiteSpace(accountMappings[0].YnabAccountId))
+		{
+			return new YnabMemoSyncResult(localTransactionId, transaction.ReceiptId, YnabMemoSyncOutcome.Failed, null, UnmappedAccountError, null);
+		}
+
 		YnabMemoSyncResult notFound = new(localTransactionId, transaction.ReceiptId, YnabMemoSyncOutcome.Failed, null, YnabTransactionNotFoundError, null);
 		switch (await ynabClient.LookUpTransactionAsync(budgetId, ynabTransactionId, cancellationToken))
 		{
@@ -421,6 +432,17 @@ public class YnabMemoSyncService(
 				if (string.Equals(ynabTx.ClearedStatus, ReconciledClearedStatus, StringComparison.OrdinalIgnoreCase))
 				{
 					return new YnabMemoSyncResult(localTransactionId, transaction.ReceiptId, YnabMemoSyncOutcome.ReconciledSkipped, ynabTransactionId, "YNAB transaction is reconciled.", null);
+				}
+
+				// A binding keeps the payment out of every push, so a choice in another account,
+				// with another amount or bound to another payment is refused. There is no override.
+				IReadOnlySet<string> boundToOthers = await syncRecordService.GetYnabTransactionIdsBoundToOthersAsync(
+					budgetId, [ynabTx.Id], transaction.Id, cancellationToken);
+				string? refusal = YnabBindingCheck.Refusal(ynabTx, accountMappings[0].YnabAccountId,
+					-YnabConvert.ToMilliunits(transaction.Amount), boundToOthers.Contains(ynabTx.Id));
+				if (refusal is not null)
+				{
+					return new YnabMemoSyncResult(localTransactionId, transaction.ReceiptId, YnabMemoSyncOutcome.Failed, null, refusal, null);
 				}
 
 				MemoAttempt attempt = await UpdateMemoAndTrackAsync(transaction, receipt, budgetId, ynabTx, cancellationToken);

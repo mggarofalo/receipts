@@ -33,6 +33,9 @@ public class YnabMemoSyncServiceTests
 	{
 		_mappingServiceMock.Setup(service => service.GetByBudgetIdAsync(BudgetId, It.IsAny<CancellationToken>()))
 			.ReturnsAsync([new(Guid.NewGuid(), AccountId, "acc-1", "Mapped account", BudgetId, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow)]);
+		_syncRecordServiceMock.Setup(service => service.GetYnabTransactionIdsBoundToOthersAsync(
+				It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new HashSet<string>());
 
 		_service = new YnabMemoSyncService(
 			_ynabClientMock.Object,
@@ -880,6 +883,61 @@ public class YnabMemoSyncServiceTests
 		result.YnabTransactionId.Should().Be("yt-1");
 		_syncRecordServiceMock.Verify(s => s.CompleteMemoUpdateAsync(
 			It.IsAny<Guid>(), ClaimToken, YnabSyncStatus.Synced, "yt-1", null, CancellationToken.None), Times.Once);
+	}
+
+	#endregion
+
+	#region Resolve Check Tests
+
+	[Theory]
+	[InlineData("acc-other", -25500, false, YnabBindingCheck.DifferentAccount)]
+	[InlineData("acc-1", -12000, false, YnabBindingCheck.DifferentAmount)]
+	[InlineData("acc-1", -25500, true, YnabBindingCheck.BoundToAnotherPayment)]
+	public async Task ResolveMemoSync_ChoiceFailsACheck_RefusesWithoutWriting(
+		string ynabAccountId, long amount, bool boundToAnotherPayment, string expectedError)
+	{
+		SetupBudgetSelection(BudgetId);
+		ReceiptEntity receipt = CreateReceipt("Walmart");
+		TransactionEntity transaction = CreateTransaction(receipt.Id, 25.50m);
+		_transactionRepoMock.Setup(r => r.GetByIdAsync(transaction.Id, It.IsAny<CancellationToken>())).ReturnsAsync(transaction);
+		SetupReceiptRepo(receipt);
+		YnabTransaction remote = new("yt-1", transaction.Date, amount, null, "cleared", true, ynabAccountId, null, "Walmart");
+		_ynabClientMock.Setup(c => c.LookUpTransactionAsync(BudgetId, "yt-1", It.IsAny<CancellationToken>())).ReturnsAsync(Found(remote));
+		_syncRecordServiceMock.Setup(s => s.GetYnabTransactionIdsBoundToOthersAsync(
+				BudgetId, It.Is<IReadOnlyCollection<string>>(ids => ids.Contains("yt-1")), transaction.Id, It.IsAny<CancellationToken>()))
+			.ReturnsAsync(boundToAnotherPayment ? new HashSet<string> { "yt-1" } : new HashSet<string>());
+
+		YnabMemoSyncResult result = await _service.ResolveMemoSyncAsync(transaction.Id, "yt-1", CancellationToken.None);
+
+		result.Outcome.Should().Be(YnabMemoSyncOutcome.Failed);
+		result.Error.Should().Be(expectedError);
+		result.YnabTransactionId.Should().BeNull();
+		VerifyNothingWritten();
+	}
+
+	[Fact]
+	public async Task ResolveMemoSync_UnmappedAccount_FailsWithoutCallingYnab()
+	{
+		SetupBudgetSelection(BudgetId);
+		ReceiptEntity receipt = CreateReceipt("Walmart");
+		TransactionEntity transaction = CreateTransaction(receipt.Id, 25.50m);
+		transaction.Card = new() { AccountId = Guid.NewGuid() };
+		_transactionRepoMock.Setup(r => r.GetByIdAsync(transaction.Id, It.IsAny<CancellationToken>())).ReturnsAsync(transaction);
+		SetupReceiptRepo(receipt);
+
+		YnabMemoSyncResult result = await _service.ResolveMemoSyncAsync(transaction.Id, "yt-1", CancellationToken.None);
+
+		result.Outcome.Should().Be(YnabMemoSyncOutcome.Failed);
+		result.Error.Should().Be(YnabMemoSyncService.UnmappedAccountError);
+		_ynabClientMock.Verify(c => c.LookUpTransactionAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+		VerifyNothingWritten();
+	}
+
+	private void VerifyNothingWritten()
+	{
+		_ynabClientMock.Verify(c => c.UpdateTransactionMemoAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+		_syncRecordServiceMock.Verify(s => s.CreateAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<YnabSyncType>(), It.IsAny<CancellationToken>()), Times.Never);
+		_syncRecordServiceMock.Verify(s => s.TryClaimMemoUpdateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
 
 	#endregion
