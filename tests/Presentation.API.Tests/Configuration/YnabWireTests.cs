@@ -127,7 +127,7 @@ public class YnabWireTests
 		_client.Setup(c => c.GetAccountsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(failure);
 		_client.Setup(c => c.GetCategoriesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(failure);
 		_memoSync.Setup(s => s.SyncMemosByReceiptAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ThrowsAsync(failure);
-		_memoSync.Setup(s => s.SyncMemosBulkAsync(It.IsAny<List<Guid>>(), It.IsAny<CancellationToken>())).ThrowsAsync(failure);
+		_memoSync.Setup(s => s.SyncMemosBulkAsync(It.IsAny<List<Guid>>(), It.IsAny<YnabMemoBulkBudget>(), It.IsAny<CancellationToken>())).ThrowsAsync(failure);
 		_memoSync.Setup(s => s.ResolveMemoSyncAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(failure);
 		object? payload = path switch
 		{
@@ -219,7 +219,8 @@ public class YnabWireTests
 		builder.Services.AddSingleton(_selection.Object);
 		builder.Services.AddSingleton(_mappings.Object);
 		builder.Services.AddSingleton(_memoSync.Object);
-		builder.Services.AddSingleton(Mock.Of<IYnabRateLimitTracker>(t => t.CanMakeRequests(It.IsAny<int>())));
+		builder.Services.AddSingleton(Mock.Of<IYnabRateLimitTracker>(t => t.CanMakeRequests(It.IsAny<int>())
+			&& t.GetStatus() == new YnabRateLimitStatus(200, 200, 0, null, null)));
 		builder.Services.AddSingleton<YnabMapper>();
 		builder.Services.AddSingleton<EnvelopeMapper>();
 		builder.Services.AddSingleton(Mock.Of<IEntityChangeNotifier>());

@@ -110,22 +110,44 @@ public class BulkPushYnabTransactionsCommandHandlerTests
 	}
 
 	[Fact]
-	public async Task Handle_ChecksRateLimitWithEstimatedRequests()
+	public async Task Handle_ChecksRateLimitBeforeEachReceipt()
 	{
 		// Arrange
 		List<Guid> receiptIds = [Guid.NewGuid(), Guid.NewGuid()];
-		BulkPushYnabTransactionsCommand command = new(receiptIds);
-
-		PushYnabTransactionsResult successResult = new(true, []);
 		_mediatorMock
 			.Setup(m => m.Send(It.IsAny<PushYnabTransactionsCommand>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(successResult);
+			.ReturnsAsync(new PushYnabTransactionsResult(true, []));
 
 		// Act
-		await _handler.Handle(command, CancellationToken.None);
+		await _handler.Handle(new BulkPushYnabTransactionsCommand(receiptIds), CancellationToken.None);
 
-		// Assert -- checks with 2 receipts * 2 estimated requests per receipt = 4
-		_rateLimitTrackerMock.Verify(r => r.CanMakeRequests(4), Times.Once);
+		// Assert -- 2 estimated requests, checked once per receipt
+		_rateLimitTrackerMock.Verify(r => r.CanMakeRequests(2), Times.Exactly(2));
+	}
+
+	[Fact]
+	public async Task Handle_BudgetRunsShortMidList_PushesWhatFitsAndRefusesTheRest()
+	{
+		// Arrange -- budget for two receipts; the third check fails
+		DateTimeOffset resetAt = new(2026, 12, 8, 14, 30, 0, TimeSpan.Zero);
+		_rateLimitTrackerMock.SetupSequence(r => r.CanMakeRequests(2))
+			.Returns(true).Returns(true).Returns(false).Returns(true);
+		_rateLimitTrackerMock.Setup(r => r.GetStatus())
+			.Returns(new YnabRateLimitStatus(1, 200, 199, resetAt, null));
+		List<Guid> receiptIds = [Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()];
+		_mediatorMock
+			.Setup(m => m.Send(It.IsAny<PushYnabTransactionsCommand>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new PushYnabTransactionsResult(true, []));
+
+		// Act
+		BulkPushYnabTransactionsResult result = await _handler.Handle(new BulkPushYnabTransactionsCommand(receiptIds), CancellationToken.None);
+
+		// Assert -- once short, every later receipt is refused, even if budget seems to free up
+		result.Results.Select(r => r.ReceiptId).Should().Equal(receiptIds);
+		result.Results.Take(2).Should().AllSatisfy(r => r.Result.Success.Should().BeTrue());
+		result.Results.Skip(2).Should().AllSatisfy(r => r.Result.Error.Should().Be(
+			"YNAB API rate limit would be exceeded. 1/200 requests remaining. Try again after 14:30:00 UTC."));
+		_mediatorMock.Verify(m => m.Send(It.IsAny<PushYnabTransactionsCommand>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
 	}
 
 	[Fact]

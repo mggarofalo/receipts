@@ -227,11 +227,15 @@ A push SHALL read the selected budget once and use it throughout. Push records, 
 - **THEN** that result's `error` starts "Unexpected error:" and the next receipt is still pushed
 
 ### Requirement: Bulk push checks the rate limit first
-Before a bulk push, the server SHALL estimate 2 YNAB requests per receipt. When the local rate-limit budget cannot cover that, every receipt SHALL fail without any YNAB call. The `error` SHALL start "YNAB API rate limit would be exceeded. {remaining}/{max} requests remaining." and add " Try again after {HH:mm:ss} UTC." when the reset time is known. A single push SHALL NOT be checked.
+Before each receipt in a bulk push, the server SHALL check that the local rate-limit budget covers 2 YNAB requests. Once it does not, that receipt and every later one SHALL fail without any YNAB call. The `error` SHALL start "YNAB API rate limit would be exceeded. {remaining}/{max} requests remaining." and add " Try again after {HH:mm:ss} UTC." when the reset time is known. A single push SHALL NOT be checked.
 
 #### Scenario: Quota nearly spent
-- **WHEN** 10 of 200 requests remain and a caller bulk-pushes 6 receipts
-- **THEN** the server returns 200 and every result has `success` false with an `error` starting "YNAB API rate limit would be exceeded. 10/200 requests remaining."
+- **WHEN** 10 of 200 requests remain, a caller bulk-pushes 6 receipts, and each push uses 2 requests
+- **THEN** the server returns 200, the first 5 receipts are pushed, and the sixth result has `success` false with an `error` starting "YNAB API rate limit would be exceeded. 0/200 requests remaining."
+
+#### Scenario: Pressing again continues
+- **WHEN** a bulk push stopped at the rate limit and the user pushes all receipts again after the window resets
+- **THEN** the receipts already pushed cost no YNAB request and the rest are pushed
 
 ### Requirement: Sends are not retried automatically
 A transaction send SHALL never be retried automatically; a retry happens only when someone pushes again. Retries of YNAB reads and the circuit breaker are defined in `ynab-connection` ("Safe retries and the circuit breaker").
@@ -368,7 +372,7 @@ The receipts list and receipt detail SHALL show a YNAB chip per receipt: synced,
 - **THEN** the client re-reads its status every 10 seconds until it is no longer `pending` or `unknown`
 
 ### Requirement: Bulk push in the client
-The client SHALL offer bulk push in three places, each sending one bulk request: "Push All to YNAB" on the YNAB settings page's "Bulk YNAB Sync" card (shown once a budget is selected), "Push to YNAB" in the receipts list selection bar, and the command palette action "Sync YNAB Now". The settings card and the palette SHALL send every receipt ID; the list SHALL send the selected IDs.
+The client SHALL offer bulk push in three places: "Push All to YNAB" on the YNAB settings page's "Bulk YNAB Sync" card (shown once a budget is selected), "Push to YNAB" in the receipts list selection bar, and the command palette action "Sync YNAB Now". The settings card and the palette SHALL send every receipt ID; the list SHALL send the selected IDs. The client SHALL send at most 100 IDs per request, one request after another, and combine the results in order as one bulk result.
 
 #### Scenario: Command palette with nothing to push
 - **WHEN** the user runs "Sync YNAB Now" and there are no receipts
@@ -377,6 +381,10 @@ The client SHALL offer bulk push in three places, each sending one bulk request:
 #### Scenario: Incomplete receipt list
 - **WHEN** the settings card loaded fewer receipt IDs than the server reported
 - **THEN** "Push All to YNAB" is disabled and the card explains that bulk actions are disabled
+
+#### Scenario: More than 100 receipts
+- **WHEN** the user presses "Push All to YNAB" with 250 receipts
+- **THEN** the client sends requests of 100, 100 and 50 IDs in turn, the button shows "Pushing to YNAB... 100/250" between them, and the results cover all 250
 
 ### Requirement: Bulk push results in the client
 After a bulk push, the client SHALL count `synced` results as succeeded, `pending` and `unknown` as needing review, and the rest as failed. It SHALL toast the counts and the distinct unmapped envelopes and items without envelope. The settings card SHALL also show count badges and an alert per receipt with an `error`. The receipts list SHALL deselect only receipts whose result is `synced`.
@@ -422,3 +430,10 @@ When no payment of the receipt is in YNAB and every saved request is `failed`, a
 #### Scenario: Another payment already in YNAB
 - **WHEN** a receipt has two payments, the first is `synced` and the second is `failed`, and the receipt is pushed again
 - **THEN** the push re-sends the second payment's saved request unchanged
+
+### Requirement: A failed chunk stops a bulk action
+When one request of a chunked bulk push or bulk memo sync fails, the client SHALL send no further chunks and SHALL report the failure, naming how many receipts were processed before it.
+
+#### Scenario: Second chunk fails
+- **WHEN** a bulk push of 250 receipts gets a network error on its second request
+- **THEN** no third request is sent and the error says 100 of 250 receipts were processed

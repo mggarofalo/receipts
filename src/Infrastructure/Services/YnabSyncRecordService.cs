@@ -157,6 +157,16 @@ public class YnabSyncRecordService(
 		return ToPushOperation(record);
 	}
 
+	public async Task<IEnumerable<YnabTransactionBinding>> GetBindingsAsync(
+		string ynabBudgetId,
+		IReadOnlyCollection<string> ynabTransactionIds,
+		CancellationToken cancellationToken)
+	{
+		List<(string YnabTransactionId, Guid LocalTransactionId)> bindings =
+			await repository.GetBindingsAsync(ynabBudgetId, ynabTransactionIds, cancellationToken);
+		return bindings.Select(binding => new YnabTransactionBinding(binding.YnabTransactionId, binding.LocalTransactionId)).ToList();
+	}
+
 	public async Task<YnabPushOperationClaim?> TryClaimPushOperationAsync(Guid syncRecordId, CancellationToken cancellationToken)
 	{
 		DateTimeOffset now = timeProvider.GetUtcNow();
