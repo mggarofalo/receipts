@@ -122,7 +122,7 @@ public sealed partial class NormalizationAiService
 				if (inference.IsCompleted) { break; }
 				await using ApplicationDbContext polling = await contextFactory.CreateDbContextAsync(inferenceCancellation.Token);
 				bool active = await polling.NormalizationAiRuns.AsNoTracking().AnyAsync(run => run.Id == claimed.Id && run.State == NormalizationAiRunState.Running && run.ClaimToken == claim, inferenceCancellation.Token);
-				if (!active || claimed.OwnerUserId != Settings.OwnerUserId || await ConnectionUnavailableAsync(polling, claimed.ConnectionGeneration, inferenceCancellation.Token)) { inferenceCancellation.Cancel(); break; }
+				if (!active || claimed.OwnerUserId != Settings.OwnerUserId || await ConnectionReplacedAsync(polling, claimed.ConnectionGeneration, inferenceCancellation.Token)) { inferenceCancellation.Cancel(); break; }
 			}
 			ChatGptInferenceResult response = await inference;
 			usage = response.Usage;
@@ -164,7 +164,7 @@ public sealed partial class NormalizationAiService
 		await using NormalizationAiStoreLock finalLease = await NormalizationAiStoreLock.AcquireAsync(final, completionToken);
 		NormalizationAiRunEntity? runResult = await final.NormalizationAiRuns.Include(run => run.Proposals).SingleOrDefaultAsync(run => run.Id == claimed.Id, completionToken);
 		if (runResult is null || runResult.State != NormalizationAiRunState.Running || runResult.ClaimToken != claim || runResult.LeaseExpiresAt <= timeProvider.GetUtcNow()
-			|| await ConnectionUnavailableAsync(final, runResult.ConnectionGeneration, completionToken)) { return true; }
+			|| await ConnectionReplacedAsync(final, runResult.ConnectionGeneration, completionToken)) { return true; }
 		if (!await OwnerAuthorizedAsync(final, runResult.OwnerUserId, completionToken))
 		{
 			Finish(runResult, NormalizationAiRunState.Cancelled, "owner_changed", "The connection owner is no longer an enabled administrator.");

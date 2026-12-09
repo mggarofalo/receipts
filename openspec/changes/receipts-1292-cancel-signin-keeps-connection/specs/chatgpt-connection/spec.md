@@ -14,11 +14,15 @@ Each successful sign-in or reconnect, and each disconnect, command-line login or
 ## ADDED Requirements
 
 ### Requirement: A sign-in pauses the connection until it ends
-While a sign-in or reconnect is in progress the connection SHALL be paused: status reports `busy` and no queued run starts, but nothing is cancelled and the existing credentials stay bound. When the attempt ends without success and the saved credentials are unchanged, the pause SHALL lift with no fence. If the credentials changed or cannot be read, the attempt SHALL fence and unbind as a disconnect does.
+While a sign-in or reconnect is in progress the connection SHALL be paused: status reports `busy` and no queued run starts, but nothing is cancelled, a run already in flight finishes, and the existing credentials stay bound. When the attempt ends without success and the saved credentials are unchanged, the pause SHALL lift with no fence. If the credentials changed or cannot be read, the attempt SHALL fence and unbind as a disconnect does.
 
 #### Scenario: Failed reconnect keeps the old connection
 - **WHEN** a reconnect expires or is rejected and the saved credentials did not change
 - **THEN** the previous connection, post-save suggestions setting and open catalog operations are unchanged, and queued runs start again
+
+#### Scenario: Run in flight during a sign-in
+- **WHEN** a sign-in starts while a run's inference is in progress
+- **THEN** the run finishes and its result is kept; only a successful sign-in later fences it
 
 #### Scenario: Credentials changed by a failed attempt
 - **WHEN** a sign-in fails after the saved credentials changed

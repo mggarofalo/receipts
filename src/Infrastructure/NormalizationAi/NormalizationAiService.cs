@@ -316,6 +316,17 @@ public sealed partial class NormalizationAiService(
 		return connection.Changing || connection.Generation != generation || !IsBound(generation);
 	}
 
+	/// <summary>
+	/// Whether a run already in flight has lost its connection. Every real change replaces the generation and
+	/// unbinds, so this ignores <c>Changing</c>: a sign-in pause sets it alone, and must stop new work without
+	/// cancelling a run that is already running.
+	/// </summary>
+	private async Task<bool> ConnectionReplacedAsync(ApplicationDbContext context, Guid generation, CancellationToken cancellationToken)
+	{
+		NormalizationAiConnectionEntity connection = await ConnectionAsync(context, cancellationToken);
+		return connection.Generation != generation || !IsBound(generation);
+	}
+
 	private Task<bool> OwnerAuthorizedAsync(ApplicationDbContext context, string owner, CancellationToken cancellationToken)
 	{
 		DateTimeOffset now = timeProvider.GetUtcNow();

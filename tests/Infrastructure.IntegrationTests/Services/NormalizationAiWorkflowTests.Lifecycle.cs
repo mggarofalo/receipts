@@ -260,6 +260,38 @@ public sealed partial class NormalizationAiWorkflowTests
 	}
 
 	[Fact]
+	public async Task SignInPause_LetsARunningInferenceFinish()
+	{
+		await SeedAsync();
+		var service = Service();
+		TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		runner.Setup(x => x.InferAsync(It.IsAny<ChatGptInferenceRequest>(), It.IsAny<CancellationToken>()))
+			.Returns(async (ChatGptInferenceRequest request, CancellationToken _) => { entered.TrySetResult(); await release.Task; return Response(request); });
+		var run = await StartSourcesAsync(service);
+		var processing = service.ProcessNextAsync(CancellationToken.None);
+		Guid change;
+		using (ChatGptOperatorLease.Acquire(bindingOptions.Value))
+		{
+			try
+			{
+				await entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+				change = await service.PauseForSignInAsync(CancellationToken.None);
+				// Several polls see the pause before the provider answers.
+				await Task.Delay(TimeSpan.FromMilliseconds(800));
+			}
+			finally { release.TrySetResult(); }
+			await processing.WaitAsync(TimeSpan.FromSeconds(15));
+			await service.ResumeAfterSignInAsync(change, CancellationToken.None);
+		}
+
+		var finished = (await service.GetRunAsync(Owner, run.Id, CancellationToken.None))!;
+		finished.State.Should().Be("ready", "a sign-in pause stops new work but does not cancel a run already in flight");
+		await using var db = fixture.CreateDbContext();
+		(await db.NormalizationAiConnection.AsNoTracking().SingleAsync()).Changing.Should().BeFalse();
+	}
+
+	[Fact]
 	public async Task SignInPause_EndedWithoutBinding_FencesAndUnbinds()
 	{
 		await SeedAsync();
