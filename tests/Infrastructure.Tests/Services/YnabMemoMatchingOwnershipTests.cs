@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Application.Interfaces.Services;
 using Application.Models.Ynab;
+using Application.Utilities;
 using Common;
 using FluentAssertions;
 using FluentAssertions.Execution;
@@ -278,7 +279,6 @@ public class YnabMemoMatchingOwnershipTests
 		Guid receipt = fixture.AddReceipt();
 		TransactionEntity payment = fixture.Transactions[receipt][0];
 		fixture.RemotePayee = "Unrelated payee";
-		fixture.RemoteAccount = "explicitly-selected-account";
 		if (foreignBudget)
 		{
 			fixture.Bind(payment, YnabSyncType.MemoUpdate, YnabSyncStatus.Pending, "budget-2");
@@ -292,6 +292,25 @@ public class YnabMemoMatchingOwnershipTests
 			fixture.Records.Values.Select(record => record.YnabBudgetId)
 				.Should().BeEquivalentTo(["budget-1", "budget-2"]);
 		}
+	}
+
+	[Theory]
+	[InlineData(YnabSyncType.MemoUpdate)]
+	[InlineData(YnabSyncType.TransactionPush)]
+	public async Task ExplicitResolution_ToATransactionBoundToAnotherPayment_IsRefusedAndLeavesThePaymentFree(YnabSyncType otherBinding)
+	{
+		using Fixture fixture = new();
+		Guid receipt = fixture.AddReceipt();
+		TransactionEntity bound = fixture.Transactions[receipt][0];
+		TransactionEntity other = fixture.AddPayment(receipt);
+		fixture.Bind(bound, otherBinding, YnabSyncStatus.Synced);
+
+		var result = await fixture.Service.ResolveMemoSyncAsync(other.Id, "remote-payment", CancellationToken.None);
+
+		result.Outcome.Should().Be(YnabMemoSyncOutcome.Failed);
+		result.Error.Should().Be(YnabBindingCheck.BoundToAnotherPayment);
+		fixture.Http.Patches.Should().BeEmpty();
+		fixture.Records.Keys.Should().NotContain(key => key.TransactionId == other.Id);
 	}
 
 	private sealed class Fixture : IDisposable
@@ -341,6 +360,11 @@ public class YnabMemoMatchingOwnershipTests
 			records.Setup(service => service.GetByTransactionTypeAndBudgetAsync(It.IsAny<Guid>(), It.IsAny<YnabSyncType>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
 				.ReturnsAsync((Guid id, YnabSyncType type, string selectedBudget, CancellationToken _) => Records.GetValueOrDefault((id, type, selectedBudget)));
 			records.Setup(service => service.CreateAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<YnabSyncType>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid id, string selectedBudget, YnabSyncType type, CancellationToken _) => Records[(id, type, selectedBudget)] = new(Guid.NewGuid(), id, null, selectedBudget, null, type, YnabSyncStatus.Pending, null, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+			records.Setup(service => service.GetYnabTransactionIdsBoundToOthersAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+				.ReturnsAsync((string selectedBudget, IReadOnlyCollection<string> ids, Guid localId, CancellationToken _) =>
+					Records.Values.Where(record => record.YnabBudgetId == selectedBudget && record.LocalTransactionId != localId
+						&& record.YnabTransactionId is not null && ids.Contains(record.YnabTransactionId))
+						.Select(record => record.YnabTransactionId!).ToHashSet(StringComparer.Ordinal));
 			records.Setup(service => service.TryClaimMemoUpdateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => Guid.NewGuid());
 			records.Setup(service => service.CompleteMemoUpdateAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<YnabSyncStatus>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).Callback((Guid id, Guid _, YnabSyncStatus status, string? remoteId, string? error, CancellationToken _) =>
 			{
