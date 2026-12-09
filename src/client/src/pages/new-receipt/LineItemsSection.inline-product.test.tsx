@@ -65,6 +65,10 @@ async function prepare() {
     <LineItemsSection items={[]} onChange={onChange} location="Fixture market" />,
   );
   const user = userEvent.setup({ delay: null });
+  // A line needs a positive unit price to be added.
+  await user.click(screen.getByLabelText(/^Unit Price/));
+  await user.paste("1.25");
+  await user.tab();
   const description = screen.getByPlaceholderText("Item description");
   await user.click(description);
   await user.paste(rawDescription);
@@ -255,6 +259,9 @@ it("does not expose or bind candidates before server fingerprint evidence is rea
 
   // Candidates arrive while the preview is pending: nothing is offered, and
   // adding the item binds no product.
+  await user.click(screen.getByLabelText(/^Unit Price/));
+  await user.paste("1.25");
+  await user.tab();
   await user.click(description);
   await user.paste(rawDescription);
   await waitFor(() => expect(gateFor(rawDescription).started).toBe(true));
@@ -286,6 +293,9 @@ it("keeps manual entry available when product preview fails", async () => {
   const onChange = vi.fn();
   const user = userEvent.setup({ delay: null });
   renderWithQueryClient(<LineItemsSection items={[]} onChange={onChange} location="Fixture market" />);
+  await user.click(screen.getByLabelText(/^Unit Price/));
+  await user.paste("1.25");
+  await user.tab();
   await user.click(screen.getByPlaceholderText("Item description"));
   await user.paste(rawDescription);
   await waitFor(() => expect(requests.length).toBeGreaterThan(0));

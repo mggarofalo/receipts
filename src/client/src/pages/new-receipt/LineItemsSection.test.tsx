@@ -519,6 +519,15 @@ describe("line item draft normalization", () => {
   });
 });
 
+async function enterUnitPrice(
+  user: ReturnType<typeof userEvent.setup>,
+  price: string,
+) {
+  await user.click(screen.getByLabelText(/^Unit Price/));
+  await user.paste(price);
+  await user.tab();
+}
+
 it("normalizes equivalent add and edit drafts identically while preserving item identity", async () => {
   const user = userEvent.setup({ delay: null });
   const onChange = vi.fn();
@@ -529,6 +538,7 @@ it("normalizes equivalent add and edit drafts identically while preserving item 
   await user.type(screen.getByPlaceholderText("e.g. MILK-GAL"), " CODE ");
   await user.click(screen.getByRole("combobox", { name: /^Category/ }));
   await chooseCategoryOption(user, "Food");
+  await enterUnitPrice(user, "1.25");
   await user.click(screen.getByRole("button", { name: /add item/i }));
   await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
   const added = onChange.mock.calls[0][0][0] as ReceiptLineItem;
@@ -537,7 +547,7 @@ it("normalizes equivalent add and edit drafts identically while preserving item 
     description: "Milk",
     receiptItemCode: "CODE",
     quantity: 1,
-    unitPrice: 0,
+    unitPrice: 1.25,
   });
   rerender(<LineItemsSection items={[added]} onChange={onChange} />);
   await user.click(screen.getByRole("button", { name: /edit/i }));
@@ -556,6 +566,7 @@ it("retains an explicit nested category identity and operation while editing unr
   await user.type(screen.getByPlaceholderText("Item description"), "Apple");
   await user.click(screen.getByRole("combobox", { name: /^Category/ }));
   await chooseCategoryOption(user, "Food / Fruit");
+  await enterUnitPrice(user, "1.25");
   await user.click(screen.getByRole("button", { name: /add item/i }));
   await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
   const added = onChange.mock.calls[0][0][0] as ReceiptLineItem;
@@ -601,6 +612,7 @@ it("selects a product in the optional dialog while retaining the raw receipt des
   expect(screen.queryByRole("dialog", { name: "Choose a product" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("combobox", { name: /^Category/ }));
   await chooseCategoryOption(user, "Food");
+  await enterUnitPrice(user, "1.25");
   await user.click(screen.getByRole("button", { name: /add item/i }));
   await waitFor(() =>
     expect(onChange).toHaveBeenCalledWith([
@@ -619,6 +631,20 @@ it("selects a product in the optional dialog while retaining the raw receipt des
       }),
     ]),
   );
+});
+
+it("refuses a zero unit price with the server's message and adds no line", async () => {
+  const user = userEvent.setup({ delay: null });
+  const onChange = vi.fn();
+  renderWithProviders(<LineItemsSection items={[]} onChange={onChange} />);
+  await user.type(screen.getByPlaceholderText("Item description"), "Free bag");
+  await user.click(screen.getByRole("combobox", { name: /^Category/ }));
+  await chooseCategoryOption(user, "Food");
+  await user.click(screen.getByRole("button", { name: /add item/i }));
+  expect(
+    await screen.findByText("Unit price must be positive."),
+  ).toBeInTheDocument();
+  expect(onChange).not.toHaveBeenCalled();
 });
 
 describe("envelope display", () => {

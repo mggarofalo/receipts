@@ -5,5 +5,5 @@ export const receiptItemDraftSchema = z.object({
   receiptItemCode: z.string().trim().optional().default(""),
   description: z.string().trim().min(1, "Description is required"),
   quantity: z.number().positive("Quantity must be positive"),
-  unitPrice: z.number().min(0, "Unit price must be non-negative"),
+  unitPrice: z.number().positive("Unit price must be positive."),
 });
