@@ -6,6 +6,8 @@ import { YnabPushReviewPanel } from "./YnabPushReviewPanel";
 
 const mockInYnab = vi.fn();
 const mockNotInYnab = vi.fn();
+const mockInYnabReset = vi.fn();
+const mockNotInYnabReset = vi.fn();
 
 vi.mock("@/hooks/useYnab", () => ({
   useYnabPushReviews: vi.fn(),
@@ -45,10 +47,14 @@ async function setup(overrides: {
     }),
   );
   vi.mocked(ynab.useMarkYnabPushInYnab).mockReturnValue(
-    mockMutationResult({ mutate: mockInYnab, ...overrides.inYnab }),
+    mockMutationResult({
+      mutate: mockInYnab,
+      reset: mockInYnabReset,
+      ...overrides.inYnab,
+    }),
   );
   vi.mocked(ynab.useMarkYnabPushNotInYnab).mockReturnValue(
-    mockMutationResult({ mutate: mockNotInYnab }),
+    mockMutationResult({ mutate: mockNotInYnab, reset: mockNotInYnabReset }),
   );
   renderWithProviders(<YnabPushReviewPanel receiptId="r-1" />);
 }
@@ -103,12 +109,24 @@ describe("YnabPushReviewPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: "Not in YNAB" }));
     expect(mockNotInYnab).not.toHaveBeenCalled();
     const dialog = screen.getByRole("alertdialog");
-    expect(dialog).toHaveTextContent(/may create a new transaction/);
+    expect(dialog).toHaveTextContent(/checked for the earlier send first/);
 
     await userEvent.click(
       within(dialog).getByRole("button", { name: "Not in YNAB" }),
     );
     expect(mockNotInYnab).toHaveBeenCalledWith({ localTransactionId: "tx-1" });
+    expect(mockInYnabReset).toHaveBeenCalled();
+  });
+
+  it("clears the other action's outcome when binding", async () => {
+    await setup();
+    const candidate = screen.getByText(/Costco/).closest("li")!;
+
+    await userEvent.click(
+      within(candidate).getByRole("button", { name: "It's in YNAB" }),
+    );
+
+    expect(mockNotInYnabReset).toHaveBeenCalled();
   });
 
   it("shows the server's refusal", async () => {

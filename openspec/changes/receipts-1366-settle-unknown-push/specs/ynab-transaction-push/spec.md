@@ -20,6 +20,13 @@ The receipts list and receipt detail SHALL show a YNAB chip per receipt: synced,
 
 ## ADDED Requirements
 
+### Requirement: Not in YNAB looks the earlier send up first
+Before marking a payment with a saved request as not in YNAB, the action SHALL look the earlier send up by its saved reference in its saved account, as a retry does. It SHALL refuse when YNAB holds it, and when YNAB cannot be checked ("YNAB could not be checked for the earlier send. Try again."), leaving the record `unknown`.
+
+#### Scenario: YNAB unreachable
+- **WHEN** a person marks an `unknown` payment as not in YNAB while YNAB cannot be reached
+- **THEN** the answer is `resolved` false with "YNAB could not be checked for the earlier send. Try again."
+
 ### Requirement: Payments needing review
 `GET /api/ynab/receipts/{receiptId}/push-reviews` SHALL return 200 with `data`: one item per payment whose push record in the selected budget is `unknown`, with `localTransactionId`, `date`, `amount` in milliunits, `ynabAccountId`, `error` and `candidates`. Candidates SHALL be non-deleted YNAB transactions in that account with that amount, dated within 3 days, not bound to another payment. When YNAB cannot be read, `candidates` SHALL be null.
 
@@ -33,6 +40,10 @@ The receipts list and receipt detail SHALL show a YNAB chip per receipt: synced,
 #### Scenario: Bound by hand
 - **WHEN** a person marks an `unknown` payment as in YNAB with a matching transaction ID
 - **THEN** the record becomes `synced` with that ID and the receipt no longer needs review
+
+#### Scenario: Earlier send still in YNAB
+- **WHEN** a person marks an `unknown` payment as not in YNAB and YNAB holds a transaction with its saved reference
+- **THEN** the answer is `resolved` false with "YNAB holds this payment's earlier send (transaction {id}). Use It's in YNAB instead.", and the record stays `unknown`
 
 #### Scenario: Record from before tracking
 - **WHEN** a person marks an `unknown` payment with no saved request as not in YNAB

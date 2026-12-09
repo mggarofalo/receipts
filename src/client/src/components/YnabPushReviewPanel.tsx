@@ -84,11 +84,18 @@ function YnabPushReviewItem({ review }: { review: YnabPushReview }) {
   const refusal =
     (outcome && !outcome.resolved ? outcome.error : undefined) ??
     extractErrorMessage(inYnab.error ?? notInYnab.error);
-  const markInYnab = (ynabTransactionId: string) =>
+  // Each action clears the other's outcome, so the alert always describes the latest one.
+  const markInYnab = (ynabTransactionId: string) => {
+    notInYnab.reset();
     inYnab.mutate({
       localTransactionId: review.localTransactionId,
       ynabTransactionId,
     });
+  };
+  const markNotInYnab = () => {
+    inYnab.reset();
+    notInYnab.mutate({ localTransactionId: review.localTransactionId });
+  };
 
   return (
     <div className="space-y-2 rounded-md border p-3">
@@ -177,20 +184,14 @@ function YnabPushReviewItem({ review }: { review: YnabPushReview }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Mark as not in YNAB?</AlertDialogTitle>
             <AlertDialogDescription>
-              The next push will look for this payment in YNAB once more, then
-              may create a new transaction. If YNAB already holds it, that
-              would be a duplicate.
+              YNAB is checked for the earlier send first. If it is not found,
+              the next push may create a new transaction, which would be a
+              duplicate if YNAB holds it under a changed reference.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() =>
-                notInYnab.mutate({
-                  localTransactionId: review.localTransactionId,
-                })
-              }
-            >
+            <AlertDialogAction onClick={markNotInYnab}>
               Not in YNAB
             </AlertDialogAction>
           </AlertDialogFooter>

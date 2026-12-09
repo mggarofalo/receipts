@@ -505,9 +505,17 @@ public class YnabController(IMediator mediator, YnabMapper mapper, EnvelopeMappe
 		[FromRoute] Guid localTransactionId,
 		CancellationToken cancellationToken)
 	{
-		Application.Models.Ynab.YnabPushReviewResult result = await mediator.Send(
-			new MarkYnabPushNotInYnabCommand(localTransactionId), cancellationToken);
-		return TypedResults.Ok(mapper.ToPushReviewResult(result));
+		try
+		{
+			Application.Models.Ynab.YnabPushReviewResult result = await mediator.Send(
+				new MarkYnabPushNotInYnabCommand(localTransactionId), cancellationToken);
+			return TypedResults.Ok(mapper.ToPushReviewResult(result));
+		}
+		catch (YnabAuthException ex)
+		{
+			logger.LogWarning(ex, "YNAB authentication failed");
+			return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
+		}
 	}
 
 	[HttpGet("receipts/{receiptId}/split-comparison")]

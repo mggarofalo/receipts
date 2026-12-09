@@ -67,7 +67,7 @@ public class YnabPushReviewHandlerTests
 		new(_budgets.Object, _transactions.Object, _records.Object, _accountMappings.Object, _ynab.Object);
 
 	private MarkYnabPushNotInYnabCommandHandler NotInYnab() =>
-		new(_budgets.Object, _transactions.Object, _records.Object, _accountMappings.Object);
+		new(_budgets.Object, _transactions.Object, _records.Object, _accountMappings.Object, _ynab.Object);
 
 	[Fact]
 	public async Task InYnab_MatchingTransaction_SettlesTheRecordAsSynced()
@@ -159,6 +159,56 @@ public class YnabPushReviewHandlerTests
 	}
 
 	[Fact]
+	public async Task NotInYnab_EarlierSendFoundBySavedReference_RefusesAndKeepsTheRecordUnknown()
+	{
+		PushRecord(YnabSyncStatus.Unknown);
+		_ynab.Setup(s => s.FindTransactionByImportIdAsync(BudgetId, YnabAccountId, "YNAB:x", PaymentDate.AddDays(-1), It.IsAny<CancellationToken>()))
+			.ReturnsAsync("yt-earlier");
+
+		YnabPushReviewResult result = await NotInYnab().Handle(new MarkYnabPushNotInYnabCommand(_payment.Id), CancellationToken.None);
+
+		result.Should().Be(new YnabPushReviewResult(_payment.Id, false, MarkYnabPushNotInYnabCommandHandler.FoundInYnab("yt-earlier")));
+		_records.Verify(s => s.SettleUnknownPushAsync(It.IsAny<Guid>(), It.IsAny<YnabSyncStatus>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task NotInYnab_LookupFails_RefusesWithoutSettling()
+	{
+		PushRecord(YnabSyncStatus.Unknown);
+		_ynab.Setup(s => s.FindTransactionByImportIdAsync(BudgetId, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+			.ThrowsAsync(new InvalidOperationException("circuit open"));
+
+		YnabPushReviewResult result = await NotInYnab().Handle(new MarkYnabPushNotInYnabCommand(_payment.Id), CancellationToken.None);
+
+		result.Error.Should().Be(MarkYnabPushNotInYnabCommandHandler.CouldNotCheck);
+		_records.Verify(s => s.SettleUnknownPushAsync(It.IsAny<Guid>(), It.IsAny<YnabSyncStatus>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[Fact]
+	public async Task InYnab_LookupFails_AnswersUnconfirmed()
+	{
+		PushRecord(YnabSyncStatus.Unknown);
+		_ynab.Setup(s => s.LookUpTransactionAsync(BudgetId, "yt-1", It.IsAny<CancellationToken>()))
+			.ThrowsAsync(new InvalidOperationException("circuit open"));
+
+		YnabPushReviewResult result = await InYnab().Handle(new MarkYnabPushInYnabCommand(_payment.Id, "yt-1"), CancellationToken.None);
+
+		result.Error.Should().Be(MarkYnabPushInYnabCommandHandler.Unconfirmed);
+	}
+
+	[Fact]
+	public async Task Actions_AuthFailure_IsNotSwallowed()
+	{
+		PushRecord(YnabSyncStatus.Unknown);
+		_ynab.Setup(s => s.LookUpTransactionAsync(BudgetId, "yt-1", It.IsAny<CancellationToken>()))
+			.ThrowsAsync(new Application.Exceptions.YnabAuthException("expired"));
+
+		Func<Task> act = async () => await InYnab().Handle(new MarkYnabPushInYnabCommand(_payment.Id, "yt-1"), CancellationToken.None);
+
+		await act.Should().ThrowAsync<Application.Exceptions.YnabAuthException>();
+	}
+
+	[Fact]
 	public async Task NotInYnab_RecordFromBeforeTracking_RemovesIt()
 	{
 		PushRecord(YnabSyncStatus.Unknown, savedRequest: false);
@@ -216,7 +266,7 @@ public class YnabPushReviewHandlerTests
 	{
 		PushRecord(YnabSyncStatus.Unknown);
 		_ynab.Setup(s => s.GetTransactionsByDateAsync(BudgetId, It.IsAny<DateOnly>(), null, It.IsAny<CancellationToken>()))
-			.ThrowsAsync(new HttpRequestException("down"));
+			.ThrowsAsync(new InvalidOperationException("circuit open"));
 
 		List<YnabPushReview> reviews = await Reviews().Handle(new GetYnabPushReviewsQuery(_receiptId), CancellationToken.None);
 

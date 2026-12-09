@@ -35,8 +35,18 @@ public class MarkYnabPushInYnabCommandHandler(
 			return Refused(YnabPushReviewTarget.NothingToReview);
 		}
 
+		YnabTransactionLookup lookup;
+		try
+		{
+			lookup = await ynabApiClient.LookUpTransactionAsync(budgetId, request.YnabTransactionId, cancellationToken);
+		}
+		catch (Exception ex) when (ex is not Application.Exceptions.YnabAuthException && !cancellationToken.IsCancellationRequested)
+		{
+			return Refused(Unconfirmed);
+		}
+
 		YnabTransaction ynabTransaction;
-		switch (await ynabApiClient.LookUpTransactionAsync(budgetId, request.YnabTransactionId, cancellationToken))
+		switch (lookup)
 		{
 			case YnabTransactionLookup.Found found:
 				ynabTransaction = found.Transaction;

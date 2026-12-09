@@ -15,9 +15,11 @@ public sealed record YnabPushReviewTarget(
 	DateOnly Date,
 	long Amount,
 	string YnabAccountId,
-	bool HasSavedRequest)
+	string? SavedImportId)
 {
 	public const string NothingToReview = "This payment has no YNAB push waiting for review.";
+
+	public bool HasSavedRequest => SavedImportId is not null;
 
 	public static async Task<YnabPushReviewTarget?> LoadAsync(
 		Domain.Core.Transaction transaction,
@@ -37,13 +39,13 @@ public sealed record YnabPushReviewTarget(
 			transaction.Id, budgetId, cancellationToken);
 		if (operation?.Request is YnabCreateTransactionRequest saved)
 		{
-			return new(record, saved.Date, saved.Amount, saved.AccountId, HasSavedRequest: true);
+			return new(record, saved.Date, saved.Amount, saved.AccountId, saved.ImportId);
 		}
 
 		List<YnabAccountMappingDto> mappings = await accountMappingService.GetByBudgetIdAsync(budgetId, cancellationToken);
 		string accountId = record.YnabAccountId
 			?? mappings.FirstOrDefault(mapping => mapping.ReceiptsAccountId == transaction.AccountId)?.YnabAccountId
 			?? string.Empty;
-		return new(record, transaction.Date, -YnabConvert.ToMilliunits(transaction.Amount.Amount), accountId, HasSavedRequest: false);
+		return new(record, transaction.Date, -YnabConvert.ToMilliunits(transaction.Amount.Amount), accountId, SavedImportId: null);
 	}
 }

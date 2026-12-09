@@ -9,9 +9,14 @@ public class MarkYnabPushNotInYnabCommandHandler(
 	IYnabBudgetSelectionService budgetSelectionService,
 	ITransactionService transactionService,
 	IYnabSyncRecordService syncRecordService,
-	IYnabAccountMappingService accountMappingService) : IRequestHandler<MarkYnabPushNotInYnabCommand, YnabPushReviewResult>
+	IYnabAccountMappingService accountMappingService,
+	IYnabApiClient ynabApiClient) : IRequestHandler<MarkYnabPushNotInYnabCommand, YnabPushReviewResult>
 {
 	public const string MarkedNotInYnab = "Marked as not in YNAB.";
+	public const string CouldNotCheck = "YNAB could not be checked for the earlier send. Try again.";
+
+	public static string FoundInYnab(string ynabTransactionId) =>
+		$"YNAB holds this payment's earlier send (transaction {ynabTransactionId}). Use It's in YNAB instead.";
 
 	public async ValueTask<YnabPushReviewResult> Handle(MarkYnabPushNotInYnabCommand request, CancellationToken cancellationToken)
 	{
@@ -28,6 +33,28 @@ public class MarkYnabPushNotInYnabCommandHandler(
 		if (target is null)
 		{
 			return new(request.LocalTransactionId, false, YnabPushReviewTarget.NothingToReview);
+		}
+
+		// The next push may rebuild the request from changed mappings and so look in another
+		// account or date range. Look the earlier send up here, by its saved reference, while
+		// the saved request still says where it went.
+		if (target.SavedImportId is string importId)
+		{
+			string? found;
+			try
+			{
+				found = await ynabApiClient.FindTransactionByImportIdAsync(
+					budgetId, target.YnabAccountId, importId, target.Date.AddDays(-1), cancellationToken);
+			}
+			catch (Exception ex) when (ex is not Application.Exceptions.YnabAuthException && !cancellationToken.IsCancellationRequested)
+			{
+				return new(request.LocalTransactionId, false, CouldNotCheck);
+			}
+
+			if (found is not null)
+			{
+				return new(request.LocalTransactionId, false, FoundInYnab(found));
+			}
 		}
 
 		// A failed record is rebuilt by the next push, which still looks the earlier send up

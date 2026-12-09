@@ -48,7 +48,10 @@ public class GetYnabPushReviewsQueryHandler(
 			DateOnly since = targets.Min(target => target.Date).AddDays(-CandidateDateWindowDays);
 			ynabTransactions = (await ynabApiClient.GetTransactionsByDateAsync(budgetId, since, cancellationToken: cancellationToken)).Transactions;
 		}
-		catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+		// Any failure but an auth one (the controller answers 503) or the caller's own
+		// cancellation leaves YNAB unreadable; the payments are still listed so a person can
+		// settle them by typed ID or as not in YNAB.
+		catch (Exception ex) when (ex is not Application.Exceptions.YnabAuthException && !cancellationToken.IsCancellationRequested)
 		{
 			logger.LogWarning(ex, "Could not read YNAB candidates for receipt {ReceiptId}", request.ReceiptId);
 		}
