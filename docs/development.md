@@ -202,7 +202,7 @@ All commits follow [Conventional Commits](https://www.conventionalcommits.org/) 
 
 | Types | `feat`, `fix`, `docs`, `refactor`, `test`, `chore` |
 |-------|-----------------------------------------------------|
-| Scopes | `api`, `client`, `domain`, `application`, `infrastructure`, `infra`, `common`, `shared`, `ci`, `hooks` |
+| Scopes | `api`, `client`, `domain`, `application`, `infrastructure`, `infra`, `common`, `shared`, `ci`, `deps`, `docs`, `hooks` |
 
 Multiple scopes are allowed with a comma separator (e.g., `feat(api,client): add pagination`).
 

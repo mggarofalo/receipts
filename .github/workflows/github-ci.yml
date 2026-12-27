@@ -618,6 +618,7 @@ jobs:
             common
             shared
             ci
+            deps
             docs
             hooks
           subjectPattern: ^[a-z].*$
