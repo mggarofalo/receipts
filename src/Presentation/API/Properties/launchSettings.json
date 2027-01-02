@@ -15,6 +15,21 @@
 				"POSTGRES_PASSWORD": "admin",
 				"POSTGRES_DB": "receipts"
 			}
+		},
+		"http": {
+			"commandName": "Project",
+			"dotnetRunMessages": true,
+			"launchBrowser": true,
+			"launchUrl": "scalar/v1",
+			"applicationUrl": "http://localhost:5000",
+			"environmentVariables": {
+				"ASPNETCORE_ENVIRONMENT": "Development",
+				"POSTGRES_HOST": "localhost",
+				"POSTGRES_PORT": "5432",
+				"POSTGRES_USER": "postgres",
+				"POSTGRES_PASSWORD": "admin",
+				"POSTGRES_DB": "receipts"
+			}
 		}
 	}
 }
