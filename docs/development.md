@@ -81,6 +81,34 @@ will fail the TLS handshake. Do not add a second endpoint to the frontend resour
 `AddViteApp` already declares one, and a duplicate produces a proxy that accepts
 connections and then hangs forever (RECEIPTS-882, guarded by `tests/Receipts.AppHost.Tests`).
 
+### Running Through aspire-broker
+
+Agents start the AppHost with `aspire-broker`, which runs it in Aspire's isolated mode by
+default. Register the AppHost with the `http` launch profile, so that it starts on a machine
+with no HTTPS dev certificate, then start it:
+
+```bash
+aspire-broker register src/Receipts.AppHost/Receipts.AppHost.csproj \
+  --arg --launch-profile --arg http --env ASPIRE_ALLOW_UNSECURED_TRANSPORT=true
+aspire-broker start
+```
+
+Aspire gives the API the launch profile with the AppHost profile's name, which is why the API
+has an `http` profile too. Under isolation the URLs in the table above don't apply:
+
+- **The frontend port is random.** The 5173 pin is ignored, so read the URL from
+  `aspire describe` or the dashboard. The Vite proxy still reaches this copy's API, because
+  Aspire passes it the API's port.
+- **Each worktree gets its own Postgres volume**, named from the AppHost's path
+  (`receipts.apphost-<hash>-postgres-data`). It is kept across starts, so two worktrees can run
+  side by side with separate data.
+- **`aspire-broker register --no-isolated`** (with the same `--arg` and `--env` options) gives
+  the fixed ports instead: the frontend on 5173 and the API on 5000. Only one copy can run that way.
+
+`start` returns once the AppHost is up, before its resources are. The first start in a new
+worktree also runs `npm install` in `src/client`, so the frontend can take a minute or two more:
+wait until `aspire describe` shows `api` and `frontend` as `Running`.
+
 ### Debug Configurations
 
 - **Launch Aspire AppHost** — Starts the entire stack (API + DB + Dashboard)
